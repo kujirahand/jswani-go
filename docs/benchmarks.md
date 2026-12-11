@@ -86,13 +86,17 @@ run); B/op and allocs/op are stable and are the more reliable figures.
 | StringOps | 281,939,843 | 39,621,718 | 1,928,637 |
 | StringRegexp | 329,134,289 | 59,942,494 | 1,010,868 |
 | ObjectAccess | 305,108,826 | 33,915,358 | 1,400,483 |
-| Sorting | 1,797,930,408 | 148,593,864 | 9,251,852 |
+| Sorting | 266,203,513 | 18,336,152 | 1,396,527 |
 | ArrayOps | 412,366,916 | 144,507,965 | 3,801,021 |
 | StringLarge | 154,456,497 | 53,896,336 | 998,200 |
 | JSON | 280,437,719 | 112,952,156 | 2,533,723 |
 
-Sorting is the heaviest of the new programs because it includes a
-built-in sort of 100,000 numbers. StringLarge works on a single
+Sorting was originally the heaviest of the new programs (about 1.8 s)
+because it included a built-in sort of 100,000 numbers, so its sizes
+were reduced (quicksort 4,000; merge/heap sort 2,500 each; insertion
+sort 600; built-in numeric sort 10,000; built-in string sort 2,000).
+Large arrays are still covered by ArrayOps (100,000 elements),
+StringLarge and JSON. StringLarge works on a single
 695,650-character string (12,000 lines). The JSON program round-trips
 5,000 records; one `JSON.stringify` of the record array is 979,796
 characters (the wrapped form is 989,819 characters).

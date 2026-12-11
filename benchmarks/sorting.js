@@ -5,15 +5,14 @@
  * heapsort and insertion sort, plus the built-in Array.prototype.sort with a
  * numeric comparator and with the default string ordering.
  *
- * Parameters: quicksort on 15000 numbers, merge/heap sort on 8000 each,
- * insertion sort on 1000, built-in numeric sort on 100000 (large array),
- * built-in string sort on 5000
+ * Parameters: quicksort on 4000 numbers, merge/heap sort on 2500 each,
+ * insertion sort on 600, built-in numeric sort on 10000, built-in string sort on 2000
  * ("key" + value). Data comes from a Park-Miller LCG (seed 123456789,
  * multiplier 48271, modulus 2^31 - 1), which stays exact in double
  * arithmetic. Each result is verified sorted (an Error is thrown otherwise)
  * and checksummed as sum(a[i] * (i % 97 + 1)) mod 1000000007. The result is
  * the ":"-joined checksums with the first and last element of each array.
- * Expected result: 944620672,4338,2147162757:338499386,515677,2146978896:953811947,194430,2147141258:387734289,1156550,2146447966:15824918,930,2147479582:12846412,key1000627557,key998904178 (verified against Node.js v24).
+ * Expected result: 123365641,154972,2147114436:398881039,1615349,2147162757:14321092,216546,2146186473:591031,2968873,2145790532:760862862,4338,2146915359:5111119,key1000249130,key999061834 (verified against Node.js v24).
  */
 (function () {
   var seed = 123456789;
@@ -156,26 +155,26 @@
 
   var out = [];
 
-  var q = makeData(15000);
+  var q = makeData(4000);
   quickSort(q, 0, q.length - 1);
   out.push(verify("quickSort", q));
 
-  var m = mergeSort(makeData(8000));
+  var m = mergeSort(makeData(2500));
   out.push(verify("mergeSort", m));
 
-  var h = makeData(8000);
+  var h = makeData(2500);
   heapSort(h);
   out.push(verify("heapSort", h));
 
-  var ins = makeData(1000);
+  var ins = makeData(600);
   insertionSort(ins);
   out.push(verify("insertionSort", ins));
 
-  var b = makeData(100000);
+  var b = makeData(10000);
   b.sort(numCompare);
   out.push(verify("builtin numeric sort", b));
 
-  var strs = makeData(5000);
+  var strs = makeData(2000);
   for (var i = 0; i < strs.length; i++) {
     strs[i] = "key" + strs[i];
   }
