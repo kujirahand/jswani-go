@@ -35,13 +35,13 @@ var (
 // non-test sources. It is a monotonic ratchet: stage 2b of issue #37 replaces
 // Value nil comparisons with isEmptyValue and will lower this number; it must
 // never be raised.
-const maxNilComparisons = 1677
+const maxNilComparisons = 1477
 
 // maxMixedSentinelLines caps the lines that compare against a sentinel AND
 // against nil in the same expression (e.g. `x != nil && x != _undefined`).
-// Stage 2a leaves those untouched; stage 2b rewrites them and must lower this
-// number to 0. It must never be raised.
-const maxMixedSentinelLines = 39
+// Stage 2b1 finished the object/array-layer files; stage 2b2 will take the
+// remaining mixed lines to 0. It must never be raised.
+const maxMixedSentinelLines = 23
 
 // sentinelAllowed lists files that may keep plain sentinel comparisons. The
 // allowance is an exact-line pin: in runtime.go only the bodies of IsUndefined

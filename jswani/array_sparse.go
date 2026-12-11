@@ -100,16 +100,16 @@ func (a *sparseArrayObject) getStr(name unistring.String, receiver Value) Value 
 
 func (a *sparseArrayObject) getIdx(idx valueInt, receiver Value) Value {
 	prop := a.getOwnPropIdx(idx)
-	if prop == nil {
+	if isEmptyValue(prop) {
 		if a.prototype != nil {
-			if receiver == nil {
+			if isEmptyValue(receiver) {
 				return a.prototype.self.getIdx(idx, a.val)
 			}
 			return a.prototype.self.getIdx(idx, receiver)
 		}
 	}
 	if prop, ok := prop.(*valueProperty); ok {
-		if receiver == nil {
+		if isEmptyValue(receiver) {
 			return prop.get(a.val)
 		}
 		return prop.get(receiver)
@@ -162,7 +162,7 @@ func (a *sparseArrayObject) _setOwnIdx(idx uint32, val Value, throw bool) bool {
 		prop = a.items[i].value
 	}
 
-	if prop == nil {
+	if isEmptyValue(prop) {
 		if proto := a.prototype; proto != nil {
 			// we know it's foreign because prototype loops are not allowed
 			if res, ok := proto.self.setForeignIdx(valueInt(idx), val, a.val, throw); ok {
@@ -247,7 +247,7 @@ func (i *sparseArrayPropIter) next() (propIterItem, iterNextFunc) {
 		name := asciiString(strconv.Itoa(int(i.a.items[i.idx].idx)))
 		prop := i.a.items[i.idx].value
 		i.idx++
-		if prop != nil {
+		if !isEmptyValue(prop) {
 			return propIterItem{name: name, value: prop}, i.next
 		}
 	}
@@ -281,7 +281,7 @@ func (a *sparseArrayObject) stringKeys(all bool, accum []Value) []Value {
 func (a *sparseArrayObject) setValues(values []Value, objCount int) {
 	a.items = make([]sparseArrayItem, 0, objCount)
 	for i, val := range values {
-		if val != nil {
+		if !isEmptyValue(val) {
 			a.items = append(a.items, sparseArrayItem{
 				idx:   uint32(i),
 				value: val,
@@ -446,13 +446,13 @@ func (a *sparseArrayObject) export(ctx *objectExportCtx) interface{} {
 		idx := item.idx
 		for i := prevIdx; i < idx; i++ {
 			if a.prototype != nil {
-				if v := a.prototype.self.getIdx(valueInt(i), nil); v != nil {
+				if v := a.prototype.self.getIdx(valueInt(i), nil); !isEmptyValue(v) {
 					arr[i] = exportValue(v, ctx)
 				}
 			}
 		}
 		v := item.value
-		if v != nil {
+		if !isEmptyValue(v) {
 			if prop, ok := v.(*valueProperty); ok {
 				v = prop.get(a.val)
 			}
@@ -462,7 +462,7 @@ func (a *sparseArrayObject) export(ctx *objectExportCtx) interface{} {
 	}
 	for i := prevIdx; i < a.length; i++ {
 		if a.prototype != nil {
-			if v := a.prototype.self.getIdx(valueInt(i), nil); v != nil {
+			if v := a.prototype.self.getIdx(valueInt(i), nil); !isEmptyValue(v) {
 				arr[i] = exportValue(v, ctx)
 			}
 		}

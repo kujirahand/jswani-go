@@ -99,7 +99,7 @@ func (o *templatedObject) materialiseProto() {
 
 func (o *templatedObject) hasAndGetStr(name unistring.String, receiver Value) (Value, bool) {
 	ownProp := o.getOwnPropStr(name)
-	if ownProp == nil {
+	if isEmptyValue(ownProp) {
 		o.materialiseProto()
 	}
 	return o.hasAndGetOwnStr(name, ownProp, receiver)
@@ -107,7 +107,7 @@ func (o *templatedObject) hasAndGetStr(name unistring.String, receiver Value) (V
 
 func (o *templatedObject) getStr(name unistring.String, receiver Value) Value {
 	ownProp := o.getOwnPropStr(name)
-	if ownProp == nil {
+	if isEmptyValue(ownProp) {
 		o.materialiseProto()
 	}
 	return o.getStrWithOwnProp(ownProp, name, receiver)
@@ -115,7 +115,7 @@ func (o *templatedObject) getStr(name unistring.String, receiver Value) Value {
 
 func (o *templatedObject) getSym(s *Symbol, receiver Value) Value {
 	ownProp := o.getOwnPropSym(s)
-	if ownProp == nil {
+	if isEmptyValue(ownProp) {
 		o.materialiseProto()
 	}
 	return o.getWithOwnProp(ownProp, s, receiver)
@@ -156,7 +156,7 @@ func (o *templatedObject) materialisePropNames() {
 
 func (o *templatedObject) setOwnStr(p unistring.String, v Value, throw bool) bool {
 	existing := o.getOwnPropStr(p) // materialise property (in case it's an accessor)
-	if existing == nil {
+	if isEmptyValue(existing) {
 		o.materialiseProto()
 		o.materialisePropNames()
 	}
@@ -171,7 +171,7 @@ func (o *templatedObject) setOwnSym(name *Symbol, val Value, throw bool) bool {
 
 func (o *templatedObject) setForeignStr(name unistring.String, val, receiver Value, throw bool) (bool, bool) {
 	ownProp := o.getOwnPropStr(name)
-	if ownProp == nil {
+	if isEmptyValue(ownProp) {
 		o.materialiseProto()
 	}
 	return o._setForeignStr(name, ownProp, val, receiver, throw)
@@ -241,7 +241,7 @@ func (o *templatedObject) hasPropertySym(s *Symbol) bool {
 
 func (o *templatedObject) hasOwnPropertyStr(name unistring.String) bool {
 	if v, exists := o.ownGet(name); exists {
-		return v != nil
+		return !isEmptyValue(v)
 	}
 
 	_, exists := o.tmpl.props[name]
@@ -259,7 +259,7 @@ func (o *templatedObject) hasOwnPropertySym(s *Symbol) bool {
 func (o *templatedObject) defineOwnPropertyStr(name unistring.String, descr PropertyDescriptor, throw bool) bool {
 	existingVal := o.getOwnPropStr(name)
 	if v, ok := o._defineOwnProperty(name, nil, existingVal, descr, throw); ok {
-		if existingVal == nil {
+		if isEmptyValue(existingVal) {
 			o.materialisePropNames()
 			o.ownAdd(name, v)
 		} else {
@@ -276,7 +276,7 @@ func (o *templatedObject) defineOwnPropertySym(s *Symbol, descr PropertyDescript
 }
 
 func (o *templatedObject) deleteStr(name unistring.String, throw bool) bool {
-	if val := o.getOwnPropStr(name); val != nil {
+	if val := o.getOwnPropStr(name); !isEmptyValue(val) {
 		if !o.checkDelete(name, val, throw) {
 			return false
 		}

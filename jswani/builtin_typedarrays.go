@@ -224,7 +224,7 @@ func (r *Runtime) newDataView(args []Value, newTarget *Object) *Object {
 			panic(r.newErrorf(r.getRangeError(), "Start offset %s is outside the bounds of the buffer", offsetArg.String()))
 		}
 	}
-	if len(args) > 2 && args[2] != nil && args[2] != _undefined {
+	if len(args) > 2 && !isEmptyValue(args[2]) && !isUndefinedValue(args[2]) {
 		byteLen = r.toIndex(args[2])
 		if byteOffset+byteLen > len(buffer.data) {
 			panic(r.newErrorf(r.getRangeError(), "Invalid DataView length %d", byteLen))
@@ -871,7 +871,7 @@ func (r *Runtime) typedArrayProto_join(call FunctionCall) Value {
 		if ta.isValidIntegerIndex(0) {
 			element0 = ta.typedArray.get(ta.offset + 0)
 		}
-		if element0 != nil && element0 != _undefined && element0 != _null {
+		if !isEmptyValue(element0) && !isUndefinedValue(element0) && !isNullValue(element0) {
 			buf.WriteString(element0.toString())
 		}
 
@@ -879,7 +879,7 @@ func (r *Runtime) typedArrayProto_join(call FunctionCall) Value {
 			buf.WriteString(sep)
 			if ta.isValidIntegerIndex(i) {
 				element := ta.typedArray.get(ta.offset + i)
-				if element != nil && element != _undefined && element != _null {
+				if !isEmptyValue(element) && !isUndefinedValue(element) && !isNullValue(element) {
 					buf.WriteString(element.toString())
 				}
 			}
@@ -974,7 +974,7 @@ func (r *Runtime) typedArrayProto_reduce(call FunctionCall) Value {
 				k = 1
 			}
 		}
-		if fc.Arguments[0] == nil {
+		if isEmptyValue(fc.Arguments[0]) {
 			panic(r.NewTypeError("Reduce of empty array with no initial value"))
 		}
 		for ; k < ta.length; k++ {
@@ -1009,7 +1009,7 @@ func (r *Runtime) typedArrayProto_reduceRight(call FunctionCall) Value {
 				k--
 			}
 		}
-		if fc.Arguments[0] == nil {
+		if isEmptyValue(fc.Arguments[0]) {
 			panic(r.NewTypeError("Reduce of empty array with no initial value"))
 		}
 		for ; k >= 0; k-- {
@@ -1451,9 +1451,9 @@ func (r *Runtime) typedArrayCreate(ctor *Object, args ...Value) *typedArrayObjec
 
 func (r *Runtime) typedArrayFrom(ctor, items *Object, mapFn, thisValue Value, taCtor typedArrayObjectCtor, proto *Object) *Object {
 	var mapFc func(call FunctionCall) Value
-	if mapFn != nil {
+	if !isEmptyValue(mapFn) {
 		mapFc = r.toCallable(mapFn)
-		if thisValue == nil {
+		if isEmptyValue(thisValue) {
 			thisValue = _undefined
 		}
 	}
@@ -1501,14 +1501,14 @@ func (r *Runtime) typedArrayFrom(ctor, items *Object, mapFn, thisValue Value, ta
 func (r *Runtime) _newTypedArrayFromArrayBuffer(ab *arrayBufferObject, args []Value, newTarget *Object, taCtor typedArrayObjectCtor, proto *Object) *Object {
 	ta := taCtor(ab, 0, 0, r.getPrototypeFromCtor(newTarget, nil, proto))
 	var byteOffset int
-	if len(args) > 1 && args[1] != nil && args[1] != _undefined {
+	if len(args) > 1 && !isEmptyValue(args[1]) && !isUndefinedValue(args[1]) {
 		byteOffset = r.toIndex(args[1])
 		if byteOffset%ta.elemSize != 0 {
 			panic(r.newErrorf(r.getRangeError(), "Start offset of %s should be a multiple of %d", newTarget.self.getStr("name", nil), ta.elemSize))
 		}
 	}
 	var length int
-	if len(args) > 2 && args[2] != nil && args[2] != _undefined {
+	if len(args) > 2 && !isEmptyValue(args[2]) && !isUndefinedValue(args[2]) {
 		length = r.toIndex(args[2])
 		ab.ensureNotDetached(true)
 		if byteOffset+length*ta.elemSize > len(ab.data) {
@@ -1588,7 +1588,7 @@ func (r *Runtime) _newTypedArray(args []Value, newTarget *Object, taCtor typedAr
 	}
 	var l int
 	if len(args) > 0 {
-		if arg0 := args[0]; arg0 != nil {
+		if arg0 := args[0]; !isEmptyValue(arg0) {
 			l = r.toIndex(arg0)
 		}
 	}
@@ -1678,14 +1678,14 @@ func (r *Runtime) uint8Array_fromBase64(call FunctionCall) Value {
 func (r *Runtime) parseFromBase64Options(options Value) (decodeMap *[256]byte, lastChunkHandling base64LastChunkHandling) {
 	// The defaults above are what an empty options object yields, so an undefined
 	// one needs no allocation to be read.
-	if options == nil || options == _undefined {
+	if isEmptyValue(options) || isUndefinedValue(options) {
 		return &base64DecodeMap, base64LastChunkHandlingLoose
 	}
 	opts, ok := options.(*Object)
 	if !ok {
 		panic(r.NewTypeError("Options is not an object"))
 	}
-	if v := opts.self.getStr("alphabet", nil); v != nil && v != _undefined {
+	if v := opts.self.getStr("alphabet", nil); !isEmptyValue(v) && !isUndefinedValue(v) {
 		str, ok := v.(String)
 		if ok {
 			switch str.String() {
@@ -1701,7 +1701,7 @@ func (r *Runtime) parseFromBase64Options(options Value) (decodeMap *[256]byte, l
 	} else {
 		decodeMap = &base64DecodeMap
 	}
-	if v := opts.self.getStr("lastChunkHandling", nil); v != nil && v != _undefined {
+	if v := opts.self.getStr("lastChunkHandling", nil); !isEmptyValue(v) && !isUndefinedValue(v) {
 		str, ok := v.(String)
 		if ok {
 			switch str.String() {
@@ -1737,7 +1737,7 @@ func (r *Runtime) uint8ArrayProto_toBase64(call FunctionCall) Value {
 // the base64 encoding of section 4 of RFC 4648, or the base64url encoding of section 5.
 func (r *Runtime) parseToBase64Encoding(options Value) *stdbase64.Encoding {
 	// The defaults are "base64" and omitPadding false.
-	if options == nil || options == _undefined {
+	if isEmptyValue(options) || isUndefinedValue(options) {
 		return stdbase64.StdEncoding
 	}
 	// 3. Let opts be ? GetOptionsObject(options).
@@ -1761,7 +1761,7 @@ func (r *Runtime) parseToBase64Encoding(options Value) *stdbase64.Encoding {
 	}
 	// 7.-8. Let omitPadding be ToBoolean(? Get(opts, "omitPadding")).
 	omitPadding := false
-	if v := opts.self.getStr("omitPadding", nil); v != nil {
+	if v := opts.self.getStr("omitPadding", nil); !isEmptyValue(v) {
 		omitPadding = v.ToBoolean()
 	}
 	if alphabet == "base64" {

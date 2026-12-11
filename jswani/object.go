@@ -79,11 +79,11 @@ func (p *PropertyDescriptor) Empty() bool {
 }
 
 func (p *PropertyDescriptor) IsAccessor() bool {
-	return p.Setter != nil || p.Getter != nil
+	return !isEmptyValue(p.Setter) || !isEmptyValue(p.Getter)
 }
 
 func (p *PropertyDescriptor) IsData() bool {
-	return p.Value != nil || p.Writable != FLAG_NOT_SET
+	return !isEmptyValue(p.Value) || p.Writable != FLAG_NOT_SET
 }
 
 func (p *PropertyDescriptor) IsGeneric() bool {
@@ -100,7 +100,7 @@ func (p *PropertyDescriptor) toValue(r *Runtime) Value {
 	o := r.NewObject()
 	s := o.self
 
-	if p.Value != nil {
+	if !isEmptyValue(p.Value) {
 		s._putProp("value", p.Value, true, true, true)
 	}
 
@@ -116,10 +116,10 @@ func (p *PropertyDescriptor) toValue(r *Runtime) Value {
 		s._putProp("configurable", valueBool(p.Configurable.Bool()), true, true, true)
 	}
 
-	if p.Getter != nil {
+	if !isEmptyValue(p.Getter) {
 		s._putProp("get", p.Getter, true, true, true)
 	}
-	if p.Setter != nil {
+	if !isEmptyValue(p.Setter) {
 		s._putProp("set", p.Setter, true, true, true)
 	}
 
@@ -127,18 +127,18 @@ func (p *PropertyDescriptor) toValue(r *Runtime) Value {
 }
 
 func (p *PropertyDescriptor) complete() {
-	if p.Getter == nil && p.Setter == nil {
-		if p.Value == nil {
+	if isEmptyValue(p.Getter) && isEmptyValue(p.Setter) {
+		if isEmptyValue(p.Value) {
 			p.Value = _undefined
 		}
 		if p.Writable == FLAG_NOT_SET {
 			p.Writable = FLAG_FALSE
 		}
 	} else {
-		if p.Getter == nil {
+		if isEmptyValue(p.Getter) {
 			p.Getter = _undefined
 		}
-		if p.Setter == nil {
+		if isEmptyValue(p.Setter) {
 			p.Setter = _undefined
 		}
 	}
@@ -369,7 +369,7 @@ func (o *baseObject) ownProp(name unistring.String) Value {
 func (o *baseObject) ownSet(name unistring.String, v Value) {
 	if o.values == nil {
 		// A nil value (white hole) only exists in dictionary mode.
-		if i := o.shape.lookup(name); i >= 0 && v != nil {
+		if i := o.shape.lookup(name); i >= 0 && !isEmptyValue(v) {
 			o.slots[i] = v
 			return
 		}
@@ -398,7 +398,7 @@ func (o *baseObject) addSlot(name unistring.String, v Value) bool {
 	if o.shape != nil {
 		n = o.shape.n
 	}
-	if n >= shapeMaxProps || v == nil || o.val == nil || isArrayIdxName(name) {
+	if n >= shapeMaxProps || isEmptyValue(v) || o.val == nil || isArrayIdxName(name) {
 		return false
 	}
 	next := o.val.runtime.shapes.child(o.shape, name)
@@ -491,14 +491,14 @@ func (o *baseObject) hasPropertySym(s *Symbol) bool {
 }
 
 func (o *baseObject) getWithOwnProp(prop, p, receiver Value) Value {
-	if prop == nil && o.prototype != nil {
-		if receiver == nil {
+	if isEmptyValue(prop) && o.prototype != nil {
+		if isEmptyValue(receiver) {
 			return o.prototype.get(p, o.val)
 		}
 		return o.prototype.get(p, receiver)
 	}
 	if prop, ok := prop.(*valueProperty); ok {
-		if receiver == nil {
+		if isEmptyValue(receiver) {
 			return prop.get(o.val)
 		}
 		return prop.get(receiver)
@@ -507,14 +507,14 @@ func (o *baseObject) getWithOwnProp(prop, p, receiver Value) Value {
 }
 
 func (o *baseObject) getStrWithOwnProp(prop Value, name unistring.String, receiver Value) Value {
-	if prop == nil && o.prototype != nil {
-		if receiver == nil {
+	if isEmptyValue(prop) && o.prototype != nil {
+		if isEmptyValue(receiver) {
 			return o.prototype.self.getStr(name, o.val)
 		}
 		return o.prototype.self.getStr(name, receiver)
 	}
 	if prop, ok := prop.(*valueProperty); ok {
-		if receiver == nil {
+		if isEmptyValue(receiver) {
 			return prop.get(o.val)
 		}
 		return prop.get(receiver)
@@ -532,16 +532,16 @@ func (o *baseObject) getSym(s *Symbol, receiver Value) Value {
 
 func (o *baseObject) getStr(name unistring.String, receiver Value) Value {
 	prop := o.ownProp(name)
-	if prop == nil {
+	if isEmptyValue(prop) {
 		if o.prototype != nil {
-			if receiver == nil {
+			if isEmptyValue(receiver) {
 				return o.prototype.self.getStr(name, o.val)
 			}
 			return o.prototype.self.getStr(name, receiver)
 		}
 	}
 	if prop, ok := prop.(*valueProperty); ok {
-		if receiver == nil {
+		if isEmptyValue(receiver) {
 			return prop.get(o.val)
 		}
 		return prop.get(receiver)
@@ -551,14 +551,14 @@ func (o *baseObject) getStr(name unistring.String, receiver Value) Value {
 
 func (o *baseObject) hasAndGetStr(name unistring.String, receiver Value) (Value, bool) {
 	prop := o.ownProp(name)
-	if prop != nil {
+	if !isEmptyValue(prop) {
 		if vp, ok := prop.(*valueProperty); ok {
 			if vp.getterFunc == nil {
 				// own data property: reading it is not observable and implies HasProperty.
 				return nilSafe(vp.value), true
 			}
 			// accessor: Get may run user code, with the same receiver semantics as getStr
-			if receiver == nil {
+			if isEmptyValue(receiver) {
 				receiver = o.val
 			}
 			return vp.get(receiver), true
@@ -570,7 +570,7 @@ func (o *baseObject) hasAndGetStr(name unistring.String, receiver Value) (Value,
 	// (e.g. lazily materialising objects) are correctly dispatched. Note, the receiver is
 	// substituted at the first hop, mirroring getStr's prototype walk.
 	if o.prototype != nil {
-		if receiver == nil {
+		if isEmptyValue(receiver) {
 			receiver = o.val
 		}
 		return o.prototype.self.hasAndGetStr(name, receiver)
@@ -583,12 +583,12 @@ func (o *baseObject) hasAndGetStr(name unistring.String, receiver Value) (Value,
 // properties such as array 'length', or lazily materialised properties).
 // own must be the result of o.getOwnPropStr(name).
 func (o *baseObject) hasAndGetOwnStr(name unistring.String, own Value, receiver Value) (Value, bool) {
-	if own != nil {
+	if !isEmptyValue(own) {
 		if vp, ok := own.(*valueProperty); ok {
 			if vp.getterFunc == nil {
 				return nilSafe(vp.value), true
 			}
-			if receiver == nil {
+			if isEmptyValue(receiver) {
 				receiver = o.val
 			}
 			return vp.get(receiver), true
@@ -596,7 +596,7 @@ func (o *baseObject) hasAndGetOwnStr(name unistring.String, own Value, receiver 
 		return own, true
 	}
 	if o.prototype != nil {
-		if receiver == nil {
+		if isEmptyValue(receiver) {
 			receiver = o.val
 		}
 		return o.prototype.self.hasAndGetStr(name, receiver)
@@ -684,7 +684,7 @@ func (o *baseObject) deleteIdx(idx valueInt, throw bool) bool {
 
 func (o *baseObject) deleteSym(s *Symbol, throw bool) bool {
 	if o.symValues != nil {
-		if val := o.symValues.get(s); val != nil {
+		if val := o.symValues.get(s); !isEmptyValue(val) {
 			if !o.checkDelete(s.descriptiveString().string(), val, throw) {
 				return false
 			}
@@ -734,7 +734,7 @@ func (o *baseObject) setProto(proto *Object, throw bool) bool {
 
 func (o *baseObject) setOwnStr(name unistring.String, val Value, throw bool) bool {
 	ownDesc := o.ownProp(name)
-	if ownDesc == nil {
+	if isEmptyValue(ownDesc) {
 		if proto := o.prototype; proto != nil {
 			// we know it's foreign because prototype loops are not allowed
 			if res, handled := proto.self.setForeignStr(name, val, o.val, throw); handled {
@@ -772,7 +772,7 @@ func (o *baseObject) setOwnSym(name *Symbol, val Value, throw bool) bool {
 	if o.symValues != nil {
 		ownDesc = o.symValues.get(name)
 	}
-	if ownDesc == nil {
+	if isEmptyValue(ownDesc) {
 		if proto := o.prototype; proto != nil {
 			// we know it's foreign because prototype loops are not allowed
 			if res, handled := proto.self.setForeignSym(name, val, o.val, throw); handled {
@@ -805,7 +805,7 @@ func (o *baseObject) setOwnSym(name *Symbol, val Value, throw bool) bool {
 }
 
 func (o *baseObject) _setForeignStr(name unistring.String, prop, val, receiver Value, throw bool) (bool, bool) {
-	if prop != nil {
+	if !isEmptyValue(prop) {
 		if prop, ok := prop.(*valueProperty); ok {
 			if !prop.isWritable() {
 				o.val.runtime.typeErrorResult(throw, "Cannot assign to read only property '%s'", name)
@@ -828,7 +828,7 @@ func (o *baseObject) _setForeignStr(name unistring.String, prop, val, receiver V
 }
 
 func (o *baseObject) _setForeignIdx(idx valueInt, prop, val, receiver Value, throw bool) (bool, bool) {
-	if prop != nil {
+	if !isEmptyValue(prop) {
 		if prop, ok := prop.(*valueProperty); ok {
 			if !prop.isWritable() {
 				o.val.runtime.typeErrorResult(throw, "Cannot assign to read only property '%d'", idx)
@@ -869,7 +869,7 @@ func (o *baseObject) setForeignSym(name *Symbol, val, receiver Value, throw bool
 	if o.symValues != nil {
 		prop = o.symValues.get(name)
 	}
-	if prop != nil {
+	if !isEmptyValue(prop) {
 		if prop, ok := prop.(*valueProperty); ok {
 			if !prop.isWritable() {
 				o.val.runtime.typeErrorResult(throw, "Cannot assign to read only property '%s'", name)
@@ -932,13 +932,13 @@ func (r *Runtime) isCompatiblePropertyDescriptor(name unistring.String, getName 
 		}
 
 		if current.accessor {
-			if desc.Getter != nil {
+			if !isEmptyValue(desc.Getter) {
 				if !(isUndefinedValue(desc.Getter) && current.getterFunc == nil) && !desc.Getter.SameAs(current.getterFunc) {
 					goto reject
 				}
 			}
 
-			if desc.Setter != nil {
+			if !isEmptyValue(desc.Setter) {
 				if !(isUndefinedValue(desc.Setter) && current.setterFunc == nil) && !desc.Setter.SameAs(current.setterFunc) {
 					goto reject
 				}
@@ -948,7 +948,7 @@ func (r *Runtime) isCompatiblePropertyDescriptor(name unistring.String, getName 
 				if desc.Writable == FLAG_TRUE {
 					goto reject
 				}
-				if desc.Value != nil {
+				if !isEmptyValue(desc.Value) {
 					if !desc.Value.SameAs(current.value) {
 						goto reject
 					}
@@ -969,7 +969,7 @@ reject:
 
 func (o *baseObject) _defineOwnProperty(name unistring.String, getName func() unistring.String, existingValue Value, descr PropertyDescriptor, throw bool) (val Value, ok bool) {
 	var existing *valueProperty
-	if existingValue != nil {
+	if !isEmptyValue(existingValue) {
 		existing = propToValueProp(existingValue)
 	}
 	if !o.val.runtime.isCompatiblePropertyDescriptor(name, getName, o.extensible, &descr, existing, throw) {
@@ -980,7 +980,7 @@ func (o *baseObject) _defineOwnProperty(name unistring.String, getName func() un
 		existing = &valueProperty{}
 	}
 
-	if descr.Writable == FLAG_TRUE && descr.Enumerable == FLAG_TRUE && descr.Configurable == FLAG_TRUE && descr.Value != nil {
+	if descr.Writable == FLAG_TRUE && descr.Enumerable == FLAG_TRUE && descr.Configurable == FLAG_TRUE && !isEmptyValue(descr.Value) {
 		return descr.Value, true
 	}
 
@@ -994,29 +994,29 @@ func (o *baseObject) _defineOwnProperty(name unistring.String, getName func() un
 		existing.configurable = descr.Configurable.Bool()
 	}
 
-	if descr.Value != nil {
+	if !isEmptyValue(descr.Value) {
 		existing.value = descr.Value
 		existing.getterFunc = nil
 		existing.setterFunc = nil
 	}
 
-	if descr.Value != nil || descr.Writable != FLAG_NOT_SET {
+	if !isEmptyValue(descr.Value) || descr.Writable != FLAG_NOT_SET {
 		existing.accessor = false
 	}
 
-	if descr.Getter != nil {
+	if !isEmptyValue(descr.Getter) {
 		existing.getterFunc = propGetter(o.val, descr.Getter, o.val.runtime)
 		existing.value = nil
 		existing.accessor = true
 	}
 
-	if descr.Setter != nil {
+	if !isEmptyValue(descr.Setter) {
 		existing.setterFunc = propSetter(o.val, descr.Setter, o.val.runtime)
 		existing.value = nil
 		existing.accessor = true
 	}
 
-	if !existing.accessor && existing.value == nil {
+	if !existing.accessor && isEmptyValue(existing.value) {
 		existing.value = _undefined
 	}
 
@@ -1026,7 +1026,7 @@ func (o *baseObject) _defineOwnProperty(name unistring.String, getName func() un
 func (o *baseObject) defineOwnPropertyStr(name unistring.String, descr PropertyDescriptor, throw bool) bool {
 	existingVal := o.ownProp(name)
 	if v, ok := o._defineOwnProperty(name, nil, existingVal, descr, throw); ok {
-		if existingVal == nil {
+		if isEmptyValue(existingVal) {
 			o.ownAdd(name, v)
 		} else {
 			o.ownSet(name, v)
@@ -1120,11 +1120,11 @@ func (o *Object) tryPrimitive(methodName unistring.String) Value {
 }
 
 func (o *Object) ordinaryToPrimitiveNumber() Value {
-	if v := o.tryPrimitive("valueOf"); v != nil {
+	if v := o.tryPrimitive("valueOf"); !isEmptyValue(v) {
 		return v
 	}
 
-	if v := o.tryPrimitive("toString"); v != nil {
+	if v := o.tryPrimitive("toString"); !isEmptyValue(v) {
 		return v
 	}
 
@@ -1132,11 +1132,11 @@ func (o *Object) ordinaryToPrimitiveNumber() Value {
 }
 
 func (o *Object) ordinaryToPrimitiveString() Value {
-	if v := o.tryPrimitive("toString"); v != nil {
+	if v := o.tryPrimitive("toString"); !isEmptyValue(v) {
 		return v
 	}
 
-	if v := o.tryPrimitive("valueOf"); v != nil {
+	if v := o.tryPrimitive("valueOf"); !isEmptyValue(v) {
 		return v
 	}
 
@@ -1159,7 +1159,7 @@ func (o *Object) tryExoticToPrimitive(hint Value) Value {
 }
 
 func (o *Object) toPrimitiveNumber() Value {
-	if v := o.tryExoticToPrimitive(hintNumber); v != nil {
+	if v := o.tryExoticToPrimitive(hintNumber); !isEmptyValue(v) {
 		return v
 	}
 
@@ -1167,7 +1167,7 @@ func (o *Object) toPrimitiveNumber() Value {
 }
 
 func (o *Object) toPrimitiveString() Value {
-	if v := o.tryExoticToPrimitive(hintString); v != nil {
+	if v := o.tryExoticToPrimitive(hintString); !isEmptyValue(v) {
 		return v
 	}
 
@@ -1175,7 +1175,7 @@ func (o *Object) toPrimitiveString() Value {
 }
 
 func (o *Object) toPrimitive() Value {
-	if v := o.tryExoticToPrimitive(hintDefault); v != nil {
+	if v := o.tryExoticToPrimitive(hintDefault); !isEmptyValue(v) {
 		return v
 	}
 	return o.ordinaryToPrimitiveNumber()
@@ -1235,7 +1235,7 @@ func (o *baseObject) export(ctx *objectExportCtx) interface{} {
 	for _, itemName := range keys {
 		itemNameStr := itemName.String()
 		v := o.val.self.getStr(itemName.string(), nil)
-		if v != nil {
+		if !isEmptyValue(v) {
 			m[itemNameStr] = exportValue(v, ctx)
 		} else {
 			m[itemNameStr] = nil
@@ -1274,7 +1274,7 @@ func genericExportToMap(o *Object, dst reflect.Value, typ reflect.Type, ctx *obj
 		}
 
 		ival := o.self.getStr(item.name.string(), nil)
-		if ival != nil {
+		if !isEmptyValue(ival) {
 			vv := reflect.New(elemTyp).Elem()
 			err = r.toReflectValue(ival, vv, ctx)
 			if err != nil {
@@ -1326,7 +1326,7 @@ func exportToArrayOrSliceWithIterator(ir *iteratorRecord, o *Object, dst reflect
 		if _, ok := o.self.assertCallable(); !ok {
 			lp = o.self.getStr("length", nil)
 		}
-		if lp == nil {
+		if isEmptyValue(lp) {
 			return fmt.Errorf("cannot convert %v to %v: not an array or iterable", o, typ)
 		}
 		l := toIntStrict(toLength(lp))
@@ -1406,12 +1406,12 @@ func (i *enumerableIter) next() (propIterItem, iterNextFunc) {
 		}
 		if item.enumerable == _ENUM_UNKNOWN {
 			var prop Value
-			if item.value == nil {
+			if isEmptyValue(item.value) {
 				prop = i.o.getOwnProp(item.name)
 			} else {
 				prop = item.value
 			}
-			if prop == nil {
+			if isEmptyValue(prop) {
 				continue
 			}
 			if prop, ok := prop.(*valueProperty); ok {
@@ -1460,7 +1460,7 @@ func (i *objectPropIter) next() (propIterItem, iterNextFunc) {
 		name := i.propNames[i.idx]
 		i.idx++
 		prop := i.o.ownProp(name)
-		if prop != nil {
+		if !isEmptyValue(prop) {
 			return propIterItem{name: stringValueFromRaw(name), value: prop}, i.next
 		}
 	}
@@ -1683,7 +1683,7 @@ func (o *baseObject) hasInstance(Value) bool {
 }
 
 func toMethod(v Value) func(FunctionCall) Value {
-	if v == nil || IsUndefined(v) || IsNull(v) {
+	if isEmptyValue(v) || IsUndefined(v) || IsNull(v) {
 		return nil
 	}
 	if obj, ok := v.(*Object); ok {
@@ -1729,7 +1729,7 @@ func (o *Object) getOwnProp(p Value) Value {
 
 func (o *Object) hasOwnProperty(p Value) bool {
 	// https: // 262.ecma-international.org/12.0/#sec-hasownproperty
-	return o.getOwnProp(p) != nil
+	return !isEmptyValue(o.getOwnProp(p))
 }
 
 func (o *Object) hasProperty(p Value) bool {
@@ -1750,7 +1750,7 @@ func (o *Object) setStr(name unistring.String, val, receiver Value, throw bool) 
 
 	if res, ok := o.self.setForeignStr(name, val, receiver, throw); !ok {
 		if robj, ok := receiver.(*Object); ok {
-			if prop := robj.self.getOwnPropStr(name); prop != nil {
+			if prop := robj.self.getOwnPropStr(name); !isEmptyValue(prop) {
 				if desc, ok := prop.(*valueProperty); ok {
 					if desc.accessor {
 						o.runtime.typeErrorResult(throw, "Receiver property %s is an accessor", name)
@@ -1808,7 +1808,7 @@ func (o *Object) setIdx(name valueInt, val, receiver Value, throw bool) bool {
 
 	if res, ok := o.self.setForeignIdx(name, val, receiver, throw); !ok {
 		if robj, ok := receiver.(*Object); ok {
-			if prop := robj.self.getOwnPropIdx(name); prop != nil {
+			if prop := robj.self.getOwnPropIdx(name); !isEmptyValue(prop) {
 				if desc, ok := prop.(*valueProperty); ok {
 					if desc.accessor {
 						o.runtime.typeErrorResult(throw, "Receiver property %s is an accessor", name)
@@ -1844,7 +1844,7 @@ func (o *Object) setSym(name *Symbol, val, receiver Value, throw bool) bool {
 
 	if res, ok := o.self.setForeignSym(name, val, receiver, throw); !ok {
 		if robj, ok := receiver.(*Object); ok {
-			if prop := robj.self.getOwnPropSym(name); prop != nil {
+			if prop := robj.self.getOwnPropSym(name); !isEmptyValue(prop) {
 				if desc, ok := prop.(*valueProperty); ok {
 					if desc.accessor {
 						o.runtime.typeErrorResult(throw, "Receiver property %s is an accessor", name)
@@ -2011,9 +2011,9 @@ func (i *enumPropertiesIter) next() (propIterItem, iterNextFunc) {
 		if next == nil {
 			break
 		}
-		if item.value == nil {
+		if isEmptyValue(item.value) {
 			item.value = i.o.get(item.name, nil)
-			if item.value == nil {
+			if isEmptyValue(item.value) {
 				continue
 			}
 		} else {

@@ -29,7 +29,7 @@ func (r *Runtime) object_getPrototypeOf(call FunctionCall) Value {
 }
 
 func (r *Runtime) valuePropToDescriptorObject(desc Value) Value {
-	if desc == nil {
+	if isEmptyValue(desc) {
 		return _undefined
 	}
 	var writable, configurable, enumerable, accessor bool
@@ -84,9 +84,9 @@ func (r *Runtime) object_getOwnPropertyDescriptors(call FunctionCall) Value {
 	result := r.newBaseObject(r.global.ObjectPrototype, classObject).val
 	for item, next := o.self.iterateKeys()(); next != nil; item, next = next() {
 		var prop Value
-		if item.value == nil {
+		if isEmptyValue(item.value) {
 			prop = o.getOwnProp(item.name)
-			if prop == nil {
+			if isEmptyValue(prop) {
 				continue
 			}
 		} else {
@@ -112,7 +112,7 @@ func (r *Runtime) object_getOwnPropertySymbols(call FunctionCall) Value {
 }
 
 func (r *Runtime) toValueProp(v Value) *valueProperty {
-	if v == nil || v == _undefined {
+	if isEmptyValue(v) || isUndefinedValue(v) {
 		return nil
 	}
 	obj := r.toObject(v)
@@ -120,23 +120,23 @@ func (r *Runtime) toValueProp(v Value) *valueProperty {
 	setter := obj.self.getStr("set", nil)
 	writable := obj.self.getStr("writable", nil)
 	value := obj.self.getStr("value", nil)
-	if (getter != nil || setter != nil) && (value != nil || writable != nil) {
+	if (!isEmptyValue(getter) || !isEmptyValue(setter)) && (!isEmptyValue(value) || !isEmptyValue(writable)) {
 		r.typeErrorResult(true, "Invalid property descriptor. Cannot both specify accessors and a value or writable attribute")
 	}
 
 	ret := &valueProperty{}
-	if writable != nil && writable.ToBoolean() {
+	if !isEmptyValue(writable) && writable.ToBoolean() {
 		ret.writable = true
 	}
-	if e := obj.self.getStr("enumerable", nil); e != nil && e.ToBoolean() {
+	if e := obj.self.getStr("enumerable", nil); !isEmptyValue(e) && e.ToBoolean() {
 		ret.enumerable = true
 	}
-	if c := obj.self.getStr("configurable", nil); c != nil && c.ToBoolean() {
+	if c := obj.self.getStr("configurable", nil); !isEmptyValue(c) && c.ToBoolean() {
 		ret.configurable = true
 	}
 	ret.value = value
 
-	if getter != nil && getter != _undefined {
+	if !isEmptyValue(getter) && !isUndefinedValue(getter) {
 		o := r.toObject(getter)
 		if _, ok := o.self.assertCallable(); !ok {
 			r.typeErrorResult(true, "getter must be a function")
@@ -144,7 +144,7 @@ func (r *Runtime) toValueProp(v Value) *valueProperty {
 		ret.getterFunc = o
 	}
 
-	if setter != nil && setter != _undefined {
+	if !isEmptyValue(setter) && !isUndefinedValue(setter) {
 		o := r.toObject(setter)
 		if _, ok := o.self.assertCallable(); !ok {
 			r.typeErrorResult(true, "setter must be a function")
@@ -168,32 +168,32 @@ func (r *Runtime) toPropertyDescriptor(v Value) (ret PropertyDescriptor) {
 
 		ret.Value = descr.getStr("value", nil)
 
-		if p := descr.getStr("writable", nil); p != nil {
+		if p := descr.getStr("writable", nil); !isEmptyValue(p) {
 			ret.Writable = ToFlag(p.ToBoolean())
 		}
-		if p := descr.getStr("enumerable", nil); p != nil {
+		if p := descr.getStr("enumerable", nil); !isEmptyValue(p) {
 			ret.Enumerable = ToFlag(p.ToBoolean())
 		}
-		if p := descr.getStr("configurable", nil); p != nil {
+		if p := descr.getStr("configurable", nil); !isEmptyValue(p) {
 			ret.Configurable = ToFlag(p.ToBoolean())
 		}
 
 		ret.Getter = descr.getStr("get", nil)
 		ret.Setter = descr.getStr("set", nil)
 
-		if ret.Getter != nil && ret.Getter != _undefined {
+		if !isEmptyValue(ret.Getter) && !isUndefinedValue(ret.Getter) {
 			if _, ok := r.toObject(ret.Getter).self.assertCallable(); !ok {
 				r.typeErrorResult(true, "getter must be a function")
 			}
 		}
 
-		if ret.Setter != nil && ret.Setter != _undefined {
+		if !isEmptyValue(ret.Setter) && !isUndefinedValue(ret.Setter) {
 			if _, ok := r.toObject(ret.Setter).self.assertCallable(); !ok {
 				r.typeErrorResult(true, "setter must be a function")
 			}
 		}
 
-		if (ret.Getter != nil || ret.Setter != nil) && (ret.Value != nil || ret.Writable != FLAG_NOT_SET) {
+		if (!isEmptyValue(ret.Getter) || !isEmptyValue(ret.Setter)) && (!isEmptyValue(ret.Value) || ret.Writable != FLAG_NOT_SET) {
 			r.typeErrorResult(true, "Invalid property descriptor. Cannot both specify accessors and a value or writable attribute")
 		}
 	} else {
@@ -317,9 +317,9 @@ func (r *Runtime) object_isSealed(call FunctionCall) Value {
 		}
 		for item, next := obj.self.iterateKeys()(); next != nil; item, next = next() {
 			var prop Value
-			if item.value == nil {
+			if isEmptyValue(item.value) {
 				prop = obj.getOwnProp(item.name)
-				if prop == nil {
+				if isEmptyValue(prop) {
 					continue
 				}
 			} else {
@@ -344,16 +344,16 @@ func (r *Runtime) object_isFrozen(call FunctionCall) Value {
 		}
 		for item, next := obj.self.iterateKeys()(); next != nil; item, next = next() {
 			var prop Value
-			if item.value == nil {
+			if isEmptyValue(item.value) {
 				prop = obj.getOwnProp(item.name)
-				if prop == nil {
+				if isEmptyValue(prop) {
 					continue
 				}
 			} else {
 				prop = item.value
 			}
 			if prop, ok := prop.(*valueProperty); ok {
-				if prop.configurable || prop.value != nil && prop.writable {
+				if prop.configurable || !isEmptyValue(prop.value) && prop.writable {
 					return valueFalse
 				}
 			} else {
@@ -437,7 +437,7 @@ func (r *Runtime) objectproto_propertyIsEnumerable(call FunctionCall) Value {
 	p := toPropertyKey(call.Argument(0))
 	o := call.This.ToObject(r)
 	pv := o.getOwnProp(p)
-	if pv == nil {
+	if isEmptyValue(pv) {
 		return valueFalse
 	}
 	if prop, ok := pv.(*valueProperty); ok {
@@ -467,7 +467,7 @@ func (r *Runtime) objectproto_toString(call FunctionCall) Value {
 		} else {
 			clsName = obj.self.className()
 		}
-		if tag := obj.self.getSym(SymToStringTag, nil); tag != nil {
+		if tag := obj.self.getSym(SymToStringTag, nil); !isEmptyValue(tag) {
 			if str, ok := tag.(String); ok {
 				clsName = str.String()
 			}
@@ -535,7 +535,7 @@ func (r *Runtime) lookupLegacyAccessor(call FunctionCall, setter bool) Value {
 	o := call.This.ToObject(r)
 	key := toPropertyKey(call.Argument(0))
 	for o != nil {
-		if prop := o.getOwnProp(key); prop != nil {
+		if prop := o.getOwnProp(key); !isEmptyValue(prop) {
 			if prop, ok := prop.(*valueProperty); ok && prop.accessor {
 				f := prop.getterFunc
 				if setter {
@@ -656,7 +656,7 @@ func (r *Runtime) groupBy(items, callback Value, propertyKeys bool) (keys []Valu
 		} else if isFloatZeroValue(key) {
 			key = intToValue(0)
 		}
-		if idx := m.get(key); idx != nil {
+		if idx := m.get(key); !isEmptyValue(idx) {
 			i := idx.ToInteger()
 			groups[i] = append(groups[i], value)
 		} else {

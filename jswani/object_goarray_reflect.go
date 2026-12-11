@@ -253,7 +253,7 @@ func (o *objectGoArrayReflect) defineOwnPropertyIdx(idx valueInt, descr Property
 			return false
 		}
 		val := descr.Value
-		if val == nil {
+		if isEmptyValue(val) {
 			val = _undefined
 		}
 		return o.putIdx(i, val, throw)
@@ -268,7 +268,7 @@ func (o *objectGoArrayReflect) defineOwnPropertyStr(name unistring.String, descr
 			return false
 		}
 		val := descr.Value
-		if val == nil {
+		if isEmptyValue(val) {
 			val = _undefined
 		}
 		return o.putIdx(idx, val, throw)
