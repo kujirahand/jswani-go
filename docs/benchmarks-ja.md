@@ -921,3 +921,18 @@ main 5a6087c）:
 - Codex Sol が3つの差分をすべてレビューした。指摘は Medium が
   1件（modules_namespace の SameValue の件、2a で対応済み）で、
   それ以外の指摘はなかった。
+
+## 値表現の段階3a1: ビルトイン層その1（Issue #37）
+
+段階3は `Value` への型スイッチと型アサーションを、段階1の抽象API（`kindOf`、`asObject`、`asInt`、`asFloat`、`asString`、`asProp`、および新規の `asBigInt`、`asSymbol`、`asBool`）へ置き換える。分割は層ごとで、本PRは `builtin_object.go`、`builtin_array.go`、`builtin_json.go`、`builtin_iterator.go`、`builtin_string.go` の5ファイルが対象。監査済み（非テストソースへの go/types 監査）の89件を全て置換した。`repr_guard_test.go` に新しいラチェットを追加し、非テストソース全体の表現型アサーション表記の総数をキャップした（段階3前 613 → 本PR後 535。下記の残置を含む）。
+
+意図的な残置が1件ある。`builtin_json.go` の JSON stringify の最終ディスパッチスイッチは型スイッチの形を保つ。`kindOf` + `asString` 形式は JSON ベンチで allocs が +75,009/op 悪化した（2,202,184 → 2,277,185、このスイッチ単独への切り分け済み）。`asString` はインライン化されない関数境界を越えて `String` interface 値を返すため全ての文字列値がヒープにボックス化されるが、型スイッチはスタック上に保てる。段階6で `String` が struct になったら再検討する。
+
+既知の意図的な差異（段階1の設計で、`TestValueKindAccessors` が固定している）: `asString` は型付き nil の `*concatString` / `*importedString` に対して `ok=false` を返すが、`.(String)` は true だった。そのような値は生成できない（文字列の構築子は決して作らない）うえ、置換した全箇所で旧挙動は nil レシーバのパニックだった。Codex Sol のレビューはこの種の差異を7箇所（Medium/Low）指摘し、それ以外の意味論の差異は見つからなかった。この種は上記の理由で受け入れる。
+
+結果（`just bench`、全16本の合計。基準線 = main e96909d）:
+
+- jswani の allocs/op: 基準線 14,390,466 → 本PR後 14,390,477（+11 はベンチごとの数件レベルのノイズ。上記の JSON の悪化は本PR中に発見して差し戻した）
+- 時間の合計は共有VMのノイズ範囲（この実行では goja 比 x1.25、基準線の実行では x1.31）
+- Test262: PASS 39,243 / FAIL 0
+- ミューテーションテスト: 3件全て検出（JSON の BigInt toJSON ケースと Object.prototype.toString の null/undefined 入れ替えは Test262 が検出、asString の concat ケースはユニットテストが検出）

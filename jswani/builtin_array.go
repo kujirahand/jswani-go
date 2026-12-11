@@ -38,7 +38,7 @@ func setArrayLength(a *arrayObject, l int64) *arrayObject {
 func arraySpeciesCreate(obj *Object, size int64) *Object {
 	if isArray(obj) {
 		v := obj.self.getStr("constructor", nil)
-		if constructObj, ok := v.(*Object); ok {
+		if constructObj, ok := asObject(v); ok {
 			v = constructObj.self.getSym(SymSpecies, nil)
 			if isNullValue(v) {
 				v = nil
@@ -46,7 +46,7 @@ func arraySpeciesCreate(obj *Object, size int64) *Object {
 		}
 
 		if !isEmptyValue(v) && !isUndefinedValue(v) {
-			constructObj, _ := v.(*Object)
+			constructObj, _ := asObject(v)
 			if constructObj != nil {
 				if constructor := constructObj.self.assertConstructor(); constructor != nil {
 					return constructor([]Value{intToValue(size)}, constructObj)
@@ -76,11 +76,11 @@ func (r *Runtime) newArrayLength(l int64) *Object {
 func (r *Runtime) builtin_newArray(args []Value, proto *Object) *Object {
 	l := len(args)
 	if l == 1 {
-		if al, ok := args[0].(valueInt); ok {
-			return setArrayLength(r.newArray(proto), int64(al)).val
-		} else if f, ok := args[0].(valueFloat); ok {
+		if al, ok := asInt(args[0]); ok {
+			return setArrayLength(r.newArray(proto), al).val
+		} else if f, ok := asFloat(args[0]); ok {
 			al := int64(f)
-			if float64(al) == float64(f) {
+			if float64(al) == f {
 				return r.newArrayLength(al)
 			} else {
 				panic(r.newError(r.getRangeError(), "Invalid array length"))
@@ -165,7 +165,7 @@ func (r *Runtime) arrayproto_pop(call FunctionCall) Value {
 				// optimisation bail-out
 				return r.arrayproto_pop_generic(obj)
 			}
-			if _, ok := val.(*valueProperty); ok {
+			if _, ok := asProp(val); ok {
 				// optimisation bail-out
 				return r.arrayproto_pop_generic(obj)
 			}
@@ -262,7 +262,7 @@ func (r *Runtime) arrayproto_toString(call FunctionCall) Value {
 		return toString()
 	}
 	f := array.self.getStr("join", nil)
-	if fObj, ok := f.(*Object); ok {
+	if fObj, ok := asObject(f); ok {
 		if fcall, ok := fObj.self.assertCallable(); ok {
 			return fcall(FunctionCall{
 				This: array,
@@ -276,7 +276,7 @@ func (r *Runtime) arrayproto_toString(call FunctionCall) Value {
 
 func (r *Runtime) writeItemLocaleString(item Value, buf *StringBuilder) {
 	if !isEmptyValue(item) && !isUndefinedValue(item) && !isNullValue(item) {
-		if f, ok := r.getVStr(item, "toLocaleString").(*Object); ok {
+		if f, ok := asObject(r.getVStr(item, "toLocaleString")); ok {
 			if c, ok := f.self.assertCallable(); ok {
 				strVal := c(FunctionCall{
 					This: item,
@@ -330,7 +330,7 @@ func isConcatSpreadable(obj *Object) bool {
 
 func (r *Runtime) arrayproto_concat_append(a *Object, item Value) {
 	aLength := toLength(a.self.getStr("length", nil))
-	if obj, ok := item.(*Object); ok && isConcatSpreadable(obj) {
+	if obj, ok := asObject(item); ok && isConcatSpreadable(obj) {
 		length := toLength(obj.self.getStr("length", nil))
 		if aLength+length >= maxInt {
 			panic(r.NewTypeError("Invalid array length"))
@@ -404,7 +404,7 @@ func (r *Runtime) arrayproto_sort(call FunctionCall) Value {
 	var compareFn func(FunctionCall) Value
 	arg := call.Argument(0)
 	if !isUndefinedValue(arg) {
-		if arg, ok := call.Argument(0).(*Object); ok {
+		if arg, ok := asObject(call.Argument(0)); ok {
 			compareFn, _ = arg.self.assertCallable()
 		}
 		if compareFn == nil {
@@ -1250,7 +1250,7 @@ func (r *Runtime) flattenIntoArray(target, source *Object, sourceLen, start, dep
 			}
 			var elementArray *Object
 			if depth > 0 {
-				if elementObj, ok := element.(*Object); ok && isArray(elementObj) {
+				if elementObj, ok := asObject(element); ok && isArray(elementObj) {
 					elementArray = elementObj
 				}
 			}
@@ -1356,7 +1356,7 @@ func (r *Runtime) arrayproto_toSorted(call FunctionCall) Value {
 	var compareFn func(FunctionCall) Value
 	arg := call.Argument(0)
 	if !isUndefinedValue(arg) {
-		if arg, ok := arg.(*Object); ok {
+		if arg, ok := asObject(arg); ok {
 			compareFn, _ = arg.self.assertCallable()
 		}
 		if compareFn == nil {
@@ -1487,7 +1487,7 @@ func (r *Runtime) checkStdArrayObjWithProto(obj *Object) *arrayObject {
 }
 
 func (r *Runtime) checkStdArray(v Value) *arrayObject {
-	if obj, ok := v.(*Object); ok {
+	if obj, ok := asObject(v); ok {
 		return r.checkStdArrayObj(obj)
 	}
 
@@ -1497,7 +1497,7 @@ func (r *Runtime) checkStdArray(v Value) *arrayObject {
 func (r *Runtime) array_from(call FunctionCall) Value {
 	var mapFn func(FunctionCall) Value
 	if mapFnArg := call.Argument(1); !isUndefinedValue(mapFnArg) {
-		if mapFnObj, ok := mapFnArg.(*Object); ok {
+		if mapFnObj, ok := asObject(mapFnArg); ok {
 			if fn, ok := mapFnObj.self.assertCallable(); ok {
 				mapFn = fn
 			}
@@ -1511,7 +1511,7 @@ func (r *Runtime) array_from(call FunctionCall) Value {
 
 	var ctor func(args []Value, newTarget *Object) *Object
 	if !identical(call.This, r.global.Array) {
-		if o, ok := call.This.(*Object); ok {
+		if o, ok := asObject(call.This); ok {
 			if c := o.self.assertConstructor(); c != nil {
 				ctor = c
 			}
@@ -1619,7 +1619,7 @@ type fromAsyncState struct {
 func (r *Runtime) arrayFromAsyncStart(call FunctionCall, pcap *promiseCapability) {
 	var mapFn func(FunctionCall) Value
 	if mapFnArg := call.Argument(1); !isUndefinedValue(mapFnArg) {
-		if mapFnObj, ok := mapFnArg.(*Object); ok {
+		if mapFnObj, ok := asObject(mapFnArg); ok {
 			if fn, ok := mapFnObj.self.assertCallable(); ok {
 				mapFn = fn
 			}
@@ -1635,7 +1635,7 @@ func (r *Runtime) arrayFromAsyncStart(call FunctionCall, pcap *promiseCapability
 
 	var ctor func(args []Value, newTarget *Object) *Object
 	if !identical(call.This, r.global.Array) {
-		if o, ok := call.This.(*Object); ok {
+		if o, ok := asObject(call.This); ok {
 			if c := o.self.assertConstructor(); c != nil {
 				ctor = c
 			}
@@ -1869,7 +1869,7 @@ func (s *fromAsyncState) closeAndReject(reason Value) {
 }
 
 func (r *Runtime) array_isArray(call FunctionCall) Value {
-	if o, ok := call.Argument(0).(*Object); ok {
+	if o, ok := asObject(call.Argument(0)); ok {
 		if isArray(o) {
 			return valueTrue
 		}
@@ -1880,7 +1880,7 @@ func (r *Runtime) array_isArray(call FunctionCall) Value {
 func (r *Runtime) array_of(call FunctionCall) Value {
 	var ctor func(args []Value, newTarget *Object) *Object
 	if !identical(call.This, r.global.Array) {
-		if o, ok := call.This.(*Object); ok {
+		if o, ok := asObject(call.This); ok {
 			if c := o.self.assertConstructor(); c != nil {
 				ctor = c
 			}

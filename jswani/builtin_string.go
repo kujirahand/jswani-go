@@ -26,10 +26,10 @@ func (r *Runtime) collator() *collate.Collator {
 }
 
 func toString(arg Value) String {
-	if s, ok := arg.(String); ok {
+	if s, ok := asString(arg); ok {
 		return s
 	}
-	if s, ok := arg.(*Symbol); ok {
+	if s, ok := asSymbol(arg); ok {
 		return s.descriptiveString()
 	}
 	return arg.toString()
@@ -70,10 +70,10 @@ func (r *Runtime) builtin_newString(args []Value, proto *Object) *Object {
 }
 
 func (r *Runtime) stringproto_toStringValueOf(this Value, funcName string) Value {
-	if str, ok := this.(String); ok {
+	if str, ok := asString(this); ok {
 		return str
 	}
-	if obj, ok := this.(*Object); ok {
+	if obj, ok := asObject(this); ok {
 		if strObj, ok := obj.self.(*stringObject); ok {
 			return strObj.value
 		}
@@ -135,7 +135,7 @@ func (r *Runtime) string_fromcodepoint(call FunctionCall) Value {
 	for _, arg := range call.Arguments {
 		num := arg.ToNumber()
 		var c rune
-		if numInt, ok := num.(valueInt); ok {
+		if numInt, ok := asInt(num); ok {
 			if numInt < 0 || numInt > utf8.MaxRune {
 				panic(r.newErrorf(r.getRangeError(), "Invalid code point %d", numInt))
 			}
@@ -359,7 +359,7 @@ func (r *Runtime) stringproto_lastIndexOf(call FunctionCall) Value {
 	numPos := call.Argument(1).ToNumber()
 
 	var pos int64
-	if f, ok := numPos.(valueFloat); ok && math.IsNaN(float64(f)) {
+	if f, ok := asFloat(numPos); ok && math.IsNaN(f) {
 		pos = int64(value.Length())
 	} else {
 		pos = numPos.ToInteger()
@@ -386,7 +386,7 @@ func (r *Runtime) stringproto_localeCompare(call FunctionCall) Value {
 func (r *Runtime) stringproto_match(call FunctionCall) Value {
 	r.checkObjectCoercible(call.This)
 	regexp := call.Argument(0)
-	if _, ok := regexp.(*Object); ok {
+	if _, ok := asObject(regexp); ok {
 		if matcher := toMethod(r.getV(regexp, SymMatch)); matcher != nil {
 			return matcher(FunctionCall{
 				This:      regexp,
@@ -396,7 +396,7 @@ func (r *Runtime) stringproto_match(call FunctionCall) Value {
 	}
 
 	var rx *regexpObject
-	if regexp, ok := regexp.(*Object); ok {
+	if regexp, ok := asObject(regexp); ok {
 		rx, _ = regexp.self.(*regexpObject)
 	}
 
@@ -417,7 +417,7 @@ func (r *Runtime) stringproto_match(call FunctionCall) Value {
 func (r *Runtime) stringproto_matchAll(call FunctionCall) Value {
 	r.checkObjectCoercible(call.This)
 	regexp := call.Argument(0)
-	if o, ok := regexp.(*Object); ok {
+	if o, ok := asObject(regexp); ok {
 		if isRegexp(regexp) {
 			flags := nilSafe(o.self.getStr("flags", nil))
 			r.checkObjectCoercible(flags)
@@ -593,7 +593,7 @@ func (r *Runtime) stringproto_repeat(call FunctionCall) Value {
 }
 
 func getReplaceValue(replaceValue Value) (str String, rcall func(FunctionCall) Value) {
-	if replaceValue, ok := replaceValue.(*Object); ok {
+	if replaceValue, ok := asObject(replaceValue); ok {
 		if c, ok := replaceValue.self.assertCallable(); ok {
 			rcall = c
 			return
@@ -693,7 +693,7 @@ func (r *Runtime) stringproto_replace(call FunctionCall) Value {
 	r.checkObjectCoercible(call.This)
 	searchValue := call.Argument(0)
 	replaceValue := call.Argument(1)
-	if _, ok := searchValue.(*Object); ok {
+	if _, ok := asObject(searchValue); ok {
 		if replacer := toMethod(r.getV(searchValue, SymReplace)); replacer != nil {
 			return replacer(FunctionCall{
 				This:      searchValue,
@@ -718,7 +718,7 @@ func (r *Runtime) stringproto_replaceAll(call FunctionCall) Value {
 	r.checkObjectCoercible(call.This)
 	searchValue := call.Argument(0)
 	replaceValue := call.Argument(1)
-	if o, ok := searchValue.(*Object); ok {
+	if o, ok := asObject(searchValue); ok {
 		if isRegexp(searchValue) {
 			flags := nilSafe(o.self.getStr("flags", nil))
 			r.checkObjectCoercible(flags)
@@ -753,7 +753,7 @@ func (r *Runtime) stringproto_replaceAll(call FunctionCall) Value {
 func (r *Runtime) stringproto_search(call FunctionCall) Value {
 	r.checkObjectCoercible(call.This)
 	regexp := call.Argument(0)
-	if _, ok := regexp.(*Object); ok {
+	if _, ok := asObject(regexp); ok {
 		if searcher := toMethod(r.getV(regexp, SymSearch)); searcher != nil {
 			return searcher(FunctionCall{
 				This:      regexp,
@@ -763,7 +763,7 @@ func (r *Runtime) stringproto_search(call FunctionCall) Value {
 	}
 
 	var rx *regexpObject
-	if regexp, ok := regexp.(*Object); ok {
+	if regexp, ok := asObject(regexp); ok {
 		rx, _ = regexp.self.(*regexpObject)
 	}
 
@@ -826,7 +826,7 @@ func (r *Runtime) stringproto_split(call FunctionCall) Value {
 	r.checkObjectCoercible(call.This)
 	separatorValue := call.Argument(0)
 	limitValue := call.Argument(1)
-	if _, ok := separatorValue.(*Object); ok {
+	if _, ok := asObject(separatorValue); ok {
 		if splitter := toMethod(r.getV(separatorValue, SymSplit)); splitter != nil {
 			return splitter(FunctionCall{
 				This:      separatorValue,

@@ -944,3 +944,50 @@ Results (`just bench`, 16 programs, totals; baseline = main
 - Codex Sol reviewed all three diffs: one Medium (the
   modules_namespace SameValue point, addressed in 2a), otherwise
   no findings.
+
+## Value representation stage 3a1: builtin layer, part 1 (issue #37)
+
+Stage 3 replaces type switches and type assertions on `Value` with
+the stage-1 abstraction API (`kindOf`, `asObject`, `asInt`,
+`asFloat`, `asString`, `asProp`, and the new `asBigInt`, `asSymbol`,
+`asBool`). The split is by layer; this PR covers
+`builtin_object.go`, `builtin_array.go`, `builtin_json.go`,
+`builtin_iterator.go` and `builtin_string.go`: 89 audited sites
+(go/types audit over the non-test sources), all replaced. A new
+ratchet in `repr_guard_test.go` caps the total number of
+representation-type assertion spellings in the non-test sources
+(613 before stage 3; 535 after this PR, including the residual
+below).
+
+One deliberate residual: the final dispatch switch of JSON
+stringify in `builtin_json.go` keeps its type-switch form. The
+`kindOf` + `asString` form measured +75,009 allocs/op on the JSON
+benchmark (2,202,184 -> 2,277,185, bisected to that switch alone):
+`asString` returns a `String` interface value through a
+non-inlined function boundary, which boxes every string value,
+while the type switch keeps it stack-local. Revisit at stage 6,
+when `String` becomes a struct.
+
+Known intentional difference (stage-1 design, pinned by
+`TestValueKindAccessors`): `asString` reports `ok=false` for a
+typed-nil `*concatString` / `*importedString`, where `.(String)`
+reported true. Such values are not producible (the string
+constructors never create them), and at every replaced site the
+old behaviour for one was a nil-receiver panic. Codex Sol's review
+flagged exactly this class at seven sites (Medium/Low) and found
+no other semantic differences; the class is accepted for the
+reason above.
+
+Results (`just bench`, 16 programs, totals; baseline = main
+e96909d):
+
+- jswani allocs/op: 14,390,466 at baseline, 14,390,477 after this
+  PR (the +11 is per-benchmark noise of a few allocs; the JSON
+  regression above was found and reverted during this PR).
+- Wall-clock totals are shared-VM noise (goja time ratio x1.25 in
+  this run; x1.31 for the baseline run).
+- Test262: PASS 39,243 / FAIL 0.
+- Mutation testing: 3 mutants, all killed (the JSON BigInt
+  toJSON case and the Object.prototype.toString null/undefined
+  swap are killed by Test262; the asString concat case by unit
+  tests).
