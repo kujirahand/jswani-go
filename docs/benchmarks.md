@@ -1264,3 +1264,62 @@ stage 4b):
 - Codex Sol review: one Medium finding (the gomap_reflect
   pass-through above; addressed by leaving the sites implicit
   and pinning them with a test), no other findings.
+
+## Value representation stage 5a: type switches/assertions in the VM hot path (issue #37)
+
+Stage 5 moves to vm.go / vm_numeric.go, which stages 3 and 4 left
+behind: 133 audited type-switch/assertion sites (vm.go 128,
+vm_numeric.go 5). 125 were replaced with the stage-1 accessors
+(asObject / asInt / asFloat / asProp / asBigInt), kindOf switches
+(toNumeric, _typeof, isIntOrFloat) and predicates (isEmptyValue /
+isNullishValue). The representation-assertion ratchet in
+repr_guard_test.go drops 262 -> 144.
+
+Implementation note: Claude Code Sonnet was at its session limit,
+so the supervisor applied the change with a deterministic AST
+rewrite tool (comma-ok assertions only; semantics-identical) plus
+hand rewrites of the 37 type switches, verifying with a re-audit,
+the build, the full test suite and Test262 — the fallback route
+recorded in stage 4.
+
+Left in place, with reasons (8 spelling sites in vm.go):
+- toCallee's switch: kindOf cannot distinguish memberUnresolved
+  from valueUnresolved (both are kindUnresolved) and there is no
+  asUnresolved accessor. The joptc/joptdelc/joptdelcP/_typeof
+  rewrites keep an exact memberUnresolved assertion for the same
+  reason.
+- Two `o.self.(type)` switches: objectImpl switches, not Value.
+- concatStrings (switch + 3 assertions): extracting the concrete
+  string representations (*importedString / *concatString) has no
+  stage-1 accessor.
+- exceptionFromValue's switch: the operand is interface{}, not
+  Value.
+- _pushArrayItem / _pushArraySpread: the panicking assertion is
+  itself the compiler-invariant check (Codex Sol, Low).
+
+Two traps were found and reverted during measurement:
+- asString flattens *concatString and re-wraps unicodeString, so
+  the string operands of addValues, cmp and callEval keep their raw
+  .(String) assertions (StringConcat +111k and Sorting +4k
+  allocs/op with asString; back to baseline after the revert).
+  Stage 6 needs a raw-String accessor for these sites.
+- In cmp, identical() now receives the still-boxed px/py instead
+  of the unboxed float, which would have re-boxed on every call.
+
+Mutation testing: 6 mutants at rewritten sites; 5 killed by the
+unit tests. The 6th (dropping the negation in negValue's int
+branch) survived both the unit tests and Test262, so a direct
+safety-net test (TestStage5NegValueSafetyNet) was added and now
+kills it.
+
+Results (`just bench`, 16 programs, totals; baseline = stage 4
+complete, main 9d9f693):
+
+- jswani allocs/op: 14,360,602 -> 14,360,571 (-31 in total; the
+  five hot-path benchmarks Mandelbrot / FannkuchRedux / NBody /
+  SpectralNorm / Recursive are exactly unchanged).
+- Wall-clock goja ratio x1.33 in this run (shared-VM noise).
+- Test262: PASS 39,243 / FAIL 0.
+- Codex Sol review: one Low finding (the _pushArrayItem panic
+  type above; addressed by keeping the assertion), no other
+  findings.

@@ -28,14 +28,13 @@ const (
 // valueFloat become unboxed floats, everything else is kept as a Value.
 // No conversion (ToNumber/valueOf) is performed.
 func numericTmp(v Value) fusedTmpVal {
-	switch v := v.(type) {
-	case valueInt:
-		return fusedTmpVal{f: float64(v), isFloat: true}
-	case valueFloat:
-		return fusedTmpVal{f: float64(v), isFloat: true}
-	default:
-		return fusedTmpVal{v: v}
+	if i, ok := asInt(v); ok {
+		return fusedTmpVal{f: float64(i), isFloat: true}
 	}
+	if f, ok := asFloat(v); ok {
+		return fusedTmpVal{f: f, isFloat: true}
+	}
+	return fusedTmpVal{v: v}
 }
 
 type _toNum struct {
@@ -100,8 +99,8 @@ func (vm *vm) divValues(leftValue, rightValue Value) Value {
 		rightValue = toNumeric(rightValue)
 	}
 
-	if left, ok := leftValue.(*valueBigInt); ok {
-		if right, ok := rightValue.(*valueBigInt); ok {
+	if left, ok := asBigInt(leftValue); ok {
+		if right, ok := asBigInt(rightValue); ok {
 			if (*big.Int)(right).Cmp(big0) == 0 {
 				panic(vm.r.newError(vm.r.getRangeError(), "Division by zero"))
 			}
@@ -112,7 +111,7 @@ func (vm *vm) divValues(leftValue, rightValue Value) Value {
 			return (*valueBigInt)(i)
 		}
 		panic(errMixBigIntType)
-	} else if _, ok := rightValue.(*valueBigInt); ok {
+	} else if _, ok := asBigInt(rightValue); ok {
 		panic(errMixBigIntType)
 	}
 	left, right := leftValue.ToFloat(), rightValue.ToFloat()
@@ -149,21 +148,21 @@ func (vm *vm) divValues(leftValue, rightValue Value) Value {
 
 // negValue is the generic path of the _neg instruction.
 func negValue(operand Value) Value {
-	switch n := toNumeric(operand).(type) {
-	case *valueBigInt:
+	num := toNumeric(operand)
+	if n, ok := asBigInt(num); ok {
 		return (*valueBigInt)(new(big.Int).Neg((*big.Int)(n)))
-	case valueInt:
+	}
+	if n, ok := asInt(num); ok {
 		if n == 0 {
 			return _negativeZero
 		}
-		return -n
-	default:
-		f := operand.ToFloat()
-		if !math.IsNaN(f) {
-			f = -f
-		}
-		return valueFloat(f)
+		return valueInt(-n)
 	}
+	f := operand.ToFloat()
+	if !math.IsNaN(f) {
+		f = -f
+	}
+	return valueFloat(f)
 }
 
 type _nAdd struct {
