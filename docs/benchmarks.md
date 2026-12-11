@@ -525,3 +525,15 @@ same indices as `code`).
   opcodes start replacing interface calls. Equivalence tests run
   representative programs (exceptions, stack traces, generators,
   async) through both loops, including nil/short `ops` fallbacks.
+- PR-2: the jump family (jump/jne/jeq/jdef/jcoalesc and their
+  pop variants), the stack load/store family and loadVal became
+  native opcodes, their scalar operands packed into the opWord.
+  Error paths (TDZ, bad indices) delegate back to `exec` so the
+  thrown values and pc handling stay identical. Measured effect
+  is neutral so far (NSieve ~208 ms vs main ~206 ms, Sorting
+  ~149 ms vs ~147 ms, interleaved): these instructions were the
+  cheapest to call, so the saved interface dispatch roughly
+  cancels the switch loop's own per-instruction cost. The
+  remaining loop bookkeeping (per-instruction interrupt load,
+  pc kept in memory) is the larger prize and is staged for the
+  later passes.
