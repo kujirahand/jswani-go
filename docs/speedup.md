@@ -218,3 +218,36 @@ benchmark moving:
 
 A review note: the epoch-wraparound handler now also clears the
 pooled generation slices.
+
+## Pass 8 — shapes, slots and a read inline cache (Issue #33)
+
+Profiles showed property access dominating the remaining time
+(map hashing and lookup were roughly a quarter of ObjectAccess +
+NBody CPU). The pass follows the design posted on Issue #33
+(name-sequence shapes plus a monomorphic site cache; a
+pointer+version cache was measured to hit ~0% on this suite
+because the hot benchmarks are same-shape / many-instance):
+
+- PR-0: centralised all direct `values`/`propNames` accesses
+  behind `own*` helpers, no behaviour change (allocs identical).
+- PR-1: a *shape* is an immutable node holding only the property
+  name sequence (no attributes, no prototype), shared through a
+  per-Runtime transition table; values live in a per-object
+  `slots []Value` under the same raw/`valueProperty` convention
+  as the old map. Because a shape says nothing about attributes
+  or prototypes, the invalidation surface is minimal: plain
+  assignment and `defineProperty` keep the shape, only structural
+  changes move it (last-property delete steps back to the parent
+  shape; anything else structural demotes to dictionary mode).
+- PR-2: `getProp`/`getPropRecv`/`getPropCallee`/
+  `getPropRecvCallee` became pointer instructions holding an
+  `atomic.Pointer[icEntry]`; a hit needs an exact `*baseObject`
+  in shape mode with a pointer-equal shape, and returns the slot
+  (raw value, or a getter-less `*valueProperty`'s value) with no
+  allocation. Misses stop registering after 8 attempts
+  (megamorphic guard). A shared-Program race test covers the
+  atomic publication.
+- Results: see docs/benchmarks.md, "Eighth speedup pass".
+- Noted for later: prototype-hit caching needs validity cells
+  (separate issue), and the write side gets its own cache in
+  PR-3 of Issue #33.
