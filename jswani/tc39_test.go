@@ -95,6 +95,16 @@ var (
 
 		// FIXME bugs
 
+		// Array.fromAsync is implemented, but these tests use async generators
+		// (async function*) in the test body itself, which are not supported yet.
+		// Remove when async generators land (jswani-go Issue #3).
+		"test/built-ins/Array/fromAsync/async-iterable-async-mapped-awaits-once.js": true,
+		"test/built-ins/Array/fromAsync/async-iterable-input-iteration-err.js":      true,
+		"test/built-ins/Array/fromAsync/async-iterable-input.js":                    true,
+		"test/built-ins/Array/fromAsync/asyncitems-asynciterator-exists.js":         true,
+		"test/built-ins/Array/fromAsync/mapfn-async-iterable-async.js":              true,
+		"test/built-ins/Array/fromAsync/mapfn-sync-iterable-async.js":               true,
+
 		// quantifier integer limit in regexp
 		"test/built-ins/RegExp/quantifier-integer-limit.js": true,
 
@@ -185,7 +195,6 @@ var (
 		"regexp-duplicate-named-groups",
 		"regexp-v-flag",
 		"explicit-resource-management",
-		"Array.fromAsync",
 
 		"source-phase-imports",
 		"import-attributes",

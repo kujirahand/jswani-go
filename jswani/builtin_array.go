@@ -1562,6 +1562,282 @@ func (r *Runtime) array_from(call FunctionCall) Value {
 	return arr
 }
 
+// array_fromAsync implements Array.fromAsync (items [, mapfn [, thisArg ]]).
+// It returns a Promise which is resolved with the resulting Array, or rejected
+// if any step fails. As in the specification, every error after creating the
+// promise capability rejects the promise instead of throwing synchronously,
+// and the operation runs synchronously until the first await, so the first
+// next() call (iterable path) or element read (array-like path) happens
+// during the Array.fromAsync() call itself.
+func (r *Runtime) array_fromAsync(call FunctionCall) Value {
+	pcap := r.newPromiseCapability(r.getPromise())
+	pcap.try(func() {
+		r.arrayFromAsyncStart(call, pcap)
+	})
+	return pcap.promise
+}
+
+// fromAsyncState drives one Array.fromAsync operation. The iterable path and
+// the array-like path share the result array, the mapping function and the
+// promise capability; exactly one of iter and arrayLike is set.
+type fromAsyncState struct {
+	r         *Runtime
+	pcap      *promiseCapability
+	arr       *Object
+	iter      *iteratorRecord // nil for the array-like path
+	arrayLike *Object         // nil for the iterable path
+	length    int64
+	k         int64
+	mapFn     func(FunctionCall) Value
+	thisArg   Value
+}
+
+func (r *Runtime) arrayFromAsyncStart(call FunctionCall, pcap *promiseCapability) {
+	var mapFn func(FunctionCall) Value
+	if mapFnArg := call.Argument(1); mapFnArg != _undefined {
+		if mapFnObj, ok := mapFnArg.(*Object); ok {
+			if fn, ok := mapFnObj.self.assertCallable(); ok {
+				mapFn = fn
+			}
+		}
+		if mapFn == nil {
+			panic(r.NewTypeError("%s is not a function", mapFnArg))
+		}
+	}
+	t := call.Argument(2)
+	items := call.Argument(0)
+
+	s := &fromAsyncState{r: r, pcap: pcap, mapFn: mapFn, thisArg: t}
+
+	var ctor func(args []Value, newTarget *Object) *Object
+	if call.This != r.global.Array {
+		if o, ok := call.This.(*Object); ok {
+			if c := o.self.assertConstructor(); c != nil {
+				ctor = c
+			}
+		}
+	}
+
+	// GetMethod(items, @@asyncIterator), then GetMethod(items, @@iterator).
+	// A sync iterator is wrapped with CreateAsyncFromSyncIterator.
+	if asyncMethod := toMethod(r.getV(items, SymAsyncIterator)); asyncMethod != nil {
+		s.iter = r.getIterator(items, asyncMethod)
+	} else if syncMethod := toMethod(r.getV(items, SymIterator)); syncMethod != nil {
+		s.iter = r.createAsyncFromSyncIterator(r.getIterator(items, syncMethod))
+	}
+	if s.iter != nil {
+		if ctor != nil {
+			s.arr = ctor([]Value{}, nil)
+		} else {
+			s.arr = r.newArrayValues(nil)
+		}
+		s.stepIter()
+		return
+	}
+
+	arrayLike := items.ToObject(r)
+	l := toLength(arrayLike.self.getStr("length", nil))
+	if ctor != nil {
+		s.arr = ctor([]Value{intToValue(l)}, nil)
+	} else {
+		if l > math.MaxUint32 {
+			panic(r.newError(r.getRangeError(), "Invalid array length"))
+		}
+		s.arr = r.newArrayValues(nil)
+	}
+	s.arrayLike = arrayLike
+	s.length = l
+	s.stepArrayLike()
+}
+
+// await attaches continuations to the promise for v, like the Await operation.
+// Errors thrown by a continuation reject the promise capability.
+func (s *fromAsyncState) await(v Value, onFulfilled, onRejected func(Value)) {
+	p := s.r.promiseResolve(s.r.getPromise(), v)
+	s.r.performPromiseThen(p.self.(*Promise),
+		s.r.newNativeFunc(func(call FunctionCall) Value {
+			s.pcap.try(func() { onFulfilled(call.Argument(0)) })
+			return nil
+		}, "", 1),
+		s.r.newNativeFunc(func(call FunctionCall) Value {
+			s.pcap.try(func() { onRejected(call.Argument(0)) })
+			return nil
+		}, "", 1),
+		nil)
+}
+
+// stepIter performs one iteration step: call next() and await its result.
+// The first call happens synchronously during the Array.fromAsync() call.
+func (s *fromAsyncState) stepIter() {
+	if s.k >= 1<<53-1 {
+		s.closeAndReject(s.r.NewTypeError("Maximum allowed index exceeded"))
+		return
+	}
+	if s.iter.next == nil {
+		panic(s.r.NewTypeError("iterator.next is not a function"))
+	}
+	var nextResult Value
+	ex := s.r.vm.try(func() {
+		nextResult = s.iter.next(FunctionCall{This: s.iter.iterator})
+	})
+	if ex != nil {
+		// IteratorStep threw; the iterator is not closed.
+		s.pcap.reject(ex.val)
+		return
+	}
+	s.await(nextResult, s.onNextResult, s.pcap.reject)
+}
+
+// onNextResult processes the awaited result of a next() call.
+func (s *fromAsyncState) onNextResult(res Value) {
+	var obj *Object
+	var done bool
+	ex := s.r.vm.try(func() {
+		obj = s.r.toObject(res) // throws a TypeError if next() returned a non-object
+		done = iteratorComplete(obj)
+	})
+	if ex != nil {
+		// AsyncIteratorStep / IteratorComplete failed: close the iterator.
+		s.closeAndReject(ex.val)
+		return
+	}
+	if done {
+		s.arr.self.setOwnStr("length", intToValue(s.k), true)
+		s.pcap.resolve(s.arr)
+		return
+	}
+	var value Value
+	ex = s.r.vm.try(func() {
+		value = iteratorValue(obj)
+	})
+	if ex != nil {
+		s.closeAndReject(ex.val)
+		return
+	}
+	s.mapAndDefineIter(value)
+}
+
+// mapAndDefineIter applies mapFn (if any) to value, awaits its result and
+// stores it in the result array.
+func (s *fromAsyncState) mapAndDefineIter(value Value) {
+	if s.mapFn == nil {
+		s.defineIter(value)
+		return
+	}
+	var mapped Value
+	ex := s.r.vm.try(func() {
+		mapped = s.mapFn(FunctionCall{This: s.thisArg, Arguments: []Value{value, intToValue(s.k)}})
+	})
+	if ex != nil {
+		s.closeAndReject(ex.val)
+		return
+	}
+	s.defineIter(mapped) // MUTANT: mapFn results are no longer awaited
+}
+
+// defineIter stores value at index k and continues with the next element.
+// A failure to define the property closes the iterator.
+func (s *fromAsyncState) defineIter(value Value) {
+	ex := s.r.vm.try(func() {
+		createDataPropertyOrThrow(s.arr, intToValue(s.k), value)
+	})
+	if ex != nil {
+		s.closeAndReject(ex.val)
+		return
+	}
+	s.k++
+	s.stepIter()
+}
+
+// stepArrayLike processes element k of the array-like input, awaiting it
+// (and the mapped value, if any) before storing it.
+func (s *fromAsyncState) stepArrayLike() {
+	if s.k >= 1<<53-1 {
+		s.pcap.reject(s.r.NewTypeError("Maximum allowed index exceeded"))
+		return
+	}
+	if s.k >= s.length {
+		s.arr.self.setOwnStr("length", intToValue(s.length), true)
+		s.pcap.resolve(s.arr)
+		return
+	}
+	idx := valueInt(s.k)
+	var elem Value
+	ex := s.r.vm.try(func() {
+		elem = s.arrayLike.self.getIdx(idx, nil)
+	})
+	if ex != nil {
+		s.pcap.reject(ex.val)
+		return
+	}
+	s.await(elem, s.onArrayLikeElement, s.pcap.reject)
+}
+
+// onArrayLikeElement applies mapFn (if any) to the awaited element value.
+func (s *fromAsyncState) onArrayLikeElement(v Value) {
+	if s.mapFn == nil {
+		s.defineArrayLike(v)
+		return
+	}
+	var mapped Value
+	ex := s.r.vm.try(func() {
+		mapped = s.mapFn(FunctionCall{This: s.thisArg, Arguments: []Value{v, valueInt(s.k)}})
+	})
+	if ex != nil {
+		s.pcap.reject(ex.val)
+		return
+	}
+	s.await(mapped, s.defineArrayLike, s.pcap.reject)
+}
+
+// defineArrayLike stores value at index k and continues with the next element.
+func (s *fromAsyncState) defineArrayLike(v Value) {
+	ex := s.r.vm.try(func() {
+		createDataPropertyOrThrow(s.arr, valueInt(s.k), v)
+	})
+	if ex != nil {
+		s.pcap.reject(ex.val)
+		return
+	}
+	s.k++
+	s.stepArrayLike()
+}
+
+// closeAndReject closes the iterator as in AsyncIteratorClose with a throw
+// completion, then rejects the promise with reason. If getting the "return"
+// method itself throws, that error replaces reason; errors from calling
+// return() or awaiting its result do not.
+func (s *fromAsyncState) closeAndReject(reason Value) {
+	iter := s.iter
+	if iter == nil || iter.iterator == nil {
+		s.pcap.reject(reason)
+		return
+	}
+	var retMethod func(FunctionCall) Value
+	ex := s.r.vm.try(func() {
+		retMethod = toMethod(iter.iterator.self.getStr("return", nil))
+	})
+	if ex != nil {
+		s.pcap.reject(ex.val)
+		return
+	}
+	if retMethod == nil {
+		s.pcap.reject(reason)
+		return
+	}
+	var retResult Value
+	ex = s.r.vm.try(func() {
+		retResult = retMethod(FunctionCall{This: iter.iterator})
+	})
+	if ex != nil {
+		s.pcap.reject(reason)
+		return
+	}
+	s.await(retResult,
+		func(Value) { s.pcap.reject(reason) },
+		func(Value) { s.pcap.reject(reason) })
+}
+
 func (r *Runtime) array_isArray(call FunctionCall) Value {
 	if o, ok := call.Argument(0).(*Object); ok {
 		if isArray(o) {
@@ -1711,6 +1987,7 @@ func (r *Runtime) getArray() *Object {
 func (r *Runtime) createArray(val *Object) objectImpl {
 	o := r.newNativeFuncConstructObj(val, r.builtin_newArray, "Array", r.getArrayPrototype(), 1)
 	o._putProp("from", r.newNativeFunc(r.array_from, "from", 1), true, false, true)
+	o._putProp("fromAsync", r.newNativeFunc(r.array_fromAsync, "fromAsync", 1), true, false, true)
 	o._putProp("isArray", r.newNativeFunc(r.array_isArray, "isArray", 1), true, false, true)
 	o._putProp("of", r.newNativeFunc(r.array_of, "of", 0), true, false, true)
 	r.putSpeciesReturnThis(o)
