@@ -819,6 +819,9 @@ func (c *compiler) emitVarAssign(name unistring.String, offset int, init compile
 	c.checkVarConflict(name, offset)
 	if init != nil {
 		b, noDyn := c.scope.lookupName(name)
+		if noDyn && b != nil && b.isVar && !b.isArg && b.getIndirect == nil && tryEmitNumericInit(b, init) {
+			return
+		}
 		if noDyn {
 			c.emitNamedOrConst(init, name)
 			c.p.addSrcMap(offset)

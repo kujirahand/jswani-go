@@ -287,3 +287,169 @@ func (t _nBox) exec(vm *vm) {
 	vm.push(vm.fusedTmp[t.idx].value())
 	vm.pc++
 }
+
+// --- Numeric local slots (Issue #21 PR-2) ---
+//
+// loadNumVar and storeNumVar are access-point placeholders: the
+// compiler emits them for numeric reads and writes of var bindings,
+// and finaliseVarAlloc rewrites each one to the stack, stack1, stash
+// or slot form below, so they never execute as-is.
+
+type loadNumVar struct {
+	tmp uint32
+}
+
+func (l loadNumVar) exec(vm *vm) {
+	panic("loadNumVar was not rewritten by finaliseVarAlloc")
+}
+
+type storeNumVar struct {
+	tmp uint32
+	pop bool
+}
+
+func (s storeNumVar) exec(vm *vm) {
+	panic("storeNumVar was not rewritten by finaliseVarAlloc")
+}
+
+// Slot forms: the binding lives in the fusedTmp frame at an absolute
+// index (numTmpDepth + slot number), tagged, with epoch checking.
+
+type loadSlotBoxed struct {
+	abs uint32
+}
+
+func (l loadSlotBoxed) exec(vm *vm) {
+	vm.push(vm.numSlot(l.abs).value())
+	vm.pc++
+}
+
+type storeSlot struct {
+	abs uint32
+}
+
+func (s storeSlot) exec(vm *vm) {
+	vm.setNumSlot(s.abs, numericTmp(vm.stack[vm.sp-1]))
+}
+
+type storeSlotP struct {
+	abs uint32
+}
+
+func (s storeSlotP) exec(vm *vm) {
+	vm.setNumSlot(s.abs, numericTmp(vm.stack[vm.sp-1]))
+	vm.sp--
+}
+
+type loadNumSlot struct {
+	tmp uint32
+	abs uint32
+}
+
+func (l loadNumSlot) exec(vm *vm) {
+	vm.setFusedTmp(l.tmp, vm.numSlot(l.abs))
+}
+
+type storeNumSlot struct {
+	abs uint32
+	tmp uint32
+	pop bool
+}
+
+func (s storeNumSlot) exec(vm *vm) {
+	v := vm.fusedTmp[s.tmp]
+	vm.setNumSlot(s.abs, v)
+	if !s.pop {
+		vm.push(v.value())
+	}
+}
+
+// Stack forms: box and unbox at the boundary, no allocation beyond
+// what the generic store would do.
+
+type loadNumStack struct {
+	tmp uint32
+	idx int
+}
+
+func (l loadNumStack) exec(vm *vm) {
+	vm.setFusedTmp(l.tmp, numericTmp(nilSafe(vm.stack[vm.sb+vm.args+l.idx])))
+}
+
+type loadNumStack1 struct {
+	tmp uint32
+	idx int
+}
+
+func (l loadNumStack1) exec(vm *vm) {
+	vm.setFusedTmp(l.tmp, numericTmp(nilSafe(vm.stack[vm.sb+l.idx])))
+}
+
+type storeNumStack struct {
+	tmp uint32
+	idx int
+	pop bool
+}
+
+func (s storeNumStack) exec(vm *vm) {
+	v := vm.fusedTmp[s.tmp].value()
+	vm.stack[vm.sb+vm.args+s.idx] = v
+	vm.pc++
+	if !s.pop {
+		vm.push(v)
+	}
+}
+
+type storeNumStack1 struct {
+	tmp uint32
+	idx int
+	pop bool
+}
+
+func (s storeNumStack1) exec(vm *vm) {
+	v := vm.fusedTmp[s.tmp].value()
+	vm.stack[vm.sb+s.idx] = v
+	vm.pc++
+	if !s.pop {
+		vm.push(v)
+	}
+}
+
+// Stash forms: idx packs the stash level in the top byte, as in
+// loadStash/storeStash.
+
+type loadNumStash struct {
+	tmp uint32
+	idx uint32
+}
+
+func (l loadNumStash) exec(vm *vm) {
+	level := int(l.idx >> 24)
+	idx := uint32(l.idx & 0x00FFFFFF)
+	stash := vm.stash
+	for i := 0; i < level; i++ {
+		stash = stash.outer
+	}
+	vm.setFusedTmp(l.tmp, numericTmp(nilSafe(stash.getByIdx(idx))))
+}
+
+type storeNumStash struct {
+	tmp uint32
+	idx uint32
+	pop bool
+}
+
+func (s storeNumStash) exec(vm *vm) {
+	level := int(s.idx >> 24)
+	idx := uint32(s.idx & 0x00FFFFFF)
+	stash := vm.stash
+	for i := 0; i < level; i++ {
+		stash = stash.outer
+	}
+	v := vm.fusedTmp[s.tmp].value()
+	stash.initByIdx(idx, v)
+	vm.pc++
+	if !s.pop {
+		vm.push(v)
+	}
+}

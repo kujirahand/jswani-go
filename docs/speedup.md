@@ -108,6 +108,41 @@ N-Body 1,504,539 → 1,054,445 (-30%), SpectralNorm
 `var` locals themselves (PR-2 of the Issue #21 plan), which should
 remove the one remaining box per store in Mandelbrot's inner loop.
 
+## Pass 5 — numeric local slots (Issue #21, PR-2)
+
+Eligible var bindings now live in numeric slots: tagged entries in
+the fusedTmp frame at `numTmpDepth + slotNo`, above the program's
+numeric tmp region (`Program.numTmpDepth` is the tracked maximum
+fusedDepth). The compiler emits `loadNumVar`/`storeNumVar`
+access-point placeholders for numeric reads/writes of var bindings
+(arithmetic-tree assignments and initializers, identifier copies,
+and leaves of numeric trees); `finaliseVarAlloc` rewrites them to
+slot forms when the binding is eligible, and to boxing stack,
+stack1 or stash forms otherwise. Generic loads/stores/inits of an
+eligible binding are rewritten to `loadSlotBoxed`/`storeSlot`/
+`storeSlotP`, which box only at the boundary.
+
+Eligibility: function scope, var, not an argument, all access
+points in the simple set, and numeric uses at least as frequent as
+generic loads — a generic load of a slotted value re-boxes it, so
+generic-dominated bindings (loop counters, `+=` accumulators) stay
+on the stack and are unchanged.
+
+Slots need no entry initialisation: `vm.slotGen`, parallel to
+fusedTmp, records the activation epoch that wrote each index, and
+epochs come from a monotonic allocator that is never restored with
+a context (restoring them would repeat epochs across sibling
+calls, whose slot slices recycle through the spare — a review
+finding, now covered by a regression test). Suspend copies the
+generation array with the tmp array.
+
+Result (allocs/op): Mandelbrot 495,493 → 2,634 (-99.5%),
+N-Body 1,054,445 → 854,390 (-19%), SpectralNorm and PartialSums
+unchanged. Test262 still passes in full. Remaining from the
+Issue #21 plan (PR-3): compound assignment (`+=`) in numeric mode,
+which is what the accumulator-heavy benchmarks need, and a
+decision on folding the fused multiply-add forms into numeric mode.
+
 ## Tried and dropped
 
 - **Thinning the interrupt check** in `vm.run` (checking
