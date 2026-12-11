@@ -781,6 +781,10 @@ func (c *compiler) compileReturnStatement(v *ast.ReturnStatement) {
 	}
 	if v.Argument != nil {
 		c.emitExpr(c.compileExpression(v.Argument), true)
+		if c.inAsyncGenerator() {
+			// 'return expr' awaits the operand in async generators
+			c.emit(await)
+		}
 	} else {
 		c.emit(loadUndef)
 	}

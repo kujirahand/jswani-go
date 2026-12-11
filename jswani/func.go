@@ -85,6 +85,10 @@ type asyncFuncObject struct {
 	baseJsFuncObject
 }
 
+type asyncGeneratorFuncObject struct {
+	baseJsFuncObject
+}
+
 type classFuncObject struct {
 	baseJsFuncObject
 	initFields   *Program
@@ -106,6 +110,10 @@ type generatorMethodFuncObject struct {
 }
 
 type asyncMethodFuncObject struct {
+	methodFuncObject
+}
+
+type asyncGeneratorMethodFuncObject struct {
 	methodFuncObject
 }
 
@@ -927,23 +935,61 @@ func (g *generator) nextThrow(v interface{}) (Value, resultType, *Exception) {
 	return res, resType, ex
 }
 
+// resumeReturn injects a return completion with value v into a suspended generator: it runs the pending
+// finally blocks (if any) and either finishes immediately with (v, resultNormal, nil) or steps the generator
+// until it yields, awaits or completes. g.vm must be set.
+func (g *generator) resumeReturn(v Value) (Value, resultType, *Exception) {
+	g.returning = v
+	ctx := g.enterNext()
+	canContinue := g.enterNextFinallyFrame()
+	if !canContinue {
+		vm := g.vm
+
+		vm.popTryFrame()
+
+		ex := vm.restoreStacks(g.iterStackLen, g.refStackLen)
+
+		vm.callStack = vm.callStack[:len(vm.callStack)-1]
+		vm.sp = vm.sb - 1
+		vm.popCtx()
+
+		if ex != nil {
+			return nil, resultNormal, ex
+		}
+		return v, resultNormal, nil
+	}
+	defer g.leaveNext(ctx)
+	return g.step()
+}
+
+// start runs the generator prologue (up to the initial yieldEmpty). g.vm must be set.
+func (g *generator) start(vmCall func(*vm, int), nArgs int) *Exception {
+	vm := g.vm
+
+	g.enter()
+	vmCall(vm, nArgs)
+
+	_, _, ex := g.step()
+
+	vm.popTryFrame()
+	if ex != nil {
+		return ex
+	}
+
+	vm.popCtx()
+	return nil
+}
+
 func (g *generatorObject) init(vmCall func(*vm, int), nArgs int) {
 	g.baseObject.init()
 	vm := g.val.runtime.vm
 	g.gen.vm = vm
 
-	g.gen.enter()
-	vmCall(vm, nArgs)
-
-	_, _, ex := g.gen.step()
-
-	vm.popTryFrame()
-	if ex != nil {
+	if ex := g.gen.start(vmCall, nArgs); ex != nil {
 		panic(ex)
 	}
 
 	g.state = genStateSuspendedStart
-	vm.popCtx()
 }
 
 func (g *generatorObject) validate() {
@@ -1167,32 +1213,8 @@ func (g *generatorObject) _return(v Value) Value {
 		}
 	}
 
-	g.gen.returning = v
 	g.state = genStateExecuting
-	ctx := g.gen.enterNext()
-	canContinue := g.gen.enterNextFinallyFrame()
-	if !canContinue {
-		vm := g.gen.vm
-		g.state = genStateCompleted
-
-		vm.popTryFrame()
-
-		ex := vm.restoreStacks(g.gen.iterStackLen, g.gen.refStackLen)
-
-		if ex != nil {
-			panic(ex)
-		}
-
-		vm.callStack = vm.callStack[:len(vm.callStack)-1]
-		vm.sp = vm.sb - 1
-		vm.popCtx()
-
-		return g.val.runtime.createIterResultObject(v, true)
-	}
-	defer g.gen.leaveNext(ctx)
-	res, done, ex := g.gen.step()
-
-	return g.step(res, done, ex)
+	return g.step(g.gen.resumeReturn(v))
 }
 
 func (f *baseJsFuncObject) generatorCall(vmCall func(*vm, int), nArgs int) Value {
@@ -1252,5 +1274,66 @@ func (f *generatorMethodFuncObject) assertCallable() (func(FunctionCall) Value, 
 }
 
 func (f *generatorMethodFuncObject) export(*objectExportCtx) interface{} {
+	return f.Call
+}
+
+func (f *baseJsFuncObject) asyncGeneratorCall(vmCall func(*vm, int), nArgs int) Value {
+	r := f.val.runtime
+	o := &Object{runtime: r}
+
+	genObj := &asyncGeneratorObject{
+		baseObject: baseObject{
+			class:      classObject,
+			val:        o,
+			extensible: true,
+		},
+	}
+	o.self = genObj
+	genObj.init(vmCall, nArgs)
+	genObj.prototype = r.getPrototypeFromCtor(f.val, nil, r.getAsyncGeneratorPrototype())
+	return o
+}
+
+func (f *baseJsFuncObject) asyncGeneratorVmCall(vmCall func(*vm, int), nArgs int) {
+	vm := f.val.runtime.vm
+	vm.push(f.asyncGeneratorCall(vmCall, nArgs))
+	vm.pc++
+}
+
+func (f *asyncGeneratorFuncObject) vmCall(_ *vm, nArgs int) {
+	f.asyncGeneratorVmCall(f.baseJsFuncObject.vmCall, nArgs)
+}
+
+func (f *asyncGeneratorFuncObject) Call(call FunctionCall) Value {
+	f.prepareForVmCall(call)
+	return f.asyncGeneratorCall(f.baseJsFuncObject.vmCall, len(call.Arguments))
+}
+
+func (f *asyncGeneratorFuncObject) assertCallable() (func(FunctionCall) Value, bool) {
+	return f.Call, true
+}
+
+func (f *asyncGeneratorFuncObject) export(*objectExportCtx) interface{} {
+	return f.Call
+}
+
+func (f *asyncGeneratorFuncObject) assertConstructor() func(args []Value, newTarget *Object) *Object {
+	return nil
+}
+
+func (f *asyncGeneratorMethodFuncObject) vmCall(_ *vm, nArgs int) {
+	f.asyncGeneratorVmCall(f.methodFuncObject.vmCall, nArgs)
+}
+
+func (f *asyncGeneratorMethodFuncObject) Call(call FunctionCall) Value {
+	f.prepareForVmCall(call)
+	return f.asyncGeneratorCall(f.methodFuncObject.vmCall, len(call.Arguments))
+}
+
+func (f *asyncGeneratorMethodFuncObject) assertCallable() (func(FunctionCall) Value, bool) {
+	return f.Call, true
+}
+
+func (f *asyncGeneratorMethodFuncObject) export(*objectExportCtx) interface{} {
 	return f.Call
 }
