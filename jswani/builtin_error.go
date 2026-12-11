@@ -28,7 +28,7 @@ func (e *errorObject) formatStack() String {
 
 func (e *errorObject) addStackProp() Value {
 	if !e.stackPropAdded {
-		res := e._putProp(propNameStack, e.formatStack(), true, false, true)
+		res := e._putProp(propNameStack, valStr(e.formatStack()), true, false, true)
 		// reorder property names to ensure 'stack' is the first one
 		e.ownMoveLastToFront()
 		e.stackPropAdded = true
@@ -89,7 +89,7 @@ func (e *errorObject) hasOwnPropertyStr(name unistring.String) bool {
 
 func (e *errorObject) stringKeys(all bool, accum []Value) []Value {
 	if all && !e.stackPropAdded {
-		accum = append(accum, asciiString(propNameStack))
+		accum = append(accum, valStr(asciiString(propNameStack)))
 	}
 	return e.baseObject.stringKeys(all, accum)
 }
@@ -123,11 +123,11 @@ func (r *Runtime) newErrorObject(proto *Object, class string) *errorObject {
 func (r *Runtime) builtin_Error(args []Value, proto *Object) *Object {
 	obj := r.newErrorObject(proto, classError)
 	if len(args) > 0 && !isUndefinedValue(args[0]) {
-		obj._putProp("message", args[0].toString(), true, false, true)
+		obj._putProp("message", valStr(args[0].toString()), true, false, true)
 	}
 	if len(args) > 1 && !isUndefinedValue(args[1]) {
 		if options, ok := asObject(args[1]); ok {
-			if options.hasProperty(asciiString("cause")) {
+			if options.hasProperty(valStr(asciiString("cause"))) {
 				obj.defineOwnPropertyStr("cause", PropertyDescriptor{
 					Writable:     FLAG_TRUE,
 					Enumerable:   FLAG_FALSE,
@@ -143,18 +143,18 @@ func (r *Runtime) builtin_Error(args []Value, proto *Object) *Object {
 func (r *Runtime) builtin_AggregateError(args []Value, proto *Object) *Object {
 	obj := r.newErrorObject(proto, classError)
 	if len(args) > 1 && !isEmptyValue(args[1]) && !isUndefinedValue(args[1]) {
-		obj._putProp("message", args[1].toString(), true, false, true)
+		obj._putProp("message", valStr(args[1].toString()), true, false, true)
 	}
 	items := _undefined
 	if len(args) > 0 {
 		items = args[0]
 	}
 	errors := r.iterableToList(items, nil)
-	obj._putProp("errors", r.newArrayValues(errors), true, false, true)
+	obj._putProp("errors", valObj(r.newArrayValues(errors)), true, false, true)
 
 	if len(args) > 2 && !isUndefinedValue(args[2]) {
 		if options, ok := asObject(args[2]); ok {
-			if options.hasProperty(asciiString("cause")) {
+			if options.hasProperty(valStr(asciiString("cause"))) {
 				obj.defineOwnPropertyStr("cause", PropertyDescriptor{
 					Writable:     FLAG_TRUE,
 					Enumerable:   FLAG_FALSE,
@@ -171,7 +171,7 @@ func (r *Runtime) builtin_AggregateError(args []Value, proto *Object) *Object {
 func (r *Runtime) newAggregateErrorErrors(errors []Value) *Object {
 	proto := r.getPrototypeFromCtor(r.getAggregateError(), nil, nil)
 	obj := r.newErrorObject(proto, classError)
-	obj._putProp("errors", r.newArrayValues(errors), true, false, true)
+	obj._putProp("errors", valObj(r.newArrayValues(errors)), true, false, true)
 	return obj.val
 }
 
@@ -214,16 +214,16 @@ func (r *Runtime) error_toString(call FunctionCall) Value {
 	var sb StringBuilder
 	val := writeErrorString(&sb, r.toObject(call.This))
 	if val != nil {
-		return val
+		return valStr(val)
 	}
-	return sb.String()
+	return valStr(sb.String())
 }
 
 func (r *Runtime) createErrorPrototype(name String, ctor *Object) *Object {
 	o := r.newBaseObject(r.getErrorPrototype(), classObject)
-	o._putProp("message", stringEmpty, true, false, true)
-	o._putProp("name", name, true, false, true)
-	o._putProp("constructor", ctor, true, false, true)
+	o._putProp("message", valStr(stringEmpty), true, false, true)
+	o._putProp("name", valStr(name), true, false, true)
+	o._putProp("constructor", valObj(ctor), true, false, true)
 	return o.val
 }
 
@@ -233,10 +233,10 @@ func (r *Runtime) getErrorPrototype() *Object {
 		ret = r.NewObject()
 		r.global.ErrorPrototype = ret
 		o := ret.self
-		o._putProp("message", stringEmpty, true, false, true)
-		o._putProp("name", stringError, true, false, true)
-		o._putProp("toString", r.newNativeFunc(r.error_toString, "toString", 0), true, false, true)
-		o._putProp("constructor", r.getError(), true, false, true)
+		o._putProp("message", valStr(stringEmpty), true, false, true)
+		o._putProp("name", valStr(stringError), true, false, true)
+		o._putProp("toString", valObj(r.newNativeFunc(r.error_toString, "toString", 0)), true, false, true)
+		o._putProp("constructor", valObj(r.getError()), true, false, true)
 	}
 	return ret
 }
@@ -248,7 +248,7 @@ func (r *Runtime) getError() *Object {
 		r.global.Error = ret
 		r.newNativeFuncConstruct(ret, r.builtin_Error, "Error", r.getErrorPrototype(), 1)
 		o := ret.self
-		o._putProp("isError", r.newNativeFunc(r.error_isError, "isError", 1), true, false, true)
+		o._putProp("isError", valObj(r.newNativeFunc(r.error_isError, "isError", 1)), true, false, true)
 	}
 	return ret
 }

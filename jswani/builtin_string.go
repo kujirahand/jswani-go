@@ -37,10 +37,10 @@ func toString(arg Value) String {
 
 func (r *Runtime) builtin_String(call FunctionCall) Value {
 	if len(call.Arguments) > 0 {
-		return toString(call.Argument(0))
+		return valStr(toString(call.Argument(0)))
 	}
 
-	return stringEmpty
+	return valStr(stringEmpty)
 }
 
 func (r *Runtime) _newString(s String, proto *Object) *Object {
@@ -71,11 +71,11 @@ func (r *Runtime) builtin_newString(args []Value, proto *Object) *Object {
 
 func (r *Runtime) stringproto_toStringValueOf(this Value, funcName string) Value {
 	if str, ok := asString(this); ok {
-		return str
+		return valStr(str)
 	}
 	if obj, ok := asObject(this); ok {
 		if strObj, ok := obj.self.(*stringObject); ok {
-			return strObj.value
+			return valStr(strObj.value)
 		}
 		if reflectObj, ok := obj.self.(*objectGoReflect); ok && reflectObj.class == classString {
 			if toString := reflectObj.toString; toString != nil {
@@ -86,7 +86,7 @@ func (r *Runtime) stringproto_toStringValueOf(this Value, funcName string) Value
 			}
 		}
 		if obj == r.global.StringPrototype {
-			return stringEmpty
+			return valStr(stringEmpty)
 		}
 	}
 	r.typeErrorResult(true, "String.prototype.%s is called on incompatible receiver", funcName)
@@ -122,12 +122,12 @@ func (r *Runtime) string_fromcharcode(call FunctionCall) Value {
 			for j, arg := range call.Arguments[i:] {
 				bb1[i+j] = toUint16(arg)
 			}
-			return unicodeString(bb)
+			return valStr(unicodeString(bb))
 		}
 		b[i] = byte(chr)
 	}
 
-	return asciiString(b)
+	return valStr(asciiString(b))
 }
 
 func (r *Runtime) string_fromcodepoint(call FunctionCall) Value {
@@ -149,7 +149,7 @@ func (r *Runtime) string_fromcodepoint(call FunctionCall) Value {
 		}
 		sb.WriteRune(c)
 	}
-	return sb.String()
+	return valStr(sb.String())
 }
 
 func (r *Runtime) string_raw(call FunctionCall) Value {
@@ -157,7 +157,7 @@ func (r *Runtime) string_raw(call FunctionCall) Value {
 	raw := nilSafe(cooked.self.getStr("raw", nil)).ToObject(r)
 	literalSegments := toLength(raw.self.getStr("length", nil))
 	if literalSegments <= 0 {
-		return stringEmpty
+		return valStr(stringEmpty)
 	}
 	var stringElements StringBuilder
 	nextIndex := int64(0)
@@ -166,7 +166,7 @@ func (r *Runtime) string_raw(call FunctionCall) Value {
 		nextSeg := nilSafe(raw.self.getIdx(valueInt(nextIndex), nil)).toString()
 		stringElements.WriteString(nextSeg)
 		if nextIndex+1 == literalSegments {
-			return stringElements.String()
+			return valStr(stringElements.String())
 		}
 		if nextIndex < numberOfSubstitutions {
 			stringElements.WriteString(nilSafe(call.Arguments[nextIndex+1]).toString())
@@ -186,7 +186,7 @@ func (r *Runtime) stringproto_at(call FunctionCall) Value {
 	if pos >= length || pos < 0 {
 		return _undefined
 	}
-	return s.Substring(int(pos), int(pos+1))
+	return valStr(s.Substring(int(pos), int(pos+1)))
 }
 
 func (r *Runtime) stringproto_charAt(call FunctionCall) Value {
@@ -194,9 +194,9 @@ func (r *Runtime) stringproto_charAt(call FunctionCall) Value {
 	s := call.This.toString()
 	pos := call.Argument(0).ToInteger()
 	if pos < 0 || pos >= int64(s.Length()) {
-		return stringEmpty
+		return valStr(stringEmpty)
 	}
-	return s.Substring(int(pos), int(pos+1))
+	return valStr(s.Substring(int(pos), int(pos+1)))
 }
 
 func (r *Runtime) stringproto_charCodeAt(call FunctionCall) Value {
@@ -263,7 +263,7 @@ func (r *Runtime) stringproto_concat(call FunctionCall) Value {
 		for _, s := range strs {
 			buf.WriteString(s.String())
 		}
-		return asciiString(buf.String())
+		return valStr(asciiString(buf.String()))
 	}
 
 	buf := make([]uint16, totalLen+1)
@@ -281,7 +281,7 @@ func (r *Runtime) stringproto_concat(call FunctionCall) Value {
 			pos += s.Length()
 		}
 	}
-	return unicodeString(buf)
+	return valStr(unicodeString(buf))
 }
 
 func (r *Runtime) stringproto_endsWith(call FunctionCall) Value {
@@ -387,7 +387,7 @@ func (r *Runtime) stringproto_match(call FunctionCall) Value {
 	r.checkObjectCoercible(call.This)
 	regexp := call.Argument(0)
 	if _, ok := asObject(regexp); ok {
-		if matcher := toMethod(r.getV(regexp, SymMatch)); matcher != nil {
+		if matcher := toMethod(r.getV(regexp, valSym(SymMatch))); matcher != nil {
 			return matcher(FunctionCall{
 				This:      regexp,
 				Arguments: []Value{call.This},
@@ -406,8 +406,8 @@ func (r *Runtime) stringproto_match(call FunctionCall) Value {
 
 	if matcher, ok := r.toObject(rx.getSym(SymMatch, nil)).self.assertCallable(); ok {
 		return matcher(FunctionCall{
-			This:      rx.val,
-			Arguments: []Value{call.This.toString()},
+			This:      valObj(rx.val),
+			Arguments: []Value{valStr(call.This.toString())},
 		})
 	}
 
@@ -425,7 +425,7 @@ func (r *Runtime) stringproto_matchAll(call FunctionCall) Value {
 				panic(r.NewTypeError("RegExp doesn't have global flag set"))
 			}
 		}
-		if matcher := toMethod(r.getV(regexp, SymMatchAll)); matcher != nil {
+		if matcher := toMethod(r.getV(regexp, valSym(SymMatchAll))); matcher != nil {
 			return matcher(FunctionCall{
 				This:      regexp,
 				Arguments: []Value{call.This},
@@ -433,12 +433,12 @@ func (r *Runtime) stringproto_matchAll(call FunctionCall) Value {
 		}
 	}
 
-	rx := r.newRegExp(regexp, asciiString("g"), r.getRegExpPrototype())
+	rx := r.newRegExp(regexp, valStr(asciiString("g")), r.getRegExpPrototype())
 
 	if matcher, ok := r.toObject(rx.getSym(SymMatchAll, nil)).self.assertCallable(); ok {
 		return matcher(FunctionCall{
-			This:      rx.val,
-			Arguments: []Value{call.This.toString()},
+			This:      valObj(rx.val),
+			Arguments: []Value{valStr(call.This.toString())},
 		})
 	}
 
@@ -470,22 +470,22 @@ func (r *Runtime) stringproto_normalize(call FunctionCall) Value {
 
 	switch s := s.(type) {
 	case asciiString:
-		return s
+		return valStr(s)
 	case unicodeString:
-		return s.normalize(f)
+		return valStr(s.normalize(f))
 	case *importedString:
 		if s.scanned && s.u == nil {
-			return asciiString(s.s)
+			return valStr(asciiString(s.s))
 		}
-		return newStringValue(f.String(s.s))
+		return valStr(newStringValue(f.String(s.s)))
 	case *concatString:
 		a, u := devirtualizeString(s)
 		if u == nil {
-			return a
+			return valStr(a)
 		}
-		return u.normalize(f)
+		return valStr(u.normalize(f))
 	default:
-		panic(unknownStringTypeErr(s))
+		panic(unknownStringTypeErr(valStr(s)))
 	}
 }
 
@@ -495,7 +495,7 @@ func (r *Runtime) _stringPad(call FunctionCall, start bool) Value {
 	maxLength := toLength(call.Argument(0))
 	stringLength := int64(s.Length())
 	if maxLength <= stringLength {
-		return s
+		return valStr(s)
 	}
 	strAscii, strUnicode := devirtualizeString(s)
 	var filler String
@@ -504,7 +504,7 @@ func (r *Runtime) _stringPad(call FunctionCall, start bool) Value {
 	if fillString := call.Argument(1); !isUndefinedValue(fillString) {
 		filler = fillString.toString()
 		if filler.Length() == 0 {
-			return s
+			return valStr(s)
 		}
 		fillerAscii, fillerUnicode = devirtualizeString(filler)
 	} else {
@@ -529,7 +529,7 @@ func (r *Runtime) _stringPad(call FunctionCall, start bool) Value {
 		if start {
 			sb.WriteString(string(strAscii))
 		}
-		return asciiString(sb.String())
+		return valStr(asciiString(sb.String()))
 	}
 	var sb unicodeStringBuilder
 	sb.Grow(toIntStrict(maxLength))
@@ -548,7 +548,7 @@ func (r *Runtime) _stringPad(call FunctionCall, start bool) Value {
 		sb.writeString(s)
 	}
 
-	return sb.String()
+	return valStr(sb.String())
 }
 
 func (r *Runtime) stringproto_padEnd(call FunctionCall) Value {
@@ -571,7 +571,7 @@ func (r *Runtime) stringproto_repeat(call FunctionCall) Value {
 		panic(r.newError(r.getRangeError(), "Invalid count value"))
 	}
 	if numInt == 0 || s.Length() == 0 {
-		return stringEmpty
+		return valStr(stringEmpty)
 	}
 	num := toIntStrict(numInt)
 	a, u := devirtualizeString(s)
@@ -581,7 +581,7 @@ func (r *Runtime) stringproto_repeat(call FunctionCall) Value {
 		for i := 0; i < num; i++ {
 			sb.WriteString(string(a))
 		}
-		return asciiString(sb.String())
+		return valStr(asciiString(sb.String()))
 	}
 
 	var sb unicodeStringBuilder
@@ -589,7 +589,7 @@ func (r *Runtime) stringproto_repeat(call FunctionCall) Value {
 	for i := 0; i < num; i++ {
 		sb.writeUnicodeString(u)
 	}
-	return sb.String()
+	return valStr(sb.String())
 }
 
 func getReplaceValue(replaceValue Value) (str String, rcall func(FunctionCall) Value) {
@@ -605,7 +605,7 @@ func getReplaceValue(replaceValue Value) (str String, rcall func(FunctionCall) V
 
 func (r *Runtime) stringReplace(s String, found []regexpResult, newstring String, rcall func(FunctionCall) Value) Value {
 	if len(found) == 0 {
-		return s
+		return valStr(s)
 	}
 
 	a, u := devirtualizeString(s)
@@ -625,19 +625,19 @@ func (r *Runtime) stringReplace(s String, found []regexpResult, newstring String
 				offset := 2 * index
 				if item.indexes[offset] != -1 {
 					if u == nil {
-						argumentList[index] = a[item.indexes[offset]:item.indexes[offset+1]]
+						argumentList[index] = valStr(a[item.indexes[offset]:item.indexes[offset+1]])
 					} else {
-						argumentList[index] = u.Substring(item.indexes[offset], item.indexes[offset+1])
+						argumentList[index] = valStr(u.Substring(item.indexes[offset], item.indexes[offset+1]))
 					}
 				} else {
 					argumentList[index] = _undefined
 				}
 			}
 			argumentList[matchCount] = intToValue(int64(item.indexes[0]))
-			argumentList[matchCount+1] = s
+			argumentList[matchCount+1] = valStr(s)
 			groups := r.createRegexpGroupsObj(argumentList[:matchCount], item.groups)
 			if groups != nil {
-				argumentList = append(argumentList, groups)
+				argumentList = append(argumentList, valObj(groups))
 			}
 			replacement := rcall(FunctionCall{
 				This:      _undefined,
@@ -686,7 +686,7 @@ func (r *Runtime) stringReplace(s String, found []regexpResult, newstring String
 		buf.WriteString(s.Substring(lastIndex, lengthS))
 	}
 
-	return buf.String()
+	return valStr(buf.String())
 }
 
 func (r *Runtime) stringproto_replace(call FunctionCall) Value {
@@ -694,7 +694,7 @@ func (r *Runtime) stringproto_replace(call FunctionCall) Value {
 	searchValue := call.Argument(0)
 	replaceValue := call.Argument(1)
 	if _, ok := asObject(searchValue); ok {
-		if replacer := toMethod(r.getV(searchValue, SymReplace)); replacer != nil {
+		if replacer := toMethod(r.getV(searchValue, valSym(SymReplace))); replacer != nil {
 			return replacer(FunctionCall{
 				This:      searchValue,
 				Arguments: []Value{call.This, replaceValue},
@@ -726,7 +726,7 @@ func (r *Runtime) stringproto_replaceAll(call FunctionCall) Value {
 				panic(r.NewTypeError("String.prototype.replaceAll called with a non-global RegExp argument"))
 			}
 		}
-		if replacer := toMethod(r.getV(searchValue, SymReplace)); replacer != nil {
+		if replacer := toMethod(r.getV(searchValue, valSym(SymReplace))); replacer != nil {
 			return replacer(FunctionCall{
 				This:      searchValue,
 				Arguments: []Value{call.This, replaceValue},
@@ -754,7 +754,7 @@ func (r *Runtime) stringproto_search(call FunctionCall) Value {
 	r.checkObjectCoercible(call.This)
 	regexp := call.Argument(0)
 	if _, ok := asObject(regexp); ok {
-		if searcher := toMethod(r.getV(regexp, SymSearch)); searcher != nil {
+		if searcher := toMethod(r.getV(regexp, valSym(SymSearch))); searcher != nil {
 			return searcher(FunctionCall{
 				This:      regexp,
 				Arguments: []Value{call.This},
@@ -773,8 +773,8 @@ func (r *Runtime) stringproto_search(call FunctionCall) Value {
 
 	if searcher, ok := r.toObject(rx.getSym(SymSearch, nil)).self.assertCallable(); ok {
 		return searcher(FunctionCall{
-			This:      rx.val,
-			Arguments: []Value{call.This.toString()},
+			This:      valObj(rx.val),
+			Arguments: []Value{valStr(call.This.toString())},
 		})
 	}
 
@@ -817,9 +817,9 @@ func (r *Runtime) stringproto_slice(call FunctionCall) Value {
 	}
 
 	if end > start {
-		return s.Substring(int(start), int(end))
+		return valStr(s.Substring(int(start), int(end)))
 	}
-	return stringEmpty
+	return valStr(stringEmpty)
 }
 
 func (r *Runtime) stringproto_split(call FunctionCall) Value {
@@ -827,7 +827,7 @@ func (r *Runtime) stringproto_split(call FunctionCall) Value {
 	separatorValue := call.Argument(0)
 	limitValue := call.Argument(1)
 	if _, ok := asObject(separatorValue); ok {
-		if splitter := toMethod(r.getV(separatorValue, SymSplit)); splitter != nil {
+		if splitter := toMethod(r.getV(separatorValue, valSym(SymSplit))); splitter != nil {
 			return splitter(FunctionCall{
 				This:      separatorValue,
 				Arguments: []Value{call.This, limitValue},
@@ -844,11 +844,11 @@ func (r *Runtime) stringproto_split(call FunctionCall) Value {
 	separatorValue = separatorValue.ToString()
 
 	if limit == 0 {
-		return r.newArrayValues(nil)
+		return valObj(r.newArrayValues(nil))
 	}
 
 	if isUndefinedValue(separatorValue) {
-		return r.newArrayValues([]Value{s})
+		return valObj(r.newArrayValues([]Value{valStr(s)}))
 	}
 
 	var valueArray []Value
@@ -869,11 +869,11 @@ func (r *Runtime) stringproto_split(call FunctionCall) Value {
 			}
 			valueArray = make([]Value, len(split))
 			for index, value := range split {
-				valueArray[index] = asciiString(value)
+				valueArray[index] = valStr(asciiString(value))
 			}
 		} else {
 			// Unicode separator will never match an ASCII string
-			return r.newArrayValues([]Value{s})
+			return valObj(r.newArrayValues([]Value{valStr(s)}))
 		}
 	} else {
 		var ss []uint16
@@ -887,7 +887,7 @@ func (r *Runtime) stringproto_split(call FunctionCall) Value {
 			idx := utf16Index(su, ss)
 			if idx == -1 {
 				// Shortcut to avoid creating a copy of s
-				return r.newArrayValues([]Value{s})
+				return valObj(r.newArrayValues([]Value{valStr(s)}))
 			}
 			if limit < 0 {
 				limit = min(math.MaxInt, math.MaxUint32)
@@ -899,7 +899,7 @@ func (r *Runtime) stringproto_split(call FunctionCall) Value {
 						chunk := make(unicodeString, idx+1)
 						chunk[0] = unistring.BOM
 						copy(chunk[1:], su[:idx])
-						valueArray = append(valueArray, chunk)
+						valueArray = append(valueArray, valStr(chunk))
 						goto next
 					}
 				}
@@ -907,7 +907,7 @@ func (r *Runtime) stringproto_split(call FunctionCall) Value {
 				for i := range idx {
 					sb.WriteByte((byte)(su[i]))
 				}
-				valueArray = append(valueArray, asciiString(sb.String()))
+				valueArray = append(valueArray, valStr(asciiString(sb.String())))
 			next:
 				if idx == len(su) {
 					break
@@ -926,16 +926,16 @@ func (r *Runtime) stringproto_split(call FunctionCall) Value {
 				c := su[0]
 				if c >= utf8.RuneSelf {
 					chunk := unicodeString{unistring.BOM, c}
-					valueArray = append(valueArray, chunk)
+					valueArray = append(valueArray, valStr(chunk))
 				} else {
-					valueArray = append(valueArray, asciiString(rune(c)))
+					valueArray = append(valueArray, valStr(asciiString(rune(c))))
 				}
 				su = su[1:]
 			}
 		}
 	}
 
-	return r.newArrayValues(valueArray)
+	return valObj(r.newArrayValues(valueArray))
 }
 
 func (r *Runtime) stringproto_startsWith(call FunctionCall) Value {
@@ -992,21 +992,21 @@ func (r *Runtime) stringproto_substring(call FunctionCall) Value {
 		intStart, intEnd = intEnd, intStart
 	}
 
-	return s.Substring(int(intStart), int(intEnd))
+	return valStr(s.Substring(int(intStart), int(intEnd)))
 }
 
 func (r *Runtime) stringproto_toLowerCase(call FunctionCall) Value {
 	r.checkObjectCoercible(call.This)
 	s := call.This.toString()
 
-	return s.toLower()
+	return valStr(s.toLower())
 }
 
 func (r *Runtime) stringproto_toUpperCase(call FunctionCall) Value {
 	r.checkObjectCoercible(call.This)
 	s := call.This.toString()
 
-	return s.toUpper()
+	return valStr(s.toUpper())
 }
 
 func (r *Runtime) stringproto_isWellFormed(call FunctionCall) Value {
@@ -1023,11 +1023,11 @@ func (r *Runtime) stringproto_toWellFormed(call FunctionCall) Value {
 	s := call.This.toString()
 	_, u := devirtualizeString(s)
 	if u == nil {
-		return s
+		return valStr(s)
 	}
 	idx := u.loneSurrogateIndex()
 	if idx == -1 {
-		return s
+		return valStr(s)
 	}
 	b := make(unicodeString, len(u))
 	copy(b, u)
@@ -1043,7 +1043,7 @@ func (r *Runtime) stringproto_toWellFormed(call FunctionCall) Value {
 			b[i] = utf8.RuneError
 		}
 	}
-	return b
+	return valStr(b)
 }
 
 func (r *Runtime) stringproto_trim(call FunctionCall) Value {
@@ -1069,7 +1069,7 @@ func (r *Runtime) trimString(call FunctionCall, left, right bool) Value {
 		if right {
 			a = asciiString(strings.TrimRight(string(a), WhitespaceChars))
 		}
-		return a
+		return valStr(a)
 	}
 
 	start, end := 0, u.Length()
@@ -1084,9 +1084,9 @@ func (r *Runtime) trimString(call FunctionCall, left, right bool) Value {
 		}
 	}
 	if start == 0 && end == u.Length() {
-		return s
+		return valStr(s)
 	}
-	return u.Substring(start, end)
+	return valStr(u.Substring(start, end))
 }
 
 func (r *Runtime) stringproto_substr(call FunctionCall) Value {
@@ -1107,10 +1107,10 @@ func (r *Runtime) stringproto_substr(call FunctionCall) Value {
 
 	length = min(max(length, 0), sl-start)
 	if length <= 0 {
-		return stringEmpty
+		return valStr(stringEmpty)
 	}
 
-	return s.Substring(int(start), int(start+length))
+	return valStr(s.Substring(int(start), int(start+length)))
 }
 
 // createHTML implements the CreateHTML abstract operation (B.2.2.2.1). If attribute is not empty, the first
@@ -1144,7 +1144,7 @@ func (r *Runtime) createHTML(call FunctionCall, tag, attribute string) Value {
 	sb.writeASCII("</")
 	sb.writeASCII(tag)
 	sb.writeASCII(">")
-	return sb.String()
+	return valStr(sb.String())
 }
 
 func (r *Runtime) stringproto_anchor(call FunctionCall) Value {
@@ -1204,19 +1204,19 @@ func (r *Runtime) stringIterProto_next(call FunctionCall) Value {
 	if iter, ok := thisObj.self.(*stringIterObject); ok {
 		return iter.next()
 	}
-	panic(r.NewTypeError("Method String Iterator.prototype.next called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+	panic(r.NewTypeError("Method String Iterator.prototype.next called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 }
 
 func (r *Runtime) createStringIterProto(val *Object) objectImpl {
 	o := newBaseObjectObj(val, r.getIteratorPrototype(), classObject)
 
-	o._putProp("next", r.newIteratorNextFunc(r.stringIterProto_next, 0, func(iterator *Object) func(Value) (Value, bool) {
+	o._putProp("next", valObj(r.newIteratorNextFunc(r.stringIterProto_next, 0, func(iterator *Object) func(Value) (Value, bool) {
 		if i, ok := iterator.self.(*stringIterObject); ok {
 			return i.nextResult
 		}
 		return nil
-	}), true, false, true)
-	o._putSym(SymToStringTag, valueProp(asciiString(classStringIterator), false, false, true))
+	})), true, false, true)
+	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classStringIterator)), false, false, true))
 
 	return o
 }
@@ -1239,7 +1239,7 @@ func createStringProtoTemplate() *objectTemplate {
 
 	t.putStr("length", func(r *Runtime) Value { return valueProp(intToValue(0), false, false, false) })
 
-	t.putStr("constructor", func(r *Runtime) Value { return valueProp(r.getString(), true, false, true) })
+	t.putStr("constructor", func(r *Runtime) Value { return valueProp(valObj(r.getString()), true, false, true) })
 
 	t.putStr("at", func(r *Runtime) Value { return r.methodProp(r.stringproto_at, "at", 1) })
 	t.putStr("charAt", func(r *Runtime) Value { return r.methodProp(r.stringproto_charAt, "charAt", 1) })
@@ -1272,10 +1272,10 @@ func createStringProtoTemplate() *objectTemplate {
 	t.putStr("toUpperCase", func(r *Runtime) Value { return r.methodProp(r.stringproto_toUpperCase, "toUpperCase", 0) })
 	t.putStr("toWellFormed", func(r *Runtime) Value { return r.methodProp(r.stringproto_toWellFormed, "toWellFormed", 0) })
 	t.putStr("trim", func(r *Runtime) Value { return r.methodProp(r.stringproto_trim, "trim", 0) })
-	t.putStr("trimEnd", func(r *Runtime) Value { return valueProp(r.getStringproto_trimEnd(), true, false, true) })
-	t.putStr("trimStart", func(r *Runtime) Value { return valueProp(r.getStringproto_trimStart(), true, false, true) })
-	t.putStr("trimRight", func(r *Runtime) Value { return valueProp(r.getStringproto_trimEnd(), true, false, true) })
-	t.putStr("trimLeft", func(r *Runtime) Value { return valueProp(r.getStringproto_trimStart(), true, false, true) })
+	t.putStr("trimEnd", func(r *Runtime) Value { return valueProp(valObj(r.getStringproto_trimEnd()), true, false, true) })
+	t.putStr("trimStart", func(r *Runtime) Value { return valueProp(valObj(r.getStringproto_trimStart()), true, false, true) })
+	t.putStr("trimRight", func(r *Runtime) Value { return valueProp(valObj(r.getStringproto_trimEnd()), true, false, true) })
+	t.putStr("trimLeft", func(r *Runtime) Value { return valueProp(valObj(r.getStringproto_trimStart()), true, false, true) })
 	t.putStr("valueOf", func(r *Runtime) Value { return r.methodProp(r.stringproto_valueOf, "valueOf", 0) })
 
 	// Annex B
@@ -1295,7 +1295,7 @@ func createStringProtoTemplate() *objectTemplate {
 	t.putStr("sup", func(r *Runtime) Value { return r.methodProp(r.stringproto_sup, "sup", 0) })
 
 	t.putSym(SymIterator, func(r *Runtime) Value {
-		return valueProp(r.newNativeFunc(r.stringproto_iterator, "[Symbol.iterator]", 0), true, false, true)
+		return valueProp(valObj(r.newNativeFunc(r.stringproto_iterator, "[Symbol.iterator]", 0)), true, false, true)
 	})
 
 	return t
@@ -1336,9 +1336,9 @@ func (r *Runtime) getString() *Object {
 		proto := r.getStringPrototype()
 		o := r.newNativeFuncAndConstruct(ret, r.builtin_String, r.wrapNativeConstruct(r.builtin_newString, ret, proto), proto, "String", intToValue(1))
 		ret.self = o
-		o._putProp("fromCharCode", r.newNativeFunc(r.string_fromcharcode, "fromCharCode", 1), true, false, true)
-		o._putProp("fromCodePoint", r.newNativeFunc(r.string_fromcodepoint, "fromCodePoint", 1), true, false, true)
-		o._putProp("raw", r.newNativeFunc(r.string_raw, "raw", 1), true, false, true)
+		o._putProp("fromCharCode", valObj(r.newNativeFunc(r.string_fromcharcode, "fromCharCode", 1)), true, false, true)
+		o._putProp("fromCodePoint", valObj(r.newNativeFunc(r.string_fromcodepoint, "fromCodePoint", 1)), true, false, true)
+		o._putProp("raw", valObj(r.newNativeFunc(r.string_raw, "raw", 1)), true, false, true)
 	}
 	return ret
 }

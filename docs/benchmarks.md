@@ -1122,3 +1122,59 @@ stage 3b):
 - Test262: PASS 39,243 / FAIL 0.
 - Codex Sol: the yieldMarker finding above (addressed); the
   two refuted claims are recorded here and in the test comment.
+
+## Value representation stage 4a: implicit conversions, builtin layer part 1 (issue #37)
+
+Stage 4 makes implicit conversions to `Value` explicit with the
+stage-1 constructors (`valInt` / `valFloat` / `valBool` / `valStr` /
+`valObj` / `valSym` / `valBig` / `valProp`). The work list comes
+from a type-aware (go/types) audit over the non-test sources of
+package jswani: an expression whose static type is a concrete
+representation type (or the `String` interface) and which flows
+into a `Value`-typed slot (assignment, return, call argument,
+variadic argument, `append`, composite literal element, struct
+field). The audit found 1,427 such sites in total; vm.go /
+vm_numeric.go (127) belong to stage 5, the constructors' own
+bodies in value_kind.go (5) and the sentinel definitions and
+self-returning `ToString` methods in value.go (4) stay as
+representation-implementation bodies, leaving 1,291 sites for
+stage 4. A further 515 sites pass an untyped `nil` into a
+`Value` slot; `nil` is the canonical empty-Value literal until
+the struct switch (stage 6 turns it into the zero value), has no
+stage-1 constructor, and is recorded as a stage-6 hand-over.
+
+This PR covers the first builtin slice (489 audited sites in
+builtin_string/array/typedarrays/regexp/json/number/math/
+boolean/bigint/date/error; 472 unique expressions — some sites
+are one expression recorded in two contexts). The replacements
+were applied by a deterministic AST rewriter driven by the
+audit's byte offsets and verified by re-running the audit: the
+eleven files now report zero remaining sites. Note that
+`valInt` / `valFloat` / `valBool` take the plain Go types, so
+expressions already typed `valueInt` / `valueFloat` / `valueBool`
+are wrapped as `valInt(int64(x))` and analogues.
+
+Mutation testing: 4 mutants at wrapped sites (array length +1,
+string empty -> undefined, JSON holder -> nil object, typed-array
+reduce index +1). The first was killed by the unit tests, the
+other three by Test262; no safety-net additions were needed.
+
+Results (`just bench`, 16 programs, totals; baseline = after
+stage 3c):
+
+- jswani allocs/op: 14,390,473 -> 14,360,555 (-29,918; no
+  benchmark increased — the repeated ~-767 step across string
+  and array benchmarks is a shared setup path, not per-site
+  noise in the other direction).
+- Wall-clock goja ratio x1.36 in this run (shared-VM noise;
+  allocs are the reliable signal for this stage).
+- Test262: PASS 39,243 / FAIL 0.
+- Codex Sol review: no findings in any category (false-positive
+  flows, evaluation order / nil semantics, double conversions,
+  composite-literal / variadic / map-key identity).
+- Implementation note: the Claude Code Sonnet session limit was
+  hit before work started, so per the standing fallback the
+  generation side switched to Codex Terra for review support
+  and the mechanical application was done by the deterministic
+  rewriter under supervisor verification (audit re-run, build,
+  full suite, Test262, benchmarks).

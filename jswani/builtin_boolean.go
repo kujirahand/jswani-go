@@ -24,9 +24,9 @@ func (r *Runtime) booleanproto_toString(call FunctionCall) Value {
 
 success:
 	if b {
-		return stringTrue
+		return valStr(stringTrue)
 	}
-	return stringFalse
+	return valStr(stringFalse)
 }
 
 func (r *Runtime) booleanproto_valueOf(call FunctionCall) Value {
@@ -57,9 +57,9 @@ func (r *Runtime) getBooleanPrototype() *Object {
 		ret = r.newPrimitiveObject(valueFalse, r.global.ObjectPrototype, classBoolean)
 		r.global.BooleanPrototype = ret
 		o := ret.self
-		o._putProp("toString", r.newNativeFunc(r.booleanproto_toString, "toString", 0), true, false, true)
-		o._putProp("valueOf", r.newNativeFunc(r.booleanproto_valueOf, "valueOf", 0), true, false, true)
-		o._putProp("constructor", r.getBoolean(), true, false, true)
+		o._putProp("toString", valObj(r.newNativeFunc(r.booleanproto_toString, "toString", 0)), true, false, true)
+		o._putProp("valueOf", valObj(r.newNativeFunc(r.booleanproto_valueOf, "valueOf", 0)), true, false, true)
+		o._putProp("constructor", valObj(r.getBoolean()), true, false, true)
 	}
 	return ret
 }

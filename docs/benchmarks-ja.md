@@ -988,3 +988,19 @@ Codex Sol が見つけて本PRで修正した実際の落とし穴が1件ある�
 - 時間の goja 比はこの実行で x1.30（共有VMノイズ）
 - Test262: PASS 39,243 / FAIL 0
 - Codex Sol: 上記の yieldMarker の指摘（対応済み）。反証した2件の指摘はここことテストのコメントに記録した
+
+## 値表現の段階4a: 暗黙変換の明示化、ビルトイン層その1（Issue #37）
+
+段階4は `Value` への暗黙変換を段階1の構築子（`valInt` / `valFloat` / `valBool` / `valStr` / `valObj` / `valSym` / `valBig` / `valProp`）による明示変換へ置き換える。作業リストは、パッケージ jswani の非テストソースに対する型情報つき（go/types）監査によるもので、静的型が具体的な表現型（または `String` インターフェース）で、`Value` 型のスロット（代入・return・引数・可変長引数・`append`・複合リテラル要素・構造体フィールド）へ流れる式を数えた。監査の総数は1,427件で、vm.go / vm_numeric.go の127件は段階5の担当、value_kind.go の構築子本体5件と value.go の番兵定義・自己返却 `ToString` の4件は表現の実装本体として残し、段階4の対象は1,291件。別に、無型の `nil` が `Value` スロットへ流れる箇所が515件あるが、`nil` は struct 化（段階6でゼロ値になる）まで正規の空 Value リテラルであり、段階1に構築子もないため、段階6への引き継ぎとして記録する。
+
+本PRはビルトイン層の前半（builtin_string/array/typedarrays/regexp/json/number/math/boolean/bigint/date/error の監査489件、式としては472件。二つの文脈で数えられた同一式を含む）。置換は監査のバイトオフセットに基づく決定的な AST 書き換えで適用し、監査の再実行で検証した（対象11ファイルの残件は0）。なお `valInt` / `valFloat` / `valBool` は素の Go 型を取るため、既に `valueInt` / `valueFloat` / `valueBool` 型の式は `valInt(int64(x))` の形で包んでいる。
+
+ミューテーションテスト: 包んだ箇所への mutant 4件（配列 length の +1、文字列の空→undefined、JSON holder の nil オブジェクト化、TypedArray reduce の添字 +1）。1件目はユニットテストで検出、残り3件は Test262 で検出したため、安全網の追加は不要だった。
+
+結果（`just bench`、全16本の合計。基準線は段階3c完了後）:
+
+- jswani の allocs/op: 14,390,473 → 14,360,555（-29,918。悪化したベンチは無し。文字列・配列系ベンチに共通する約-767の段差は共有のセットアップ経路によるもの）
+- 時間の goja 比は今回の実行で x1.36（共有VMのノイズ。本段階の信頼できる指標は allocs）
+- Test262: PASS 39,243 / FAIL 0
+- Codex Sol レビュー: 全カテゴリ（誤検出の流れ、評価順序・nil の意味論、二重変換、複合リテラル・可変長・map キーの同一性）で指摘なし
+- 実装メモ: Claude Code Sonnet は着手前にセッション上限に達したため、定石のフォールバックとして生成側のレビュー支援を Codex Terra に切り替え、機械的な適用は決定的書き換えツールで行い、監督側が監査再実行・ビルド・全テスト・Test262・ベンチで検証した

@@ -134,7 +134,7 @@ func (r *Runtime) arrayBufferProto_slice(call FunctionCall) Value {
 			if newLen > 0 {
 				copy(ab.data, b.data[start:stop])
 			}
-			return ret
+			return valObj(ret)
 		}
 		panic(r.NewTypeError("Species constructor did not return an ArrayBuffer: %s", ret.String()))
 	}
@@ -175,7 +175,7 @@ func (r *Runtime) arrayBufferCopyAndDetach(this, newLength Value) Value {
 	b.detach()
 	newBuffer := r._newArrayBuffer(r.getArrayBufferPrototype(), nil)
 	newBuffer.data = data
-	return newBuffer.val
+	return valObj(newBuffer.val)
 }
 
 func (r *Runtime) arrayBufferProto_transfer(call FunctionCall) Value {
@@ -259,7 +259,7 @@ func (r *Runtime) newDataView(args []Value, newTarget *Object) *Object {
 
 func (r *Runtime) dataViewProto_getBuffer(call FunctionCall) Value {
 	if dv, ok := r.toObject(call.This).self.(*dataViewObject); ok {
-		return dv.viewedArrayBuf.val
+		return valObj(dv.viewedArrayBuf.val)
 	}
 	panic(r.NewTypeError("Method get DataView.prototype.buffer called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: call.This})))
 }
@@ -347,14 +347,14 @@ func (r *Runtime) dataViewProto_getUint32(call FunctionCall) Value {
 
 func (r *Runtime) dataViewProto_getBigInt64(call FunctionCall) Value {
 	if dv, ok := r.toObject(call.This).self.(*dataViewObject); ok {
-		return (*valueBigInt)(dv.viewedArrayBuf.getBigInt64(dv.getIdxAndByteOrder(r.toIndex(call.Argument(0).ToNumber()), call.Argument(1), 8)))
+		return valBig((*valueBigInt)(dv.viewedArrayBuf.getBigInt64(dv.getIdxAndByteOrder(r.toIndex(call.Argument(0).ToNumber()), call.Argument(1), 8))))
 	}
 	panic(r.NewTypeError("Method DataView.prototype.getBigInt64 called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: call.This})))
 }
 
 func (r *Runtime) dataViewProto_getBigUint64(call FunctionCall) Value {
 	if dv, ok := r.toObject(call.This).self.(*dataViewObject); ok {
-		return (*valueBigInt)(dv.viewedArrayBuf.getBigUint64(dv.getIdxAndByteOrder(r.toIndex(call.Argument(0).ToNumber()), call.Argument(1), 8)))
+		return valBig((*valueBigInt)(dv.viewedArrayBuf.getBigUint64(dv.getIdxAndByteOrder(r.toIndex(call.Argument(0).ToNumber()), call.Argument(1), 8))))
 	}
 	panic(r.NewTypeError("Method DataView.prototype.getBigUint64 called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: call.This})))
 }
@@ -482,7 +482,7 @@ func (r *Runtime) dataViewProto_setBigUint64(call FunctionCall) Value {
 
 func (r *Runtime) typedArrayProto_getBuffer(call FunctionCall) Value {
 	if ta, ok := r.toObject(call.This).self.(*typedArrayObject); ok {
-		return ta.viewedArrayBuf.val
+		return valObj(ta.viewedArrayBuf.val)
 	}
 	panic(r.NewTypeError("Method get TypedArray.prototype.buffer called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: call.This})))
 }
@@ -587,7 +587,7 @@ func (r *Runtime) typedArrayProto_fill(call FunctionCall) Value {
 		var value Value
 		switch ta.typedArray.(type) {
 		case *bigInt64Array, *bigUint64Array:
-			value = toBigInt(call.Argument(0))
+			value = valBig(toBigInt(call.Argument(0)))
 		default:
 			value = call.Argument(0).ToNumber()
 		}
@@ -640,16 +640,16 @@ func (r *Runtime) typedArrayProto_filter(call FunctionCall) Value {
 		c := r.speciesConstructorObj(o, ta.defaultCtor)
 		ab := r._newArrayBuffer(r.getArrayBufferPrototype(), nil)
 		ab.data = buf
-		kept := r.toConstructor(ta.defaultCtor)([]Value{ab.val}, ta.defaultCtor)
+		kept := r.toConstructor(valObj(ta.defaultCtor))([]Value{valObj(ab.val)}, ta.defaultCtor)
 		if c == ta.defaultCtor {
-			return kept
+			return valObj(kept)
 		} else {
 			ret := r.typedArrayCreate(c, intToValue(int64(captured)))
 			keptTa := kept.self.(*typedArrayObject)
 			for i := 0; i < captured; i++ {
 				ret.typedArray.set(ret.offset+i, keptTa.typedArray.get(keptTa.offset+i))
 			}
-			return ret.val
+			return valObj(ret.val)
 		}
 	}
 	panic(r.NewTypeError("Method TypedArray.prototype.filter called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: call.This})))
@@ -862,7 +862,7 @@ func (r *Runtime) typedArrayProto_join(call FunctionCall) Value {
 		}
 		l := ta.length
 		if l == 0 {
-			return stringEmpty
+			return valStr(stringEmpty)
 		}
 
 		var buf StringBuilder
@@ -885,7 +885,7 @@ func (r *Runtime) typedArrayProto_join(call FunctionCall) Value {
 			}
 		}
 
-		return buf.String()
+		return valStr(buf.String())
 	}
 	panic(r.NewTypeError("Method TypedArray.prototype.join called on incompatible receiver"))
 }
@@ -952,7 +952,7 @@ func (r *Runtime) typedArrayProto_map(call FunctionCall) Value {
 			fc.Arguments[1] = intToValue(int64(i))
 			dst.typedArray.set(dst.offset+i, callbackFn(fc))
 		}
-		return dst.val
+		return valObj(dst.val)
 	}
 	panic(r.NewTypeError("Method TypedArray.prototype.map called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: call.This})))
 }
@@ -984,7 +984,7 @@ func (r *Runtime) typedArrayProto_reduce(call FunctionCall) Value {
 				fc.Arguments[1] = _undefined
 			}
 			idx := valueInt(k)
-			fc.Arguments[2] = idx
+			fc.Arguments[2] = valInt(int64(idx))
 			fc.Arguments[0] = callbackFn(fc)
 		}
 		return fc.Arguments[0]
@@ -1019,7 +1019,7 @@ func (r *Runtime) typedArrayProto_reduceRight(call FunctionCall) Value {
 				fc.Arguments[1] = _undefined
 			}
 			idx := valueInt(k)
-			fc.Arguments[2] = idx
+			fc.Arguments[2] = valInt(int64(idx))
 			fc.Arguments[0] = callbackFn(fc)
 		}
 		return fc.Arguments[0]
@@ -1165,7 +1165,7 @@ func (r *Runtime) typedArrayProto_slice(call FunctionCall) Value {
 				dst.typedArray.set(dst.offset+i, ta.typedArray.get(ta.offset+start+i))
 			}
 		}
-		return dst.val
+		return valObj(dst.val)
 	}
 	panic(r.NewTypeError("Method TypedArray.prototype.slice called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: call.This})))
 }
@@ -1226,10 +1226,10 @@ func (r *Runtime) typedArrayProto_subarray(call FunctionCall) Value {
 		}
 		endIdx := relToIdx(relEnd, l)
 		newLen := max(endIdx-beginIdx, 0)
-		return r.typedArraySpeciesCreate(ta, []Value{ta.viewedArrayBuf.val,
+		return valObj(r.typedArraySpeciesCreate(ta, []Value{valObj(ta.viewedArrayBuf.val),
 			intToValue((int64(ta.offset) + beginIdx) * int64(ta.elemSize)),
 			intToValue(newLen),
-		}).val
+		}).val)
 	}
 	panic(r.NewTypeError("Method TypedArray.prototype.subarray called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: call.This})))
 }
@@ -1246,7 +1246,7 @@ func (r *Runtime) typedArrayProto_toLocaleString(call FunctionCall) Value {
 			item := ta.typedArray.get(ta.offset + i)
 			r.writeItemLocaleString(item, &buf)
 		}
-		return buf.String()
+		return valStr(buf.String())
 	}
 	panic(r.NewTypeError("Method TypedArray.prototype.toLocaleString called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: call.This})))
 }
@@ -1289,7 +1289,7 @@ func (r *Runtime) typedArrayProto_with(call FunctionCall) Value {
 	var numericValue Value
 	switch ta.typedArray.(type) {
 	case *bigInt64Array, *bigUint64Array:
-		numericValue = toBigInt(call.Argument(1))
+		numericValue = valBig(toBigInt(call.Argument(1)))
 	default:
 		numericValue = call.Argument(1).ToNumber()
 	}
@@ -1301,7 +1301,7 @@ func (r *Runtime) typedArrayProto_with(call FunctionCall) Value {
 	a := r.typedArrayCreate(ta.defaultCtor, intToValue(int64(length)))
 	copy(a.viewedArrayBuf.data, ta.viewedArrayBuf.data[ta.offset*ta.elemSize:])
 	a.typedArray.set(actualIndex, numericValue)
-	return a.val
+	return valObj(a.val)
 }
 
 func (r *Runtime) typedArrayProto_toReversed(call FunctionCall) Value {
@@ -1321,7 +1321,7 @@ func (r *Runtime) typedArrayProto_toReversed(call FunctionCall) Value {
 		a.typedArray.set(k, fromValue)
 	}
 
-	return a.val
+	return valObj(a.val)
 }
 
 func (r *Runtime) typedArrayProto_toSorted(call FunctionCall) Value {
@@ -1355,7 +1355,7 @@ func (r *Runtime) typedArrayProto_toSorted(call FunctionCall) Value {
 
 	sort.Stable(&ctx)
 
-	return a.val
+	return valObj(a.val)
 }
 
 func (r *Runtime) newTypedArray([]Value, *Object) *Object {
@@ -1370,7 +1370,7 @@ func (r *Runtime) typedArray_from(call FunctionCall) Value {
 		mapFc = r.toCallable(mapFn)
 	}
 	items := call.Argument(0)
-	usingIter := toMethod(r.getV(items, SymIterator))
+	usingIter := toMethod(r.getV(items, valSym(SymIterator)))
 	if usingIter != nil {
 		values := r.iterableToList(items, usingIter)
 		ta := r.typedArrayCreate(c, intToValue(int64(len(values))))
@@ -1389,7 +1389,7 @@ func (r *Runtime) typedArray_from(call FunctionCall) Value {
 				ta._putIdx(idx, val)
 			}
 		}
-		return ta.val
+		return valObj(ta.val)
 	}
 	source := items.ToObject(r)
 	length := toIntStrict(toLength(source.self.getStr("length", nil)))
@@ -1405,11 +1405,11 @@ func (r *Runtime) typedArray_from(call FunctionCall) Value {
 		}
 		for i := 0; i < length; i++ {
 			idx := valueInt(i)
-			fc.Arguments[0], fc.Arguments[1] = source.self.getIdx(idx, nil), idx
+			fc.Arguments[0], fc.Arguments[1] = source.self.getIdx(idx, nil), valInt(int64(idx))
 			ta.typedArray.set(i, mapFc(fc))
 		}
 	}
-	return ta.val
+	return valObj(ta.val)
 }
 
 func (r *Runtime) typedArray_of(call FunctionCall) Value {
@@ -1417,7 +1417,7 @@ func (r *Runtime) typedArray_of(call FunctionCall) Value {
 	for i, val := range call.Arguments {
 		ta.typedArray.set(i, val)
 	}
-	return ta.val
+	return valObj(ta.val)
 }
 
 func (r *Runtime) allocateTypedArray(newTarget *Object, length int, taCtor typedArrayObjectCtor, proto *Object) *typedArrayObject {
@@ -1434,7 +1434,7 @@ func (r *Runtime) typedArraySpeciesCreate(ta *typedArrayObject, args []Value) *t
 }
 
 func (r *Runtime) typedArrayCreate(ctor *Object, args ...Value) *typedArrayObject {
-	o := r.toConstructor(ctor)(args, ctor)
+	o := r.toConstructor(valObj(ctor))(args, ctor)
 	if ta, ok := o.self.(*typedArrayObject); ok {
 		ta.viewedArrayBuf.ensureNotDetached(true)
 		if len(args) == 1 {
@@ -1459,7 +1459,7 @@ func (r *Runtime) typedArrayFrom(ctor, items *Object, mapFn, thisValue Value, ta
 	}
 	usingIter := toMethod(items.self.getSym(SymIterator, nil))
 	if usingIter != nil {
-		values := r.iterableToList(items, usingIter)
+		values := r.iterableToList(valObj(items), usingIter)
 		ta := r.allocateTypedArray(ctor, len(values), taCtor, proto)
 		if mapFc == nil {
 			for idx, val := range values {
@@ -1491,7 +1491,7 @@ func (r *Runtime) typedArrayFrom(ctor, items *Object, mapFn, thisValue Value, ta
 		}
 		for i := 0; i < length; i++ {
 			idx := valueInt(i)
-			fc.Arguments[0], fc.Arguments[1] = items.self.getIdx(idx, nil), idx
+			fc.Arguments[0], fc.Arguments[1] = items.self.getIdx(idx, nil), valInt(int64(idx))
 			ta.typedArray.set(i, mapFc(fc))
 		}
 	}
@@ -1652,7 +1652,7 @@ func (r *Runtime) uint8Array_fromHex(call FunctionCall) Value {
 	if err != nil {
 		panic(r.newSyntaxError(err.Error())) // SyntaxError for odd-length-input or illegal-characters
 	}
-	return r.newTypedArrayWithData(b, r.getUint8Array(), r.newUint8ArrayObject, nil).val
+	return valObj(r.newTypedArrayWithData(b, r.getUint8Array(), r.newUint8ArrayObject, nil).val)
 }
 
 func (r *Runtime) uint8Array_fromBase64(call FunctionCall) Value {
@@ -1670,7 +1670,7 @@ func (r *Runtime) uint8Array_fromBase64(call FunctionCall) Value {
 	if err != nil {
 		panic(r.newSyntaxError(err.Error()))
 	}
-	return r.newTypedArrayWithData(b, r.getUint8Array(), r.newUint8ArrayObject, nil).val
+	return valObj(r.newTypedArrayWithData(b, r.getUint8Array(), r.newUint8ArrayObject, nil).val)
 }
 
 // parseFromBase64Options reads the "alphabet" and "lastChunkHandling" options shared by
@@ -1729,7 +1729,7 @@ func (r *Runtime) uint8ArrayProto_toBase64(call FunctionCall) Value {
 	toEnc := r.getUint8ArrayBytes(ta)
 	buf := make([]byte, enc.EncodedLen(len(toEnc)))
 	enc.Encode(buf, toEnc)
-	return asciiString(unsafe.String(unsafe.SliceData(buf), len(buf)))
+	return valStr(asciiString(unsafe.String(unsafe.SliceData(buf), len(buf))))
 }
 
 // parseToBase64Encoding reads the "alphabet" and "omitPadding" options of
@@ -1781,7 +1781,7 @@ func (r *Runtime) uint8ArrayProto_toHex(call FunctionCall) Value {
 	toEnc := r.getUint8ArrayBytes(ta)
 	buf := make([]byte, stdhex.EncodedLen(len(toEnc)))
 	stdhex.Encode(buf, toEnc)
-	return asciiString(unsafe.String(unsafe.SliceData(buf), len(buf)))
+	return valStr(asciiString(unsafe.String(unsafe.SliceData(buf), len(buf))))
 }
 
 func (r *Runtime) uint8ArrayProto_setFromHex(call FunctionCall) Value {
@@ -1805,7 +1805,7 @@ func (r *Runtime) uint8ArrayProto_setFromHex(call FunctionCall) Value {
 	res := r.NewObject()
 	res.self.setOwnStr("read", intToValue(int64(2*written)), false)
 	res.self.setOwnStr("written", intToValue(int64(written)), false)
-	return res
+	return valObj(res)
 }
 
 func (r *Runtime) uint8ArrayProto_setFromBase64(call FunctionCall) Value {
@@ -1837,7 +1837,7 @@ func (r *Runtime) uint8ArrayProto_setFromBase64(call FunctionCall) Value {
 	res := r.NewObject()
 	res.self.setOwnStr("read", intToValue(int64(read)), false)
 	res.self.setOwnStr("written", intToValue(int64(written)), false)
-	return res
+	return valObj(res)
 }
 
 func (r *Runtime) createArrayBufferProto(val *Object) objectImpl {
@@ -1847,23 +1847,23 @@ func (r *Runtime) createArrayBufferProto(val *Object) objectImpl {
 		configurable: true,
 		getterFunc:   r.newNativeFunc(r.arrayBufferProto_getByteLength, "get byteLength", 0),
 	}
-	b._put("byteLength", byteLengthProp)
-	b._putProp("constructor", r.getArrayBuffer(), true, false, true)
-	b._put("detached", &valueProperty{
+	b._put("byteLength", valProp(byteLengthProp))
+	b._putProp("constructor", valObj(r.getArrayBuffer()), true, false, true)
+	b._put("detached", valProp(&valueProperty{
 		accessor:     true,
 		configurable: true,
 		getterFunc:   r.newNativeFunc(r.arrayBufferProto_getDetached, "get detached", 0),
-	})
-	b._putProp("slice", r.newNativeFunc(r.arrayBufferProto_slice, "slice", 2), true, false, true)
-	b._putProp("transfer", r.newNativeFunc(r.arrayBufferProto_transfer, "transfer", 0), true, false, true)
-	b._putProp("transferToFixedLength", r.newNativeFunc(r.arrayBufferProto_transferToFixedLength, "transferToFixedLength", 0), true, false, true)
-	b._putSym(SymToStringTag, valueProp(asciiString("ArrayBuffer"), false, false, true))
+	}))
+	b._putProp("slice", valObj(r.newNativeFunc(r.arrayBufferProto_slice, "slice", 2)), true, false, true)
+	b._putProp("transfer", valObj(r.newNativeFunc(r.arrayBufferProto_transfer, "transfer", 0)), true, false, true)
+	b._putProp("transferToFixedLength", valObj(r.newNativeFunc(r.arrayBufferProto_transferToFixedLength, "transferToFixedLength", 0)), true, false, true)
+	b._putSym(SymToStringTag, valueProp(valStr(asciiString("ArrayBuffer")), false, false, true))
 	return b
 }
 
 func (r *Runtime) createArrayBuffer(val *Object) objectImpl {
 	o := r.newNativeConstructOnly(val, r.builtin_newArrayBuffer, r.getArrayBufferPrototype(), "ArrayBuffer", 1)
-	o._putProp("isView", r.newNativeFunc(r.arrayBuffer_isView, "isView", 1), true, false, true)
+	o._putProp("isView", valObj(r.newNativeFunc(r.arrayBuffer_isView, "isView", 1)), true, false, true)
 	r.putSpeciesReturnThis(o)
 
 	return o
@@ -1876,8 +1876,8 @@ func (r *Runtime) createDataView(val *Object) objectImpl {
 
 func (r *Runtime) createTypedArray(val *Object) objectImpl {
 	o := r.newNativeConstructOnly(val, r.newTypedArray, r.getTypedArrayPrototype(), "TypedArray", 0)
-	o._putProp("from", r.newNativeFunc(r.typedArray_from, "from", 1), true, false, true)
-	o._putProp("of", r.newNativeFunc(r.typedArray_of, "of", 0), true, false, true)
+	o._putProp("from", valObj(r.newNativeFunc(r.typedArray_from, "from", 1)), true, false, true)
+	o._putProp("of", valObj(r.newNativeFunc(r.typedArray_of, "of", 0)), true, false, true)
 	r.putSpeciesReturnThis(o)
 
 	return o
@@ -1899,7 +1899,7 @@ func (r *Runtime) createTypedArrayCtor(val *Object, ctor func(args []Value, newT
 		return ctor(args, newTarget, p.val)
 	}, p.val, name, 3)
 
-	p._putProp("constructor", o.val, true, false, true)
+	p._putProp("constructor", valObj(o.val), true, false, true)
 
 	o.prototype = r.getTypedArray()
 	bpe := intToValue(int64(bytesPerElement))
@@ -1909,20 +1909,20 @@ func (r *Runtime) createTypedArrayCtor(val *Object, ctor func(args []Value, newT
 }
 
 func addTypedArrays(t *objectTemplate) {
-	t.putStr("ArrayBuffer", func(r *Runtime) Value { return valueProp(r.getArrayBuffer(), true, false, true) })
-	t.putStr("DataView", func(r *Runtime) Value { return valueProp(r.getDataView(), true, false, true) })
-	t.putStr("Uint8Array", func(r *Runtime) Value { return valueProp(r.getUint8Array(), true, false, true) })
-	t.putStr("Uint8ClampedArray", func(r *Runtime) Value { return valueProp(r.getUint8ClampedArray(), true, false, true) })
-	t.putStr("Int8Array", func(r *Runtime) Value { return valueProp(r.getInt8Array(), true, false, true) })
-	t.putStr("Uint16Array", func(r *Runtime) Value { return valueProp(r.getUint16Array(), true, false, true) })
-	t.putStr("Int16Array", func(r *Runtime) Value { return valueProp(r.getInt16Array(), true, false, true) })
-	t.putStr("Uint32Array", func(r *Runtime) Value { return valueProp(r.getUint32Array(), true, false, true) })
-	t.putStr("Int32Array", func(r *Runtime) Value { return valueProp(r.getInt32Array(), true, false, true) })
-	t.putStr("Float16Array", func(r *Runtime) Value { return valueProp(r.getFloat16Array(), true, false, true) })
-	t.putStr("Float32Array", func(r *Runtime) Value { return valueProp(r.getFloat32Array(), true, false, true) })
-	t.putStr("Float64Array", func(r *Runtime) Value { return valueProp(r.getFloat64Array(), true, false, true) })
-	t.putStr("BigInt64Array", func(r *Runtime) Value { return valueProp(r.getBigInt64Array(), true, false, true) })
-	t.putStr("BigUint64Array", func(r *Runtime) Value { return valueProp(r.getBigUint64Array(), true, false, true) })
+	t.putStr("ArrayBuffer", func(r *Runtime) Value { return valueProp(valObj(r.getArrayBuffer()), true, false, true) })
+	t.putStr("DataView", func(r *Runtime) Value { return valueProp(valObj(r.getDataView()), true, false, true) })
+	t.putStr("Uint8Array", func(r *Runtime) Value { return valueProp(valObj(r.getUint8Array()), true, false, true) })
+	t.putStr("Uint8ClampedArray", func(r *Runtime) Value { return valueProp(valObj(r.getUint8ClampedArray()), true, false, true) })
+	t.putStr("Int8Array", func(r *Runtime) Value { return valueProp(valObj(r.getInt8Array()), true, false, true) })
+	t.putStr("Uint16Array", func(r *Runtime) Value { return valueProp(valObj(r.getUint16Array()), true, false, true) })
+	t.putStr("Int16Array", func(r *Runtime) Value { return valueProp(valObj(r.getInt16Array()), true, false, true) })
+	t.putStr("Uint32Array", func(r *Runtime) Value { return valueProp(valObj(r.getUint32Array()), true, false, true) })
+	t.putStr("Int32Array", func(r *Runtime) Value { return valueProp(valObj(r.getInt32Array()), true, false, true) })
+	t.putStr("Float16Array", func(r *Runtime) Value { return valueProp(valObj(r.getFloat16Array()), true, false, true) })
+	t.putStr("Float32Array", func(r *Runtime) Value { return valueProp(valObj(r.getFloat32Array()), true, false, true) })
+	t.putStr("Float64Array", func(r *Runtime) Value { return valueProp(valObj(r.getFloat64Array()), true, false, true) })
+	t.putStr("BigInt64Array", func(r *Runtime) Value { return valueProp(valObj(r.getBigInt64Array()), true, false, true) })
+	t.putStr("BigUint64Array", func(r *Runtime) Value { return valueProp(valObj(r.getBigUint64Array()), true, false, true) })
 }
 
 func createTypedArrayProtoTemplate() *objectTemplate {
@@ -1932,31 +1932,31 @@ func createTypedArrayProtoTemplate() *objectTemplate {
 	}
 
 	t.putStr("buffer", func(r *Runtime) Value {
-		return &valueProperty{
+		return valProp(&valueProperty{
 			accessor:     true,
 			configurable: true,
 			getterFunc:   r.newNativeFunc(r.typedArrayProto_getBuffer, "get buffer", 0),
-		}
+		})
 	})
 
 	t.putStr("byteLength", func(r *Runtime) Value {
-		return &valueProperty{
+		return valProp(&valueProperty{
 			accessor:     true,
 			configurable: true,
 			getterFunc:   r.newNativeFunc(r.typedArrayProto_getByteLen, "get byteLength", 0),
-		}
+		})
 	})
 
 	t.putStr("byteOffset", func(r *Runtime) Value {
-		return &valueProperty{
+		return valProp(&valueProperty{
 			accessor:     true,
 			configurable: true,
 			getterFunc:   r.newNativeFunc(r.typedArrayProto_getByteOffset, "get byteOffset", 0),
-		}
+		})
 	})
 
 	t.putStr("at", func(r *Runtime) Value { return r.methodProp(r.typedArrayProto_at, "at", 1) })
-	t.putStr("constructor", func(r *Runtime) Value { return valueProp(r.getTypedArray(), true, false, true) })
+	t.putStr("constructor", func(r *Runtime) Value { return valueProp(valObj(r.getTypedArray()), true, false, true) })
 	t.putStr("copyWithin", func(r *Runtime) Value { return r.methodProp(r.typedArrayProto_copyWithin, "copyWithin", 2) })
 	t.putStr("entries", func(r *Runtime) Value { return r.methodProp(r.typedArrayProto_entries, "entries", 0) })
 	t.putStr("every", func(r *Runtime) Value { return r.methodProp(r.typedArrayProto_every, "every", 1) })
@@ -1973,11 +1973,11 @@ func createTypedArrayProtoTemplate() *objectTemplate {
 	t.putStr("keys", func(r *Runtime) Value { return r.methodProp(r.typedArrayProto_keys, "keys", 0) })
 	t.putStr("lastIndexOf", func(r *Runtime) Value { return r.methodProp(r.typedArrayProto_lastIndexOf, "lastIndexOf", 1) })
 	t.putStr("length", func(r *Runtime) Value {
-		return &valueProperty{
+		return valProp(&valueProperty{
 			accessor:     true,
 			configurable: true,
 			getterFunc:   r.newNativeFunc(r.typedArrayProto_getLength, "get length", 0),
-		}
+		})
 	})
 	t.putStr("map", func(r *Runtime) Value { return r.methodProp(r.typedArrayProto_map, "map", 1) })
 	t.putStr("reduce", func(r *Runtime) Value { return r.methodProp(r.typedArrayProto_reduce, "reduce", 1) })
@@ -1992,16 +1992,16 @@ func createTypedArrayProtoTemplate() *objectTemplate {
 	t.putStr("with", func(r *Runtime) Value { return r.methodProp(r.typedArrayProto_with, "with", 2) })
 	t.putStr("toReversed", func(r *Runtime) Value { return r.methodProp(r.typedArrayProto_toReversed, "toReversed", 0) })
 	t.putStr("toSorted", func(r *Runtime) Value { return r.methodProp(r.typedArrayProto_toSorted, "toSorted", 1) })
-	t.putStr("toString", func(r *Runtime) Value { return valueProp(r.getArrayToString(), true, false, true) })
-	t.putStr("values", func(r *Runtime) Value { return valueProp(r.getTypedArrayValues(), true, false, true) })
+	t.putStr("toString", func(r *Runtime) Value { return valueProp(valObj(r.getArrayToString()), true, false, true) })
+	t.putStr("values", func(r *Runtime) Value { return valueProp(valObj(r.getTypedArrayValues()), true, false, true) })
 
-	t.putSym(SymIterator, func(r *Runtime) Value { return valueProp(r.getTypedArrayValues(), true, false, true) })
+	t.putSym(SymIterator, func(r *Runtime) Value { return valueProp(valObj(r.getTypedArrayValues()), true, false, true) })
 	t.putSym(SymToStringTag, func(r *Runtime) Value {
-		return &valueProperty{
+		return valProp(&valueProperty{
 			getterFunc:   r.newNativeFunc(r.typedArrayProto_toStringTag, "get [Symbol.toStringTag]", 0),
 			accessor:     true,
 			configurable: true,
-		}
+		})
 	})
 
 	return t
@@ -2046,15 +2046,15 @@ func (r *Runtime) getUint8Array() *Object {
 		// Applies Uint8Array only, not other TypedArrays.
 		// implements Uint8Array.fromHex/Uint8Array.fromBase64 static method
 		o := ret.self.(*nativeFuncObject)
-		o._putProp("fromBase64", r.newNativeFunc(r.uint8Array_fromBase64, "fromBase64", 1), true, false, true)
-		o._putProp("fromHex", r.newNativeFunc(r.uint8Array_fromHex, "fromHex", 1), true, false, true)
+		o._putProp("fromBase64", valObj(r.newNativeFunc(r.uint8Array_fromBase64, "fromBase64", 1)), true, false, true)
+		o._putProp("fromHex", valObj(r.newNativeFunc(r.uint8Array_fromHex, "fromHex", 1)), true, false, true)
 
 		// implements Uint8Array.prototype.setFromHex/Uint8Array.prototype.setFromBase64 method
-		p._putProp("setFromBase64", r.newNativeFunc(r.uint8ArrayProto_setFromBase64, "setFromBase64", 1), true, false, true)
-		p._putProp("setFromHex", r.newNativeFunc(r.uint8ArrayProto_setFromHex, "setFromHex", 1), true, false, true)
+		p._putProp("setFromBase64", valObj(r.newNativeFunc(r.uint8ArrayProto_setFromBase64, "setFromBase64", 1)), true, false, true)
+		p._putProp("setFromHex", valObj(r.newNativeFunc(r.uint8ArrayProto_setFromHex, "setFromHex", 1)), true, false, true)
 		// implements Uint8Array.prototype.toHex/Uint8Array.prototype.toBase64 method
-		p._putProp("toBase64", r.newNativeFunc(r.uint8ArrayProto_toBase64, "toBase64", 0), true, false, true)
-		p._putProp("toHex", r.newNativeFunc(r.uint8ArrayProto_toHex, "toHex", 0), true, false, true)
+		p._putProp("toBase64", valObj(r.newNativeFunc(r.uint8ArrayProto_toBase64, "toBase64", 0)), true, false, true)
+		p._putProp("toHex", valObj(r.newNativeFunc(r.uint8ArrayProto_toHex, "toHex", 0)), true, false, true)
 	}
 	return ret
 }
@@ -2176,28 +2176,28 @@ func createDataViewProtoTemplate() *objectTemplate {
 	}
 
 	t.putStr("buffer", func(r *Runtime) Value {
-		return &valueProperty{
+		return valProp(&valueProperty{
 			accessor:     true,
 			configurable: true,
 			getterFunc:   r.newNativeFunc(r.dataViewProto_getBuffer, "get buffer", 0),
-		}
+		})
 	})
 	t.putStr("byteLength", func(r *Runtime) Value {
-		return &valueProperty{
+		return valProp(&valueProperty{
 			accessor:     true,
 			configurable: true,
 			getterFunc:   r.newNativeFunc(r.dataViewProto_getByteLen, "get byteLength", 0),
-		}
+		})
 	})
 	t.putStr("byteOffset", func(r *Runtime) Value {
-		return &valueProperty{
+		return valProp(&valueProperty{
 			accessor:     true,
 			configurable: true,
 			getterFunc:   r.newNativeFunc(r.dataViewProto_getByteOffset, "get byteOffset", 0),
-		}
+		})
 	})
 
-	t.putStr("constructor", func(r *Runtime) Value { return valueProp(r.getDataView(), true, false, true) })
+	t.putStr("constructor", func(r *Runtime) Value { return valueProp(valObj(r.getDataView()), true, false, true) })
 
 	t.putStr("getFloat16", func(r *Runtime) Value { return r.methodProp(r.dataViewProto_getFloat16, "getFloat16", 1) })
 	t.putStr("getFloat32", func(r *Runtime) Value { return r.methodProp(r.dataViewProto_getFloat32, "getFloat32", 1) })
@@ -2222,7 +2222,7 @@ func createDataViewProtoTemplate() *objectTemplate {
 	t.putStr("setBigInt64", func(r *Runtime) Value { return r.methodProp(r.dataViewProto_setBigInt64, "setBigInt64", 2) })
 	t.putStr("setBigUint64", func(r *Runtime) Value { return r.methodProp(r.dataViewProto_setBigUint64, "setBigUint64", 2) })
 
-	t.putSym(SymToStringTag, func(r *Runtime) Value { return valueProp(asciiString("DataView"), false, false, true) })
+	t.putSym(SymToStringTag, func(r *Runtime) Value { return valueProp(valStr(asciiString("DataView")), false, false, true) })
 
 	return t
 }

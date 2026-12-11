@@ -470,16 +470,24 @@ func createMathTemplate() *objectTemplate {
 		return r.global.ObjectPrototype
 	}
 
-	t.putStr("E", func(r *Runtime) Value { return valueProp(valueFloat(math.E), false, false, false) })
-	t.putStr("LN10", func(r *Runtime) Value { return valueProp(valueFloat(math.Ln10), false, false, false) })
-	t.putStr("LN2", func(r *Runtime) Value { return valueProp(valueFloat(math.Ln2), false, false, false) })
-	t.putStr("LOG10E", func(r *Runtime) Value { return valueProp(valueFloat(math.Log10E), false, false, false) })
-	t.putStr("LOG2E", func(r *Runtime) Value { return valueProp(valueFloat(math.Log2E), false, false, false) })
-	t.putStr("PI", func(r *Runtime) Value { return valueProp(valueFloat(math.Pi), false, false, false) })
-	t.putStr("SQRT1_2", func(r *Runtime) Value { return valueProp(valueFloat(sqrt1_2), false, false, false) })
-	t.putStr("SQRT2", func(r *Runtime) Value { return valueProp(valueFloat(math.Sqrt2), false, false, false) })
+	t.putStr("E", func(r *Runtime) Value { return valueProp(valFloat(float64(valueFloat(math.E))), false, false, false) })
+	t.putStr("LN10", func(r *Runtime) Value {
+		return valueProp(valFloat(float64(valueFloat(math.Ln10))), false, false, false)
+	})
+	t.putStr("LN2", func(r *Runtime) Value { return valueProp(valFloat(float64(valueFloat(math.Ln2))), false, false, false) })
+	t.putStr("LOG10E", func(r *Runtime) Value {
+		return valueProp(valFloat(float64(valueFloat(math.Log10E))), false, false, false)
+	})
+	t.putStr("LOG2E", func(r *Runtime) Value {
+		return valueProp(valFloat(float64(valueFloat(math.Log2E))), false, false, false)
+	})
+	t.putStr("PI", func(r *Runtime) Value { return valueProp(valFloat(float64(valueFloat(math.Pi))), false, false, false) })
+	t.putStr("SQRT1_2", func(r *Runtime) Value { return valueProp(valFloat(float64(valueFloat(sqrt1_2))), false, false, false) })
+	t.putStr("SQRT2", func(r *Runtime) Value {
+		return valueProp(valFloat(float64(valueFloat(math.Sqrt2))), false, false, false)
+	})
 
-	t.putSym(SymToStringTag, func(r *Runtime) Value { return valueProp(asciiString(classMath), false, false, true) })
+	t.putSym(SymToStringTag, func(r *Runtime) Value { return valueProp(valStr(asciiString(classMath)), false, false, true) })
 
 	t.putStr("abs", func(r *Runtime) Value { return r.methodProp(r.math_abs, "abs", 1) })
 	t.putStr("acos", func(r *Runtime) Value { return r.methodProp(r.math_acos, "acos", 1) })

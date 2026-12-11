@@ -40,8 +40,8 @@ func (r *Runtime) builtinJSON_parse(call FunctionCall) Value {
 
 	if reviver != nil {
 		root := r.NewObject()
-		createDataPropertyOrThrow(root, stringEmpty, value)
-		return r.builtinJSON_reviveWalk(reviver, root, stringEmpty)
+		createDataPropertyOrThrow(root, valStr(stringEmpty), value)
+		return r.builtinJSON_reviveWalk(reviver, root, valStr(stringEmpty))
 	}
 
 	return value
@@ -59,7 +59,7 @@ func (r *Runtime) builtinJSON_decodeToken(d *json.Decoder, tok json.Token) (Valu
 	case nil:
 		return _null, nil
 	case string:
-		return newStringValue(tok), nil
+		return valStr(newStringValue(tok)), nil
 	case float64:
 		return floatToValue(tok), nil
 	case bool:
@@ -145,11 +145,11 @@ func (r *Runtime) builtinJSON_reviveWalk(reviver func(FunctionCall) Value, holde
 			length := toLength(object.self.getStr("length", nil))
 			for index := int64(0); index < length; index++ {
 				name := asciiString(strconv.FormatInt(index, 10))
-				value := r.builtinJSON_reviveWalk(reviver, object, name)
+				value := r.builtinJSON_reviveWalk(reviver, object, valStr(name))
 				if isUndefinedValue(value) {
-					object.delete(name, false)
+					object.delete(valStr(name), false)
 				} else {
-					createDataProperty(object, name, value)
+					createDataProperty(object, valStr(name), value)
 				}
 			}
 		} else {
@@ -164,7 +164,7 @@ func (r *Runtime) builtinJSON_reviveWalk(reviver func(FunctionCall) Value, holde
 		}
 	}
 	return reviver(FunctionCall{
-		This:      holder,
+		This:      valObj(holder),
 		Arguments: []Value{name, value},
 	})
 }
@@ -213,7 +213,7 @@ func (r *Runtime) builtinJSON_stringify(call FunctionCall) Value {
 					continue
 				}
 				seen[name] = true
-				propertyList[length] = newStringValue(name)
+				propertyList[length] = valStr(newStringValue(name))
 				length += 1
 			}
 			ctx.propertyList = propertyList[0:length]
@@ -263,11 +263,11 @@ func (r *Runtime) builtinJSON_stringify(call FunctionCall) Value {
 
 	if ctx.do(call.Argument(0)) {
 		if ctx.allAscii {
-			return asciiString(ctx.buf.String())
+			return valStr(asciiString(ctx.buf.String()))
 		} else {
-			return &importedString{
+			return valStr(&importedString{
 				s: ctx.buf.String(),
-			}
+			})
 		}
 	}
 	return _undefined
@@ -275,8 +275,8 @@ func (r *Runtime) builtinJSON_stringify(call FunctionCall) Value {
 
 func (ctx *_builtinJSON_stringifyContext) do(v Value) bool {
 	holder := ctx.r.NewObject()
-	createDataPropertyOrThrow(holder, stringEmpty, v)
-	return ctx.str(stringEmpty, holder)
+	createDataPropertyOrThrow(holder, valStr(stringEmpty), v)
+	return ctx.str(valStr(stringEmpty), holder)
 }
 
 func (ctx *_builtinJSON_stringifyContext) str(key Value, holder *Object) bool {
@@ -296,7 +296,7 @@ func (ctx *_builtinJSON_stringifyContext) str(key Value, holder *Object) bool {
 
 	if ctx.replacerFunction != nil {
 		value = ctx.replacerFunction(FunctionCall{
-			This:      holder,
+			This:      valObj(holder),
 			Arguments: []Value{key, value},
 		})
 	}
@@ -311,7 +311,7 @@ func (ctx *_builtinJSON_stringifyContext) str(key Value, holder *Object) bool {
 				value = o1.pValue
 			}
 		case *stringObject:
-			value = o.toString()
+			value = valStr(o.toString())
 		case *objectGoReflect:
 			if o1.toJson != nil {
 				value = ctx.r.ToValue(o1.toJson())
@@ -376,7 +376,7 @@ func (ctx *_builtinJSON_stringifyContext) str(key Value, holder *Object) bool {
 			return true
 		}
 		for _, object := range ctx.stack {
-			if value1.SameAs(object) {
+			if value1.SameAs(valObj(object)) {
 				ctx.r.typeErrorResult(true, "Converting circular structure to JSON")
 			}
 		}
@@ -421,7 +421,7 @@ func (ctx *_builtinJSON_stringifyContext) ja(array *Object) {
 	}
 
 	for i := int64(0); i < length; i++ {
-		if !ctx.str(asciiString(strconv.FormatInt(i, 10)), array) {
+		if !ctx.str(valStr(asciiString(strconv.FormatInt(i, 10))), array) {
 			ctx.buf.WriteString("null")
 		}
 		if i < length-1 {
@@ -570,9 +570,9 @@ func (r *Runtime) builtinJSON_rawJSON(call FunctionCall) Value {
 	}
 
 	o := r.newBaseObject(nil, classRawJSON)
-	o._putProp("rawJSON", jsonString, false, true, false)
+	o._putProp("rawJSON", valStr(jsonString), false, true, false)
 	o.preventExtensions(true)
-	return o.val
+	return valObj(o.val)
 }
 
 func (r *Runtime) builtinJSON_isRawJSON(call FunctionCall) Value {
@@ -591,11 +591,11 @@ func (r *Runtime) getJSON() *Object {
 		JSON := r.newBaseObject(r.global.ObjectPrototype, classObject)
 		ret = JSON.val
 		r.global.JSON = ret
-		JSON._putProp("parse", r.newNativeFunc(r.builtinJSON_parse, "parse", 2), true, false, true)
-		JSON._putProp("stringify", r.newNativeFunc(r.builtinJSON_stringify, "stringify", 3), true, false, true)
-		JSON._putProp("rawJSON", r.newNativeFunc(r.builtinJSON_rawJSON, "rawJSON", 1), true, false, true)
-		JSON._putProp("isRawJSON", r.newNativeFunc(r.builtinJSON_isRawJSON, "isRawJSON", 1), true, false, true)
-		JSON._putSym(SymToStringTag, valueProp(asciiString(classJSON), false, false, true))
+		JSON._putProp("parse", valObj(r.newNativeFunc(r.builtinJSON_parse, "parse", 2)), true, false, true)
+		JSON._putProp("stringify", valObj(r.newNativeFunc(r.builtinJSON_stringify, "stringify", 3)), true, false, true)
+		JSON._putProp("rawJSON", valObj(r.newNativeFunc(r.builtinJSON_rawJSON, "rawJSON", 1)), true, false, true)
+		JSON._putProp("isRawJSON", valObj(r.newNativeFunc(r.builtinJSON_isRawJSON, "isRawJSON", 1)), true, false, true)
+		JSON._putSym(SymToStringTag, valueProp(valStr(asciiString(classJSON)), false, false, true))
 	}
 	return ret
 }
