@@ -41,11 +41,32 @@ just test-short      # ユニットテストのみ（Test262 を除く）
   テスト95件中89件が通るようになりました。残り6件はテスト本体が
   async generator を使っているため個別にスキップしています
   （async generator は未対応、Issue #3）。
-- 実際に実行されたテストは全て合格（実行分の合格率は100%）。残りの26.9%は
+async generator 実装後（Issue #3、2026-12-11）:
+
+| 結果 | 件数 |
+| ---- | ---- |
+| PASS | 39,243 |
+| FAIL | 0 |
+| SKIP | 7,968 |
+| 合計 | 47,211 |
+
+- 列挙された全テストに対する合格率: **83.1%**（従来 73.3%）
+- `async-iteration` を featuresBlackList から外しました。async generator、
+  `for await...of`、AsyncFromSyncIterator が完全にサポートされ、
+  実際に実行されたテストは全て合格しました。
+- 新しく有効化されたテストの仕分けで、既存のパーサのバグが1件見つかり、
+  同じ変更で修正しました。オブジェクトリテラルで `__proto__` という名前の
+  メソッドやアクセサが、重複した `__proto__` 項目として誤って数えられて
+  いました（Annex B.3.1 で数えるのは
+  `PropertyName : AssignmentExpression` の形の項目だけです）。
+  回帰テストは `jswani/tests/object_literal_test.go` にあります。
+- async 関連で残っているスキップは `AsyncFunction-is-subclass.js` のみで、
+  既存バグの Issue #11 が原因です。
+- 実際に実行されたテストは全て合格（実行分の合格率は100%）。残りの16.9%は
   実行前にスキップされています。主な内訳は `jswani/tc39_test.go` の
-  featuresBlackList によるもの（約11,300件。例: `Array.fromAsync`、
-  async iteration、RegExp の unicode property escapes、Temporal、WeakRef）と、
-  明示的な skipList／skipPrefixes によるもの（約1,200件）です。
+  featuresBlackList によるもの（RegExp の unicode property escapes、
+  Temporal、WeakRef、resizable ArrayBuffer など）と、
+  明示的な skipList／skipPrefixes によるものです。
 - Test262 全体の実行時間: 約63秒（この環境）。
 
 ## この数字の意味
