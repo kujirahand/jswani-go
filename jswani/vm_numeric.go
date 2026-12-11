@@ -105,10 +105,10 @@ func (vm *vm) divValues(leftValue, rightValue Value) Value {
 				panic(vm.r.newError(vm.r.getRangeError(), "Division by zero"))
 			}
 			if (*big.Int)(left).CmpAbs((*big.Int)(right)) < 0 {
-				return (*valueBigInt)(big0)
+				return valBig((*valueBigInt)(big0))
 			}
 			i, _ := new(big.Int).QuoRem((*big.Int)(left), (*big.Int)(right), &big.Int{})
-			return (*valueBigInt)(i)
+			return valBig((*valueBigInt)(i))
 		}
 		panic(errMixBigIntType)
 	} else if _, ok := asBigInt(rightValue); ok {
@@ -150,7 +150,7 @@ func (vm *vm) divValues(leftValue, rightValue Value) Value {
 func negValue(operand Value) Value {
 	num := toNumeric(operand)
 	if n, ok := asBigInt(num); ok {
-		return (*valueBigInt)(new(big.Int).Neg((*big.Int)(n)))
+		return valBig((*valueBigInt)(new(big.Int).Neg((*big.Int)(n))))
 	}
 	if n, ok := asInt(num); ok {
 		if n == 0 {
