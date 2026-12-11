@@ -457,6 +457,13 @@ type vm struct {
 	// which is how slots are initialised without an entry instruction.
 	slotGen   []uint32
 	slotSpare []uint32
+	// fusedPool and genPool recycle the tmp slices of finished
+	// activations as a stack, so deep recursion does not allocate a
+	// fresh slice per call level (a single spare only covers
+	// sibling calls). Contents are stale by design, as with
+	// fusedSpare.
+	fusedPool [][]fusedTmpVal
+	genPool   [][]uint32
 	slotEpoch uint32
 	// slotEpochNext is a monotonic allocator for activation epochs.
 	// It is deliberately NOT saved or restored with contexts: epochs
@@ -1042,7 +1049,15 @@ func (vm *vm) pushCtx() {
 	ctx := &vm.callStack[len(vm.callStack)-1]
 	vm.saveCtx(ctx)
 	vm.fusedTmp, vm.fusedSpare = vm.fusedSpare, nil
+	if vm.fusedTmp == nil && len(vm.fusedPool) > 0 {
+		vm.fusedTmp = vm.fusedPool[len(vm.fusedPool)-1]
+		vm.fusedPool = vm.fusedPool[:len(vm.fusedPool)-1]
+	}
 	vm.slotGen, vm.slotSpare = vm.slotSpare, nil
+	if vm.slotGen == nil && len(vm.genPool) > 0 {
+		vm.slotGen = vm.genPool[len(vm.genPool)-1]
+		vm.genPool = vm.genPool[:len(vm.genPool)-1]
+	}
 	vm.slotEpochNext++
 	if vm.slotEpochNext == 0 {
 		// Wrapped around: no live generation tag may survive, or a
@@ -1053,6 +1068,11 @@ func (vm *vm) pushCtx() {
 		}
 		for i := range vm.slotSpare {
 			vm.slotSpare[i] = 0
+		}
+		for _, g := range vm.genPool {
+			for i := range g {
+				g[i] = 0
+			}
 		}
 	}
 	vm.slotEpoch = vm.slotEpochNext
@@ -1070,11 +1090,22 @@ func (vm *vm) popCtx() {
 	spare := vm.fusedTmp
 	spareGen := vm.slotGen
 	vm.restoreCtx(ctx)
+	// The finished activation's slices go back to the pool (bounded
+	// to keep worst-case memory in check), unless the restored
+	// context references the same slice.
 	if spare != nil && (len(vm.fusedTmp) == 0 || len(spare) == 0 || &spare[0] != &vm.fusedTmp[0]) {
-		vm.fusedSpare = spare
+		if len(vm.fusedPool) < 1024 {
+			vm.fusedPool = append(vm.fusedPool, spare)
+		} else {
+			vm.fusedSpare = spare
+		}
 	}
 	if spareGen != nil && (len(vm.slotGen) == 0 || len(spareGen) == 0 || &spareGen[0] != &vm.slotGen[0]) {
-		vm.slotSpare = spareGen
+		if len(vm.genPool) < 1024 {
+			vm.genPool = append(vm.genPool, spareGen)
+		} else {
+			vm.slotSpare = spareGen
+		}
 	}
 
 	if ctx.prg != nil {
@@ -1729,10 +1760,20 @@ func (t _mulToTmp) exec(vm *vm) {
 
 func (vm *vm) setFusedTmp(idx uint32, v fusedTmpVal) {
 	if int(idx) >= len(vm.fusedTmp) {
-		n := make([]fusedTmpVal, idx+1)
+		// Grow geometrically: an exact-size allocation per index
+		// made every fresh activation pay several allocations,
+		// which dominated call-heavy numeric code (BinaryTrees).
+		newLen := 2 * len(vm.fusedTmp)
+		if newLen < 8 {
+			newLen = 8
+		}
+		for newLen <= int(idx) {
+			newLen *= 2
+		}
+		n := make([]fusedTmpVal, newLen)
 		copy(n, vm.fusedTmp)
 		vm.fusedTmp = n
-		g := make([]uint32, idx+1)
+		g := make([]uint32, newLen)
 		copy(g, vm.slotGen)
 		vm.slotGen = g
 	}

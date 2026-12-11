@@ -194,3 +194,27 @@ decision on folding the fused multiply-add forms into numeric mode.
   string literals and the fallback when numeric mode is disabled.
 - Remaining follow-ups (not in this pass): `%=` and other compound
   operators, `let`/`const` slots, and three-address forms.
+
+
+## Seventh speedup pass: fixing the BinaryTrees and NSieve regressions (Issue #21 follow-up)
+
+The full comparison posted on Issue #21 showed two regressions
+against the pre-#21 baseline. Both are fixed here, with no other
+benchmark moving:
+
+- BinaryTrees 1,082,996 → 951,258 allocs/op (baseline 952,563).
+  Root cause: `setFusedTmp` grew the tmp slices by exact size, so
+  every fresh activation paid several allocations (profile:
+  setFusedTmp was 12% of all allocations), and the single spare
+  slice could not serve deep recursion. The growth is now
+  geometric and finished activations return their slices to a
+  per-VM pool (stack), so call-heavy numeric code allocates no
+  tmp slices after warmup.
+- NSieve 2,551,949 → 2,060,549 allocs/op (baseline 2,060,547).
+  Root cause: `k += i` (PR-3) made the loop counter eligible for
+  a numeric slot, and its generic read as an array index
+  (`flags[k]`) then re-boxed the value every iteration. Bindings
+  used as a bracket index are now excluded from numeric slots.
+
+A review note: the epoch-wraparound handler now also clears the
+pooled generation slices.

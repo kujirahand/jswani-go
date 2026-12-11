@@ -872,6 +872,16 @@ func (c *compiler) checkConstantString(expr compiledExpr) (unistring.String, boo
 }
 
 func (c *compiler) compileBracketExpression(v *ast.BracketExpression) compiledExpr {
+	defer func() {
+		// A plain identifier used as the index (a[k]) is marked on
+		// its binding: such bindings are read generically in the
+		// innermost loop and are excluded from numeric slots.
+		if id, ok := v.Member.(*ast.Identifier); ok {
+			if b, noDynamics := c.scope.lookupName(id.Name); noDynamics && b != nil {
+				b.usedAsIndex = true
+			}
+		}
+	}()
 	if sup, ok := v.Left.(*ast.SuperExpression); ok {
 		c.checkSuperBase(sup.Idx)
 		member := c.compileExpression(v.Member)
