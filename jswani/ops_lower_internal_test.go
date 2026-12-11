@@ -196,6 +196,10 @@ log.push("sync");`
 // TestLowerOpsNilOps runs a program whose ops are nil (never lowered) and a
 // script that uses evalConst-style constant folding during compilation.
 func TestLowerOpsNilOps(t *testing.T) {
+	// Force the ops loop so its nil/short-ops fallback (not just the
+	// legacy loop selected by the hasNativeOps gate) is exercised.
+	defer func(prevUse, prevForce bool) { useLoweredOps, forceOpsLoop = prevUse, prevForce }(useLoweredOps, forceOpsLoop)
+	useLoweredOps, forceOpsLoop = true, true
 	prg, err := Compile("nilops", `var x = 1 + 2; var y = [1, 2, 3].length * 2; String(x) + ":" + String(y) + ":" + String(eval("x * y"))`, false)
 	if err != nil {
 		t.Fatal(err)

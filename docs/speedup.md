@@ -258,3 +258,22 @@ because the hot benchmarks are same-shape / many-instance):
   non-plain object stays on the generic path.
 - Noted for later: prototype-hit caching needs validity cells
   (separate issue).
+
+## Pass 9: opcode dispatch groundwork (Issue #34)
+
+- Design (Opus, on the issue): lowering, not a compiler rewrite.
+  The compiler patches `code` in 60+ places before finalisation;
+  lowering at finalisation keeps all of that untouched, keeps pc
+  indices 1:1 with `code` (jumps, srcMap, stack traces unchanged),
+  and lets instructions convert a few at a time with `opGeneric`
+  as the fallback. Pointer operands (strings, functions, IC
+  state) stay in the instruction objects, reached by type
+  assertion from the switch.
+- PR-0: execution-frequency counter behind the `jswani_opcount`
+  build tag (zero cost without it); results on the issue.
+- PR-1: `ops` array + `lower()`, a switch loop gated on
+  `Program.hasNativeOps`, equivalence tests for both loops.
+  Note for PR-2: the gate is evaluated when `run()` is entered;
+  a native program reached from a legacy-loop run still executes
+  correctly via `exec`, just without the new dispatch.
+- Results: see docs/benchmarks.md, "Ninth speedup pass".
