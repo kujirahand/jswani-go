@@ -118,7 +118,7 @@ func (o *templatedObject) getSym(s *Symbol, receiver Value) Value {
 	if isEmptyValue(ownProp) {
 		o.materialiseProto()
 	}
-	return o.getWithOwnProp(ownProp, s, receiver)
+	return o.getWithOwnProp(ownProp, valSym(s), receiver)
 }
 
 func (o *templatedObject) getOwnPropStr(p unistring.String) Value {
@@ -137,7 +137,7 @@ func (o *templatedObject) materialiseSymbols() {
 	if o.symValues == nil {
 		o.symValues = newOrderedMap(nil)
 		for _, p := range o.tmpl.symPropNames {
-			o.symValues.set(p, o.tmpl.symProps[p](o.val.runtime))
+			o.symValues.set(valSym(p), o.tmpl.symProps[p](o.val.runtime))
 		}
 	}
 }
@@ -250,7 +250,7 @@ func (o *templatedObject) hasOwnPropertyStr(name unistring.String) bool {
 
 func (o *templatedObject) hasOwnPropertySym(s *Symbol) bool {
 	if o.symValues != nil {
-		return o.symValues.has(s)
+		return o.symValues.has(valSym(s))
 	}
 	_, exists := o.tmpl.symProps[s]
 	return exists

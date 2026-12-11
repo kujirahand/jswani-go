@@ -1017,3 +1017,21 @@ Codex Sol が見つけて本PRで修正した実際の落とし穴が1件ある�
 - 時間の goja 比は今回の実行で x1.26（共有VMのノイズ）
 - Test262: PASS 39,243 / FAIL 0
 - Codex Sol レビュー: 指摘なし。`valObj(nil)` が従来の暗黙変換と同じ型付き nil の interface 挙動を保つこと、数値の二重変換が符号付きゼロと NaN ペイロードを保つことを明示的に確認した
+
+## 値表現の段階4c: 暗黙変換の明示化、オブジェクト・runtime 層（Issue #37）
+
+段階4の最終 slice。オブジェクト・runtime 層（object*.go、array*.go、proxy.go、runtime.go、value.go、func.go、string*.go、regexp.go、typedarrays.go、asyncgen.go、destruct.go、compiler*.go）の監査423件のうち392件を置換し、31件を下記の残置とした。2つの罠の系統が見つかり、段階6向けの表現本体・素通しとして意図的に暗黙のまま残した:
+
+- value.go（24件）: 番兵変数の定義（包むと構築子が番兵を参照するため初期化循環になる）、valueInt/valueFloat/valueBool の自己返却メソッド本体（ToString / ToNumber / ToObject / Equals。正規化する valInt/valFloat でレシーバを包むと、非正規化の表現値の動的型が変わってしまう）、intCache の `init()` ループ（intToValue は充填中のキャッシュを読むため、包むとキャッシュが nil で埋まる）
+- object_gomap_reflect.go（7件、Codex Sol の指摘を実測で確認）: getIdx/getOwnPropIdx/setOwnIdx は `valueInt` 引数を `_get`/`toKey` へ素通しする。valInt は範囲外の valueInt を valueFloat へ正規化し、2^53 を超えるキーが丸められて（2^53+1 が 2^53 になる）Go map のヒット先が変わる。新規テスト `TestStage4GoMapReflectHugeValueIntKey` が素通しを固定する（残置形で合格、包んだ形で失敗することを確認済み）
+
+本PRで段階4の監査は完了した。監査総数1,427件のうち置換は1,264件（4a/4b/4c で 489＋383＋392）、残り163件は vm.go / vm_numeric.go（127件、段階5）、value_kind.go の構築子本体（5件）、value.go（24件）と object_gomap_reflect.go（7件）の記録済み残置である。nil → Value の515件は段階4a の記録どおり段階6への引き継ぎのまま。
+
+ミューテーションテスト: 包んだ箇所への mutant 4件（オブジェクト get→undefined、Proxy.toValue→null、imported 文字列変換→空文字列、配列イテレータの添字 +1）。3件はユニットテストで、1件は Test262 で検出した。最初の試行2件はコンパイルできない無効な mutant だったため差し替えた。
+
+結果（`just bench`、全16本の合計。基準線は段階4b完了後）:
+
+- jswani の allocs/op: 14,360,575 → 14,360,581（合計 +6。ベンチ単体の変動は最大10でノイズの範囲）。段階4開始前の基準線との比較では 14,390,473 → 14,360,581（-29,892）
+- 時間の goja 比は今回の実行で x1.24（共有VMのノイズ）
+- Test262: PASS 39,243 / FAIL 0
+- Codex Sol レビュー: Medium 指摘1件（上記 gomap_reflect の素通し。残置＋テストで固定して対応）、他の指摘なし

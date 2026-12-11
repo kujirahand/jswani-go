@@ -187,7 +187,7 @@ func (*dynamicObject) className() string {
 func (o *baseDynamicObject) getParentStr(p unistring.String, receiver Value) Value {
 	if proto := o.prototype; proto != nil {
 		if isEmptyValue(receiver) {
-			return proto.self.getStr(p, o.val)
+			return proto.self.getStr(p, valObj(o.val))
 		}
 		return proto.self.getStr(p, receiver)
 	}
@@ -205,7 +205,7 @@ func (o *dynamicObject) getStr(p unistring.String, receiver Value) Value {
 func (o *baseDynamicObject) getParentIdx(p valueInt, receiver Value) Value {
 	if proto := o.prototype; proto != nil {
 		if isEmptyValue(receiver) {
-			return proto.self.getIdx(p, o.val)
+			return proto.self.getIdx(p, valObj(o.val))
 		}
 		return proto.self.getIdx(p, receiver)
 	}
@@ -223,7 +223,7 @@ func (o *dynamicObject) getIdx(p valueInt, receiver Value) Value {
 func (o *baseDynamicObject) getSym(p *Symbol, receiver Value) Value {
 	if proto := o.prototype; proto != nil {
 		if isEmptyValue(receiver) {
-			return proto.self.getSym(p, o.val)
+			return proto.self.getSym(p, valObj(o.val))
 		}
 		return proto.self.getSym(p, receiver)
 	}
@@ -259,7 +259,7 @@ func (o *dynamicObject) setOwnStr(p unistring.String, v Value, throw bool) bool 
 	if !o.d.Has(prop) {
 		if proto := o.prototype; proto != nil {
 			// we know it's foreign because prototype loops are not allowed
-			if res, handled := proto.self.setForeignStr(p, v, o.val, throw); handled {
+			if res, handled := proto.self.setForeignStr(p, v, valObj(o.val), throw); handled {
 				return res
 			}
 		}
@@ -272,7 +272,7 @@ func (o *dynamicObject) setOwnIdx(p valueInt, v Value, throw bool) bool {
 	if !o.d.Has(prop) {
 		if proto := o.prototype; proto != nil {
 			// we know it's foreign because prototype loops are not allowed
-			if res, handled := proto.self.setForeignIdx(p, v, o.val, throw); handled {
+			if res, handled := proto.self.setForeignIdx(p, v, valObj(o.val), throw); handled {
 				return res
 			}
 		}
@@ -283,7 +283,7 @@ func (o *dynamicObject) setOwnIdx(p valueInt, v Value, throw bool) bool {
 func (o *baseDynamicObject) setOwnSym(s *Symbol, v Value, throw bool) bool {
 	if proto := o.prototype; proto != nil {
 		// we know it's foreign because prototype loops are not allowed
-		if res, handled := proto.self.setForeignSym(s, v, o.val, throw); handled {
+		if res, handled := proto.self.setForeignSym(s, v, valObj(o.val), throw); handled {
 			return res
 		}
 	}
@@ -293,7 +293,7 @@ func (o *baseDynamicObject) setOwnSym(s *Symbol, v Value, throw bool) bool {
 
 func (o *baseDynamicObject) setParentForeignStr(p unistring.String, v, receiver Value, throw bool) (res bool, handled bool) {
 	if proto := o.prototype; proto != nil {
-		if !identical(receiver, proto) {
+		if !identical(receiver, valObj(proto)) {
 			return proto.self.setForeignStr(p, v, receiver, throw)
 		}
 		return proto.self.setOwnStr(p, v, throw), true
@@ -311,7 +311,7 @@ func (o *dynamicObject) setForeignStr(p unistring.String, v, receiver Value, thr
 
 func (o *baseDynamicObject) setParentForeignIdx(p valueInt, v, receiver Value, throw bool) (res bool, handled bool) {
 	if proto := o.prototype; proto != nil {
-		if !identical(receiver, proto) {
+		if !identical(receiver, valObj(proto)) {
 			return proto.self.setForeignIdx(p, v, receiver, throw)
 		}
 		return proto.self.setOwnIdx(p, v, throw), true
@@ -329,7 +329,7 @@ func (o *dynamicObject) setForeignIdx(p valueInt, v, receiver Value, throw bool)
 
 func (o *baseDynamicObject) setForeignSym(p *Symbol, v, receiver Value, throw bool) (res bool, handled bool) {
 	if proto := o.prototype; proto != nil {
-		if !identical(receiver, proto) {
+		if !identical(receiver, valObj(proto)) {
 			return proto.self.setForeignSym(p, v, receiver, throw)
 		}
 		return proto.self.setOwnSym(p, v, throw), true
@@ -491,7 +491,7 @@ func (i *dynamicObjectPropIter) next() (propIterItem, iterNextFunc) {
 		name := i.propNames[i.idx]
 		i.idx++
 		if i.o.d.Has(name) {
-			return propIterItem{name: newStringValue(name), enumerable: _ENUM_TRUE}, i.next
+			return propIterItem{name: valStr(newStringValue(name)), enumerable: _ENUM_TRUE}, i.next
 		}
 	}
 	return propIterItem{}, nil
@@ -546,7 +546,7 @@ func (o *dynamicObject) stringKeys(all bool, accum []Value) []Value {
 		copy(accum, oldAccum)
 	}
 	for _, key := range keys {
-		accum = append(accum, newStringValue(key))
+		accum = append(accum, valStr(newStringValue(key)))
 	}
 	return accum
 }
@@ -612,10 +612,10 @@ func (a *dynamicArray) getIdx(p valueInt, receiver Value) Value {
 
 func (a *dynamicArray) getOwnPropStr(u unistring.String) Value {
 	if u == "length" {
-		return &valueProperty{
+		return valProp(&valueProperty{
 			value:    intToValue(int64(a.a.Len())),
 			writable: true,
-		}
+		})
 	}
 	if idx, ok := strToInt(u); ok {
 		return a.a.Get(idx)
@@ -788,7 +788,7 @@ func (i *dynArrayPropIter) next() (propIterItem, iterNextFunc) {
 	if i.idx < i.limit && i.idx < i.a.Len() {
 		name := strconv.Itoa(i.idx)
 		i.idx++
-		return propIterItem{name: asciiString(name), enumerable: _ENUM_TRUE}, i.next
+		return propIterItem{name: valStr(asciiString(name)), enumerable: _ENUM_TRUE}, i.next
 	}
 
 	return propIterItem{}, nil
@@ -832,10 +832,10 @@ func (a *dynamicArray) stringKeys(all bool, accum []Value) []Value {
 		copy(accum, oldAccum)
 	}
 	for i := 0; i < al; i++ {
-		accum = append(accum, asciiString(strconv.Itoa(i)))
+		accum = append(accum, valStr(asciiString(strconv.Itoa(i))))
 	}
 	if all {
-		accum = append(accum, asciiString("length"))
+		accum = append(accum, valStr(asciiString("length")))
 	}
 	return accum
 }

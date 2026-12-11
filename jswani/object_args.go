@@ -20,12 +20,12 @@ func (a *argumentsObject) hasAndGetStr(name unistring.String, receiver Value) (V
 		if mapped.writable && mapped.enumerable && mapped.configurable {
 			return *mapped.v, true
 		}
-		return &valueProperty{
+		return valProp(&valueProperty{
 			value:        *mapped.v,
 			writable:     mapped.writable,
 			configurable: mapped.configurable,
 			enumerable:   mapped.enumerable,
-		}, true
+		}), true
 	}
 	return a.baseObject.hasAndGetStr(name, receiver)
 }
@@ -39,12 +39,12 @@ func (a *argumentsObject) getOwnPropStr(name unistring.String) Value {
 		if mapped.writable && mapped.enumerable && mapped.configurable {
 			return *mapped.v
 		}
-		return &valueProperty{
+		return valProp(&valueProperty{
 			value:        *mapped.v,
 			writable:     mapped.writable,
 			configurable: mapped.configurable,
 			enumerable:   mapped.enumerable,
-		}
+		})
 	}
 
 	return a.baseObject.getOwnPropStr(name)
@@ -114,7 +114,7 @@ func (a *argumentsObject) defineOwnPropertyStr(name unistring.String, descr Prop
 			value:        *mapped.v,
 		}
 
-		val, ok := a.baseObject._defineOwnProperty(name, nil, existing, descr, throw)
+		val, ok := a.baseObject._defineOwnProperty(name, nil, valProp(existing), descr, throw)
 		if !ok {
 			return false
 		}
@@ -124,7 +124,7 @@ func (a *argumentsObject) defineOwnPropertyStr(name unistring.String, descr Prop
 				*mapped.v = prop.value
 			}
 			if prop.accessor || !prop.writable {
-				a._put(name, prop)
+				a._put(name, valProp(prop))
 				return true
 			}
 			mapped.configurable = prop.configurable

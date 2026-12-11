@@ -435,7 +435,7 @@ func (e *Exception) Value() Value {
 
 func (e *Exception) Unwrap() error {
 	if obj, ok := asObject(e.val); ok {
-		if obj.runtime.getGoError().self.hasInstance(obj) {
+		if obj.runtime.getGoError().self.hasInstance(valObj(obj)) {
 			if val := obj.Get("value"); !isEmptyValue(val) {
 				e1, _ := val.Export().(error)
 				return e1
@@ -452,7 +452,7 @@ func (e *Exception) Stack() []StackFrame {
 func (r *Runtime) createIterProto(val *Object) objectImpl {
 	o := newBaseObjectObj(val, r.global.ObjectPrototype, classObject)
 
-	o._putSym(SymIterator, valueProp(r.newNativeFunc(r.returnThis, "[Symbol.iterator]", 0), true, false, true))
+	o._putSym(SymIterator, valueProp(valObj(r.newNativeFunc(r.returnThis, "[Symbol.iterator]", 0)), true, false, true))
 	r.addIteratorHelpers(o)
 	return o
 }
@@ -490,11 +490,11 @@ func (r *Runtime) typeErrorResult(throw bool, args ...interface{}) {
 }
 
 func (r *Runtime) newError(typ *Object, msg string) Value {
-	return r.builtin_new(typ, []Value{newStringValue(msg)})
+	return valObj(r.builtin_new(typ, []Value{valStr(newStringValue(msg))}))
 }
 
 func (r *Runtime) newErrorf(typ *Object, format string, args ...interface{}) Value {
-	return r.builtin_new(typ, []Value{newStringValue(fmt.Sprintf(format, args...))})
+	return valObj(r.builtin_new(typ, []Value{valStr(newStringValue(fmt.Sprintf(format, args...)))}))
 }
 
 func (r *Runtime) throwReferenceError(name unistring.String) {
@@ -506,7 +506,7 @@ func (r *Runtime) newReferenceError(name unistring.String) Value {
 }
 
 func (r *Runtime) newSyntaxError(msg string) Value {
-	return r.builtin_new(r.getSyntaxError(), []Value{newStringValue(msg)})
+	return valObj(r.builtin_new(r.getSyntaxError(), []Value{valStr(newStringValue(msg))}))
 }
 
 func newBaseObjectObj(obj, proto *Object, class string) *baseObject {
@@ -568,7 +568,7 @@ func (r *Runtime) NewTypeError(args ...interface{}) *Object {
 		f, _ := args[0].(string)
 		msg = fmt.Sprintf(f, args[1:]...)
 	}
-	return r.builtin_new(r.getTypeError(), []Value{newStringValue(msg)})
+	return r.builtin_new(r.getTypeError(), []Value{valStr(newStringValue(msg))})
 }
 
 func (r *Runtime) NewGoError(err error) *Object {
@@ -602,7 +602,7 @@ func (r *Runtime) newGeneratorFunc(name unistring.String, length int, strict boo
 	f.prototype = r.getGeneratorFunctionPrototype()
 	f.val.self = f
 	f.init(name, intToValue(int64(length)))
-	f._putProp("prototype", r.newBaseObject(r.getGeneratorPrototype(), classObject).val, true, false, false)
+	f._putProp("prototype", valObj(r.newBaseObject(r.getGeneratorPrototype(), classObject).val), true, false, false)
 	return
 }
 
@@ -613,7 +613,7 @@ func (r *Runtime) newAsyncGeneratorFunc(name unistring.String, length int, stric
 	f.prototype = r.getAsyncGeneratorFunctionPrototype()
 	f.val.self = f
 	f.init(name, intToValue(int64(length)))
-	f._putProp("prototype", r.newBaseObject(r.getAsyncGeneratorPrototype(), classObject).val, true, false, false)
+	f._putProp("prototype", valObj(r.newBaseObject(r.getAsyncGeneratorPrototype(), classObject).val), true, false, false)
 	return
 }
 
@@ -623,7 +623,7 @@ func (r *Runtime) newAsyncGeneratorMethod(name unistring.String, length int, str
 	f.prototype = r.getAsyncGeneratorFunctionPrototype()
 	f.val.self = f
 	f.init(name, intToValue(int64(length)))
-	f._putProp("prototype", r.newBaseObject(r.getAsyncGeneratorPrototype(), classObject).val, true, false, false)
+	f._putProp("prototype", valObj(r.newBaseObject(r.getAsyncGeneratorPrototype(), classObject).val), true, false, false)
 	return
 }
 
@@ -666,7 +666,7 @@ func (r *Runtime) newGeneratorMethod(name unistring.String, length int, strict b
 	f.prototype = r.getGeneratorFunctionPrototype()
 	f.val.self = f
 	f.init(name, intToValue(int64(length)))
-	f._putProp("prototype", r.newBaseObject(r.getGeneratorPrototype(), classObject).val, true, false, false)
+	f._putProp("prototype", valObj(r.newBaseObject(r.getGeneratorPrototype(), classObject).val), true, false, false)
 	return
 }
 
@@ -726,9 +726,9 @@ func (r *Runtime) newNativeConstructor(call func(ConstructorCall) *Object, name 
 			if res == nil {
 				return _undefined
 			}
-			return res
+			return valObj(res)
 		}
-		return f.defaultConstruct(call, c.Arguments, nil)
+		return valObj(f.defaultConstruct(call, c.Arguments, nil))
 	}
 
 	f.construct = func(args []Value, newTarget *Object) *Object {
@@ -739,15 +739,15 @@ func (r *Runtime) newNativeConstructor(call func(ConstructorCall) *Object, name 
 	f.init(name, intToValue(length))
 
 	proto := r.NewObject()
-	proto.self._putProp("constructor", v, true, false, true)
-	f._putProp("prototype", proto, true, false, false)
+	proto.self._putProp("constructor", valObj(v), true, false, true)
+	f._putProp("prototype", valObj(proto), true, false, false)
 
 	return v
 }
 
 func (r *Runtime) newNativeConstructOnly(v *Object, ctor func(args []Value, newTarget *Object) *Object, defaultProto *Object, name unistring.String, length int64) *nativeFuncObject {
 	return r.newNativeFuncAndConstruct(v, func(call FunctionCall) Value {
-		return ctor(call.Arguments, nil)
+		return valObj(ctor(call.Arguments, nil))
 	},
 		func(args []Value, newTarget *Object) *Object {
 			if newTarget == nil {
@@ -777,7 +777,7 @@ func (r *Runtime) newNativeFuncAndConstruct(v *Object, call func(call FunctionCa
 	v.self = f
 	f.init(name, l)
 	if defaultProto != nil {
-		f._putProp("prototype", defaultProto, false, false, false)
+		f._putProp("prototype", valObj(defaultProto), false, false, false)
 	}
 
 	return f
@@ -846,7 +846,7 @@ func (r *Runtime) newWrappedFunc(value reflect.Value) *Object {
 	name := unistring.NewFromString(runtime.FuncForPC(value.Pointer()).Name())
 	f.init(name, intToValue(int64(value.Type().NumIn())))
 	if iter := r.getGoFuncIterator(value); iter != nil {
-		f._putSym(SymIterator, valueProp(r.newNativeFunc(iter, "[Symbol.iterator]", 0), true, false, true))
+		f._putSym(SymIterator, valueProp(valObj(r.newNativeFunc(iter, "[Symbol.iterator]", 0)), true, false, true))
 	}
 	return v
 }
@@ -867,7 +867,7 @@ func (r *Runtime) newNativeFuncConstructObj(v *Object, construct func(args []Val
 
 	f.init(name, intToValue(int64(length)))
 	if proto != nil {
-		f._putProp("prototype", proto, false, false, false)
+		f._putProp("prototype", valObj(proto), false, false, false)
 	}
 	return f
 }
@@ -887,7 +887,7 @@ func (r *Runtime) newNativeFuncConstructProto(v *Object, construct func(args []V
 	f.construct = r.wrapNativeConstruct(construct, v, prototype)
 	f.init(name, intToValue(length))
 	if prototype != nil {
-		f._putProp("prototype", prototype, false, false, false)
+		f._putProp("prototype", valObj(prototype), false, false, false)
 	}
 	return v
 }
@@ -924,7 +924,7 @@ func (r *Runtime) builtin_Number(call FunctionCall) Value {
 			return arg.ToNumber()
 		}
 	} else {
-		return valueInt(0)
+		return valInt(int64(valueInt(0)))
 	}
 }
 
@@ -980,7 +980,7 @@ func (r *Runtime) builtin_newBoolean(args []Value, proto *Object) *Object {
 }
 
 func (r *Runtime) builtin_new(construct *Object, args []Value) *Object {
-	return r.toConstructor(construct)(args, construct)
+	return r.toConstructor(valObj(construct))(args, construct)
 }
 
 func (r *Runtime) builtin_thrower(call FunctionCall) Value {
@@ -1050,7 +1050,7 @@ func (r *Runtime) builtin_eval(call FunctionCall) Value {
 
 func (r *Runtime) constructToCall(construct func(args []Value, proto *Object) *Object, proto *Object) func(call FunctionCall) Value {
 	return func(call FunctionCall) Value {
-		return construct(call.Arguments, proto)
+		return valObj(construct(call.Arguments, proto))
 	}
 }
 
@@ -1489,7 +1489,7 @@ func (r *Runtime) compile(name, src string, strict, inGlobal bool, evalVm *vm) (
 		switch x1 := err.(type) {
 		case *CompilerSyntaxError:
 			err = &Exception{
-				val: r.builtin_new(r.getSyntaxError(), []Value{newStringValue(x1.Error())}),
+				val: valObj(r.builtin_new(r.getSyntaxError(), []Value{valStr(newStringValue(x1.Error()))})),
 			}
 		case *CompilerReferenceError:
 			err = &Exception{
@@ -1926,7 +1926,7 @@ func (r *Runtime) toValue(i interface{}, origValue reflect.Value) Value {
 		if i.runtime != nil && i.runtime != r {
 			panic(r.NewTypeError("Illegal runtime transition of an Object"))
 		}
-		return i
+		return valObj(i)
 	case valueContainer:
 		return i.toValue(r)
 	case Value:
@@ -1934,11 +1934,11 @@ func (r *Runtime) toValue(i interface{}, origValue reflect.Value) Value {
 	case string:
 		if len(i) <= 16 {
 			if u := unistring.Scan(i); u != nil {
-				return &importedString{s: i, u: u, scanned: true}
+				return valStr(&importedString{s: i, u: u, scanned: true})
 			}
-			return asciiString(i)
+			return valStr(asciiString(i))
 		}
-		return &importedString{s: i}
+		return valStr(&importedString{s: i})
 	case bool:
 		if i {
 			return valueTrue
@@ -1947,20 +1947,20 @@ func (r *Runtime) toValue(i interface{}, origValue reflect.Value) Value {
 		}
 	case func(FunctionCall) Value:
 		name := unistring.NewFromString(runtime.FuncForPC(reflect.ValueOf(i).Pointer()).Name())
-		return r.newNativeFunc(i, name, 0)
+		return valObj(r.newNativeFunc(i, name, 0))
 	case func(FunctionCall, *Runtime) Value:
 		name := unistring.NewFromString(runtime.FuncForPC(reflect.ValueOf(i).Pointer()).Name())
-		return r.newNativeFunc(func(call FunctionCall) Value {
+		return valObj(r.newNativeFunc(func(call FunctionCall) Value {
 			return i(call, r)
-		}, name, 0)
+		}, name, 0))
 	case func(ConstructorCall) *Object:
 		name := unistring.NewFromString(runtime.FuncForPC(reflect.ValueOf(i).Pointer()).Name())
-		return r.newNativeConstructor(i, name, 0)
+		return valObj(r.newNativeConstructor(i, name, 0))
 	case func(ConstructorCall, *Runtime) *Object:
 		name := unistring.NewFromString(runtime.FuncForPC(reflect.ValueOf(i).Pointer()).Name())
-		return r.newNativeConstructor(func(call ConstructorCall) *Object {
+		return valObj(r.newNativeConstructor(func(call ConstructorCall) *Object {
 			return i(call, r)
-		}, name, 0)
+		}, name, 0))
 	case int:
 		return intToValue(int64(i))
 	case int8:
@@ -1997,7 +1997,7 @@ func (r *Runtime) toValue(i interface{}, origValue reflect.Value) Value {
 		if i != nil {
 			v.Set(i)
 		}
-		return (*valueBigInt)(v)
+		return valBig((*valueBigInt)(v))
 	case map[string]interface{}:
 		if i == nil {
 			return _null
@@ -2012,14 +2012,14 @@ func (r *Runtime) toValue(i interface{}, origValue reflect.Value) Value {
 		}
 		obj.self = m
 		m.init()
-		return obj
+		return valObj(obj)
 	case []interface{}:
-		return r.newObjectGoSlice(&i, false).val
+		return valObj(r.newObjectGoSlice(&i, false).val)
 	case *[]interface{}:
 		if i == nil {
 			return _null
 		}
-		return r.newObjectGoSlice(i, true).val
+		return valObj(r.newObjectGoSlice(i, true).val)
 	}
 
 	if !origValue.IsValid() {
@@ -2059,7 +2059,7 @@ func (r *Runtime) toValue(i interface{}, origValue reflect.Value) Value {
 				}
 				m.init()
 				obj.self = m
-				return obj
+				return valObj(obj)
 			}
 		}
 	case reflect.Array:
@@ -2075,7 +2075,7 @@ func (r *Runtime) toValue(i interface{}, origValue reflect.Value) Value {
 		}
 		a.init()
 		obj.self = a
-		return obj
+		return valObj(obj)
 	case reflect.Slice:
 		if value.IsNil() && !value.CanSet() {
 			return _null
@@ -2094,12 +2094,12 @@ func (r *Runtime) toValue(i interface{}, origValue reflect.Value) Value {
 		}
 		a.init()
 		obj.self = a
-		return obj
+		return valObj(obj)
 	case reflect.Func:
 		if value.IsNil() {
 			return _null
 		}
-		return r.newWrappedFunc(value)
+		return valObj(r.newWrappedFunc(value))
 	}
 
 	obj := &Object{runtime: r}
@@ -2112,7 +2112,7 @@ func (r *Runtime) toValue(i interface{}, origValue reflect.Value) Value {
 	}
 	obj.self = o
 	o.init()
-	return obj
+	return valObj(obj)
 }
 
 func (r *Runtime) wrapReflectFunc(value reflect.Value) func(FunctionCall) Value {
@@ -2345,7 +2345,7 @@ func (r *Runtime) toReflectValue(v Value, dst reflect.Value, ctx *objectExportCt
 					}
 					var v Value
 					if field.Anonymous {
-						v = o
+						v = valObj(o)
 					} else {
 						v = o.self.getStr(unistring.NewFromString(name), nil)
 					}
@@ -2771,7 +2771,7 @@ func (r *Runtime) speciesConstructor(o, defaultConstructor *Object) func(args []
 		c = r.toObject(c).self.getSym(SymSpecies, nil)
 	}
 	if isEmptyValue(c) || isUndefinedValue(c) || isNullValue(c) {
-		c = defaultConstructor
+		c = valObj(defaultConstructor)
 	}
 	return r.toConstructor(c)
 }
@@ -2891,18 +2891,18 @@ func (r *Runtime) wrapIterSeq2(nextFunc reflect.Value) (func(Value) (Value, bool
 		if !valid {
 			return _undefined, false
 		}
-		return r.newArrayValues([]Value{r.toValue(val1.Interface(), val1), r.toValue(val2.Interface(), val2)}), true
+		return valObj(r.newArrayValues([]Value{r.toValue(val1.Interface(), val1), r.toValue(val2.Interface(), val2)})), true
 	}, stop
 }
 
 func (r *Runtime) newGoIter(next func(Value) (Value, bool), stop func()) *Object {
 	iterObj := r.NewObject()
-	iterObj.self.setOwnStr("next", r.newIteratorNextFunc(func(functionCall FunctionCall) Value {
+	iterObj.self.setOwnStr("next", valObj(r.newIteratorNextFunc(func(functionCall FunctionCall) Value {
 		value, valid := next(nil)
 		return r.createIterResultObject(value, !valid)
 	}, 0, func(*Object) func(Value) (Value, bool) {
 		return next
-	}), false)
+	})), false)
 	if stop != nil {
 		iterObj.self.setOwnStr("return", r.ToValue(func(call FunctionCall) Value {
 			stop()
@@ -2916,12 +2916,12 @@ func (r *Runtime) getGoFuncIterator(fn reflect.Value) func(FunctionCall) Value {
 	typ := fn.Type()
 	if typ.CanSeq() {
 		return func(FunctionCall) Value {
-			return r.newGoIter(r.wrapIterSeq(fn))
+			return valObj(r.newGoIter(r.wrapIterSeq(fn)))
 		}
 	}
 	if typ.CanSeq2() {
 		return func(FunctionCall) Value {
-			return r.newGoIter(r.wrapIterSeq2(fn))
+			return valObj(r.newGoIter(r.wrapIterSeq2(fn)))
 		}
 	}
 	return nil
@@ -2929,7 +2929,7 @@ func (r *Runtime) getGoFuncIterator(fn reflect.Value) func(FunctionCall) Value {
 
 func (r *Runtime) getIterator(obj Value, method func(FunctionCall) Value) *iteratorRecord {
 	if method == nil {
-		method = toMethod(r.getV(obj, SymIterator))
+		method = toMethod(r.getV(obj, valSym(SymIterator)))
 	}
 	if method != nil {
 		iter := r.toObject(method(FunctionCall{
@@ -2945,7 +2945,7 @@ func (r *Runtime) getIterator(obj Value, method func(FunctionCall) Value) *itera
 func (r *Runtime) getOptionalIterator(obj Value, method func(FunctionCall) Value) (ir *iteratorRecord, err error) {
 	err = r.try(func() {
 		if method == nil {
-			method = toMethod(r.getV(obj, SymIterator))
+			method = toMethod(r.getV(obj, valSym(SymIterator)))
 		}
 		if method != nil {
 			iter := r.toObject(method(FunctionCall{
@@ -2959,7 +2959,7 @@ func (r *Runtime) getOptionalIterator(obj Value, method func(FunctionCall) Value
 }
 
 func (r *Runtime) getAsyncIterator(obj Value) *iteratorRecord {
-	if method := toMethod(r.getV(obj, SymAsyncIterator)); method != nil {
+	if method := toMethod(r.getV(obj, valSym(SymAsyncIterator))); method != nil {
 		return r.getIterator(obj, method)
 	}
 	return r.createAsyncFromSyncIterator(r.getIterator(obj, nil))
@@ -2990,7 +2990,7 @@ func (r *Runtime) createAsyncFromSyncIterator(syncIter *iteratorRecord) *iterato
 	closeSync := func() {
 		_ = r.vm.try(func() {
 			if method := toMethod(syncObj.self.getStr("return", nil)); method != nil {
-				method(FunctionCall{This: syncObj})
+				method(FunctionCall{This: valObj(syncObj)})
 			}
 		})
 	}
@@ -3014,12 +3014,12 @@ func (r *Runtime) createAsyncFromSyncIterator(syncIter *iteratorRecord) *iterato
 		}, "", 1)
 		var onRejected Value = _undefined
 		if closeOnRejection {
-			onRejected = r.newNativeFunc(func(call FunctionCall) Value {
+			onRejected = valObj(r.newNativeFunc(func(call FunctionCall) Value {
 				closeSync()
 				panic(call.Argument(0))
-			}, "", 1)
+			}, "", 1))
 		}
-		r.performPromiseThen(valueWrapper.self.(*Promise), onFulfilled, onRejected, pcap)
+		r.performPromiseThen(valueWrapper.self.(*Promise), valObj(onFulfilled), onRejected, pcap)
 	}
 
 	next := func(call FunctionCall) Value {
@@ -3028,41 +3028,41 @@ func (r *Runtime) createAsyncFromSyncIterator(syncIter *iteratorRecord) *iterato
 			if syncNext == nil {
 				panic(r.NewTypeError("iterator.next is not a function"))
 			}
-			continuation(toIterResult(syncNext(FunctionCall{This: syncObj, Arguments: syncArgs(call)})), pcap, true)
+			continuation(toIterResult(syncNext(FunctionCall{This: valObj(syncObj), Arguments: syncArgs(call)})), pcap, true)
 		})
-		return pcap.promise
+		return valObj(pcap.promise)
 	}
 	ret := func(call FunctionCall) Value {
 		pcap := r.newPromiseCapability(r.getPromise())
 		pcap.try(func() {
 			if method := toMethod(syncObj.self.getStr("return", nil)); method != nil {
-				continuation(toIterResult(method(FunctionCall{This: syncObj, Arguments: syncArgs(call)})), pcap, false)
+				continuation(toIterResult(method(FunctionCall{This: valObj(syncObj), Arguments: syncArgs(call)})), pcap, false)
 			} else {
 				pcap.resolve(r.createIterResultObject(call.Argument(0), true))
 			}
 		})
-		return pcap.promise
+		return valObj(pcap.promise)
 	}
 	throw := func(call FunctionCall) Value {
 		pcap := r.newPromiseCapability(r.getPromise())
 		pcap.try(func() {
 			if method := toMethod(syncObj.self.getStr("throw", nil)); method != nil {
-				continuation(toIterResult(method(FunctionCall{This: syncObj, Arguments: syncArgs(call)})), pcap, true)
+				continuation(toIterResult(method(FunctionCall{This: valObj(syncObj), Arguments: syncArgs(call)})), pcap, true)
 				return
 			}
 			// The caller is not going to close the sync iterator, so do it here. An error from return() takes
 			// precedence over the TypeError.
 			if method := toMethod(syncObj.self.getStr("return", nil)); method != nil {
-				toIterResult(method(FunctionCall{This: syncObj}))
+				toIterResult(method(FunctionCall{This: valObj(syncObj)}))
 			}
 			panic(r.NewTypeError("The iterator does not provide a 'throw' method"))
 		})
-		return pcap.promise
+		return valObj(pcap.promise)
 	}
 	iter := r.NewObject()
-	iter.self._putProp("next", r.newNativeFunc(next, "next", 1), true, false, true)
-	iter.self._putProp("return", r.newNativeFunc(ret, "return", 1), true, false, true)
-	iter.self._putProp("throw", r.newNativeFunc(throw, "throw", 1), true, false, true)
+	iter.self._putProp("next", valObj(r.newNativeFunc(next, "next", 1)), true, false, true)
+	iter.self._putProp("return", valObj(r.newNativeFunc(ret, "return", 1)), true, false, true)
+	iter.self._putProp("throw", valObj(r.newNativeFunc(throw, "throw", 1)), true, false, true)
 	return &iteratorRecord{iterator: iter, next: next}
 }
 
@@ -3115,7 +3115,7 @@ func (ir *iteratorRecord) returnIter() {
 	}
 	retMethod := toMethod(ir.iterator.self.getStr("return", nil))
 	if retMethod != nil {
-		ir.iterator.runtime.toObject(retMethod(FunctionCall{This: ir.iterator}))
+		ir.iterator.runtime.toObject(retMethod(FunctionCall{This: valObj(ir.iterator)}))
 	}
 	ir.iterator = nil
 	ir.next = nil
@@ -3167,7 +3167,7 @@ func (r *Runtime) createIterResultObject(value Value, done bool) Value {
 	o := r.NewObject()
 	o.self.setOwnStr("value", value, false)
 	o.self.setOwnStr("done", r.toBoolean(done), false)
-	return o
+	return valObj(o)
 }
 
 func (r *Runtime) getHash() *maphash.Hash {
@@ -3315,11 +3315,11 @@ func (r *Runtime) iterableToList(iterable Value, method func(FunctionCall) Value
 }
 
 func (r *Runtime) putSpeciesReturnThis(o objectImpl) {
-	o._putSym(SymSpecies, &valueProperty{
+	o._putSym(SymSpecies, valProp(&valueProperty{
 		getterFunc:   r.newNativeFunc(r.returnThis, "get [Symbol.species]", 0),
 		accessor:     true,
 		configurable: true,
-	})
+	}))
 }
 
 func strToArrayIdx(s unistring.String) uint32 {
@@ -3520,7 +3520,7 @@ func strToIntNum(s unistring.String) (int, bool) {
 		return int(n), true
 	}
 	str := stringValueFromRaw(s)
-	if str.ToNumber().toString().SameAs(str) {
+	if str.ToNumber().toString().SameAs(valStr(str)) {
 		return 0, false
 	}
 	return -1, false
@@ -3554,7 +3554,7 @@ func (r *Runtime) InstanceOf(left Value, right *Object) (res bool) {
 }
 
 func (r *Runtime) methodProp(f func(FunctionCall) Value, name unistring.String, nArgs int) Value {
-	return valueProp(r.newNativeFunc(f, name, nArgs), true, false, true)
+	return valueProp(valObj(r.newNativeFunc(f, name, nArgs)), true, false, true)
 }
 
 func (r *Runtime) getPrototypeFromCtor(newTarget, defCtor, defProto *Object) *Object {

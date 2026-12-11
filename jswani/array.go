@@ -33,14 +33,14 @@ func (ai *arrayIterObject) nextResult(_ Value) (Value, bool) {
 	ai.nextIdx++
 	idxVal := valueInt(index)
 	if ai.kind == iterationKindKey {
-		return idxVal, true
+		return valInt(int64(idxVal)), true
 	}
 	elementValue := nilSafe(ai.obj.self.getIdx(idxVal, nil))
 	var result Value
 	if ai.kind == iterationKindValue {
 		result = elementValue
 	} else {
-		result = ai.val.runtime.newArrayValues([]Value{idxVal, elementValue})
+		result = valObj(ai.val.runtime.newArrayValues([]Value{valInt(int64(idxVal)), elementValue}))
 	}
 	return result, true
 }
@@ -64,7 +64,7 @@ func (r *Runtime) createArrayIterator(iterObj *Object, kind iterationKind) Value
 	ai.prototype = r.getArrayIteratorPrototype()
 	ai.init()
 
-	return o
+	return valObj(o)
 }
 
 type arrayObject struct {
@@ -80,7 +80,7 @@ func (a *arrayObject) init() {
 	a.baseObject.init()
 	a.lengthProp.writable = true
 
-	a._put("length", &a.lengthProp)
+	a._put("length", valProp(&a.lengthProp))
 }
 
 func (a *arrayObject) _setLengthInt(l uint32, throw bool) bool {
@@ -144,14 +144,14 @@ func (a *arrayObject) getIdx(idx valueInt, receiver Value) Value {
 	if isEmptyValue(prop) {
 		if a.prototype != nil {
 			if isEmptyValue(receiver) {
-				return a.prototype.self.getIdx(idx, a.val)
+				return a.prototype.self.getIdx(idx, valObj(a.val))
 			}
 			return a.prototype.self.getIdx(idx, receiver)
 		}
 	}
 	if prop, ok := asProp(prop); ok {
 		if isEmptyValue(receiver) {
-			return prop.get(a.val)
+			return prop.get(valObj(a.val))
 		}
 		return prop.get(receiver)
 	}
@@ -167,7 +167,7 @@ func (a *arrayObject) getOwnPropStr(name unistring.String) Value {
 		}
 	}
 	if name == "length" {
-		return a.getLengthProp()
+		return valProp(a.getLengthProp())
 	}
 	return a.baseObject.getOwnPropStr(name)
 }
@@ -190,7 +190,7 @@ func (a *arrayObject) sortLen() int {
 func (a *arrayObject) sortGet(i int) Value {
 	v := a.values[i]
 	if p, ok := asProp(v); ok {
-		v = p.get(a.val)
+		v = p.get(valObj(a.val))
 	}
 	return v
 }
@@ -231,7 +231,7 @@ func (a *arrayObject) _setOwnIdx(idx uint32, val Value, throw bool) bool {
 	if isEmptyValue(prop) {
 		if proto := a.prototype; proto != nil {
 			// we know it's foreign because prototype loops are not allowed
-			if res, ok := proto.self.setForeignIdx(valueInt(idx), val, a.val, throw); ok {
+			if res, ok := proto.self.setForeignIdx(valueInt(idx), val, valObj(a.val), throw); ok {
 				return res
 			}
 		}
@@ -259,7 +259,7 @@ func (a *arrayObject) _setOwnIdx(idx uint32, val Value, throw bool) bool {
 				a.val.runtime.typeErrorResult(throw)
 				return false
 			}
-			prop.set(a.val, val)
+			prop.set(valObj(a.val), val)
 			return true
 		}
 	}
@@ -299,7 +299,7 @@ func (i *arrayPropIter) next() (propIterItem, iterNextFunc) {
 		prop := i.a.values[i.idx]
 		i.idx++
 		if !isEmptyValue(prop) {
-			return propIterItem{name: name, value: prop}, i.next
+			return propIterItem{name: valStr(name), value: prop}, i.next
 		}
 	}
 
@@ -322,7 +322,7 @@ func (a *arrayObject) stringKeys(all bool, accum []Value) []Value {
 					continue
 				}
 			}
-			accum = append(accum, asciiString(name))
+			accum = append(accum, valStr(asciiString(name)))
 		}
 	}
 	return a.baseObject.stringKeys(all, accum)
@@ -375,7 +375,7 @@ func (a *arrayObject) expand(idx uint32) bool {
 			sa.setValues(a.values, a.objCount+1)
 			sa.val.self = sa
 			sa.lengthProp.writable = a.lengthProp.writable
-			sa._put("length", &sa.lengthProp)
+			sa._put("length", valProp(&sa.lengthProp))
 			return false
 		}
 		if bits.UintSize == 32 {
@@ -545,7 +545,7 @@ func (a *arrayObject) exportType() reflect.Type {
 
 func (a *arrayObject) exportToArrayOrSlice(dst reflect.Value, typ reflect.Type, ctx *objectExportCtx) error {
 	r := a.val.runtime
-	ir, err := r.getOptionalIterator(a.val, nil)
+	ir, err := r.getOptionalIterator(valObj(a.val), nil)
 	if err != nil {
 		return err
 	}
@@ -566,7 +566,7 @@ func (a *arrayObject) exportToArrayOrSlice(dst reflect.Value, typ reflect.Type, 
 			}
 			val := a.values[i]
 			if p, ok := asProp(val); ok {
-				val = p.get(a.val)
+				val = p.get(valObj(a.val))
 			}
 			err := r.toReflectValue(val, dst.Index(i), ctx)
 			if err != nil {

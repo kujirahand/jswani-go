@@ -37,7 +37,7 @@ func (o *objectGoSlice) init() {
 	o.prototype = o.val.runtime.getArrayPrototype()
 	o.lengthProp.writable = true
 	o.extensible = true
-	o.baseObject._put("length", &o.lengthProp)
+	o.baseObject._put("length", valProp(&o.lengthProp))
 }
 
 func (o *objectGoSlice) updateLen() {
@@ -60,7 +60,7 @@ func (o *objectGoSlice) getStr(name unistring.String, receiver Value) Value {
 		ownProp = o._getIdx(idx)
 	} else if name == "length" {
 		o.updateLen()
-		ownProp = &o.lengthProp
+		ownProp = valProp(&o.lengthProp)
 	}
 
 	return o.getStrWithOwnProp(ownProp, name, receiver)
@@ -72,7 +72,7 @@ func (o *objectGoSlice) getIdx(idx valueInt, receiver Value) Value {
 	}
 	if o.prototype != nil {
 		if isEmptyValue(receiver) {
-			return o.prototype.self.getIdx(idx, o.val)
+			return o.prototype.self.getIdx(idx, valObj(o.val))
 		}
 		return o.prototype.self.getIdx(idx, receiver)
 	}
@@ -82,28 +82,28 @@ func (o *objectGoSlice) getIdx(idx valueInt, receiver Value) Value {
 func (o *objectGoSlice) getOwnPropStr(name unistring.String) Value {
 	if idx := strToGoIdx(name); idx >= 0 {
 		if idx < len(*o.data) {
-			return &valueProperty{
+			return valProp(&valueProperty{
 				value:      o._getIdx(idx),
 				writable:   true,
 				enumerable: true,
-			}
+			})
 		}
 		return nil
 	}
 	if name == "length" {
 		o.updateLen()
-		return &o.lengthProp
+		return valProp(&o.lengthProp)
 	}
 	return nil
 }
 
 func (o *objectGoSlice) getOwnPropIdx(idx valueInt) Value {
 	if idx := int64(idx); idx >= 0 && idx < int64(len(*o.data)) {
-		return &valueProperty{
+		return valProp(&valueProperty{
 			value:      o._getIdx(int(idx)),
 			writable:   true,
 			enumerable: true,
-		}
+		})
 	}
 	return nil
 }
@@ -155,14 +155,14 @@ func (o *objectGoSlice) putLength(v uint32, throw bool) bool {
 func (o *objectGoSlice) setOwnIdx(idx valueInt, val Value, throw bool) bool {
 	if i := toIntStrict(int64(idx)); i >= 0 {
 		if i >= len(*o.data) {
-			if res, ok := o._setForeignIdx(idx, nil, val, o.val, throw); ok {
+			if res, ok := o._setForeignIdx(idx, nil, val, valObj(o.val), throw); ok {
 				return res
 			}
 		}
 		o.putIdx(i, val, throw)
 	} else {
 		name := idx.string()
-		if res, ok := o._setForeignStr(name, nil, val, o.val, throw); !ok {
+		if res, ok := o._setForeignStr(name, nil, val, valObj(o.val), throw); !ok {
 			o.val.runtime.typeErrorResult(throw, "Can't set property '%s' on Go slice", name)
 			return false
 		} else {
@@ -175,7 +175,7 @@ func (o *objectGoSlice) setOwnIdx(idx valueInt, val Value, throw bool) bool {
 func (o *objectGoSlice) setOwnStr(name unistring.String, val Value, throw bool) bool {
 	if idx := strToGoIdx(name); idx >= 0 {
 		if idx >= len(*o.data) {
-			if res, ok := o._setForeignStr(name, nil, val, o.val, throw); ok {
+			if res, ok := o._setForeignStr(name, nil, val, valObj(o.val), throw); ok {
 				return res
 			}
 		}
@@ -184,7 +184,7 @@ func (o *objectGoSlice) setOwnStr(name unistring.String, val Value, throw bool) 
 		if name == "length" {
 			return o.putLength(o.val.runtime.toLengthUint32(val), throw)
 		}
-		if res, ok := o._setForeignStr(name, nil, val, o.val, throw); !ok {
+		if res, ok := o._setForeignStr(name, nil, val, valObj(o.val), throw); !ok {
 			o.val.runtime.typeErrorResult(throw, "Can't set property '%s' on Go slice", name)
 			return false
 		} else {
@@ -282,7 +282,7 @@ func (i *goslicePropIter) next() (propIterItem, iterNextFunc) {
 	if i.idx < i.limit && i.idx < len(*i.o.data) {
 		name := strconv.Itoa(i.idx)
 		i.idx++
-		return propIterItem{name: newStringValue(name), enumerable: _ENUM_TRUE}, i.next
+		return propIterItem{name: valStr(newStringValue(name)), enumerable: _ENUM_TRUE}, i.next
 	}
 
 	return propIterItem{}, nil
@@ -297,7 +297,7 @@ func (o *objectGoSlice) iterateStringKeys() iterNextFunc {
 
 func (o *objectGoSlice) stringKeys(_ bool, accum []Value) []Value {
 	for i := range *o.data {
-		accum = append(accum, asciiString(strconv.Itoa(i)))
+		accum = append(accum, valStr(asciiString(strconv.Itoa(i))))
 	}
 
 	return accum
@@ -325,7 +325,7 @@ func (o *objectGoSlice) equal(other objectImpl) bool {
 }
 
 func (o *objectGoSlice) esValue() Value {
-	return o.val
+	return valObj(o.val)
 }
 
 func (o *objectGoSlice) reflectValue() reflect.Value {

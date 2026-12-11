@@ -286,19 +286,19 @@ func (o *objectGoReflect) getOwnPropStr(name unistring.String) Value {
 	n := name.String()
 	if o.fieldsValue.Kind() == reflect.Struct {
 		if v := o._getFieldValue(n); !isEmptyValue(v) {
-			return &valueProperty{
+			return valProp(&valueProperty{
 				value:      v,
 				writable:   true,
 				enumerable: true,
-			}
+			})
 		}
 	}
 
 	if v := o._getMethod(n); v.IsValid() {
-		return &valueProperty{
+		return valProp(&valueProperty{
 			value:      o.val.runtime.toValue(v.Interface(), v),
 			enumerable: true,
-		}
+		})
 	}
 
 	return o.baseObject.getOwnPropStr(name)
@@ -307,7 +307,7 @@ func (o *objectGoReflect) getOwnPropStr(name unistring.String) Value {
 func (o *objectGoReflect) setOwnStr(name unistring.String, val Value, throw bool) bool {
 	has, ok := o._put(name.String(), val, throw)
 	if !has {
-		if res, ok := o._setForeignStr(name, nil, val, o.val, throw); !ok {
+		if res, ok := o._setForeignStr(name, nil, val, valObj(o.val), throw); !ok {
 			o.val.runtime.typeErrorResult(throw, "Cannot assign to property %s of a host object", name)
 			return false
 		} else {
@@ -423,23 +423,23 @@ func (o *objectGoReflect) _valueOfFloat() Value {
 }
 
 func (o *objectGoReflect) _toStringStringer() Value {
-	return newStringValue(o.origValue.Interface().(fmt.Stringer).String())
+	return valStr(newStringValue(o.origValue.Interface().(fmt.Stringer).String()))
 }
 
 func (o *objectGoReflect) _toStringString() Value {
-	return newStringValue(o.fieldsValue.String())
+	return valStr(newStringValue(o.fieldsValue.String()))
 }
 
 func (o *objectGoReflect) _toStringBool() Value {
 	if o.fieldsValue.Bool() {
-		return stringTrue
+		return valStr(stringTrue)
 	} else {
-		return stringFalse
+		return valStr(stringFalse)
 	}
 }
 
 func (o *objectGoReflect) _toStringError() Value {
-	return newStringValue(o.origValue.Interface().(error).Error())
+	return valStr(newStringValue(o.origValue.Interface().(error).Error()))
 }
 
 func (o *objectGoReflect) deleteStr(name unistring.String, throw bool) bool {
@@ -461,7 +461,7 @@ func (i *goreflectPropIter) nextField() (propIterItem, iterNextFunc) {
 	if i.idx < len(names) {
 		name := names[i.idx]
 		i.idx++
-		return propIterItem{name: newStringValue(name), enumerable: _ENUM_TRUE}, i.nextField
+		return propIterItem{name: valStr(newStringValue(name)), enumerable: _ENUM_TRUE}, i.nextField
 	}
 
 	i.idx = 0
@@ -473,7 +473,7 @@ func (i *goreflectPropIter) nextMethod() (propIterItem, iterNextFunc) {
 	if i.idx < len(names) {
 		name := names[i.idx]
 		i.idx++
-		return propIterItem{name: newStringValue(name), enumerable: _ENUM_TRUE}, i.nextMethod
+		return propIterItem{name: valStr(newStringValue(name)), enumerable: _ENUM_TRUE}, i.nextMethod
 	}
 
 	return propIterItem{}, nil
@@ -494,12 +494,12 @@ func (o *objectGoReflect) stringKeys(_ bool, accum []Value) []Value {
 	// all own keys are enumerable
 	if o.fieldsInfo != nil {
 		for _, name := range o.fieldsInfo.Names {
-			accum = append(accum, newStringValue(name))
+			accum = append(accum, valStr(newStringValue(name)))
 		}
 	}
 
 	for _, name := range o.methodsInfo.Names {
-		accum = append(accum, newStringValue(name))
+		accum = append(accum, valStr(newStringValue(name)))
 	}
 
 	return accum
@@ -537,7 +537,7 @@ func (o *objectGoReflect) setReflectValue(v reflect.Value) {
 }
 
 func (o *objectGoReflect) esValue() Value {
-	return o.val
+	return valObj(o.val)
 }
 
 func (r *Runtime) buildFieldInfo(t reflect.Type, index []int, info *reflectFieldsInfo) {

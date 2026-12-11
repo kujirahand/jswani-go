@@ -1407,20 +1407,20 @@ func (e *compiledTemplateLiteral) emitGetter(putOnStack bool) {
 		cooked := make([]Value, len(e.elements))
 		raw := make([]Value, len(e.elements))
 		for i, elt := range e.elements {
-			raw[i] = &valueProperty{
+			raw[i] = valProp(&valueProperty{
 				enumerable: true,
-				value:      newStringValue(elt.Literal),
-			}
+				value:      valStr(newStringValue(elt.Literal)),
+			})
 			var cookedVal Value
 			if elt.Valid {
-				cookedVal = stringValueFromRaw(elt.Parsed)
+				cookedVal = valStr(stringValueFromRaw(elt.Parsed))
 			} else {
 				cookedVal = _undefined
 			}
-			cooked[i] = &valueProperty{
+			cooked[i] = valProp(&valueProperty{
 				enumerable: true,
 				value:      cookedVal,
-			}
+			})
 		}
 		e.c.emitCallee(e.tag)
 		e.c.emit(&getTaggedTmplObject{
@@ -3571,7 +3571,7 @@ func (c *compiler) compileNumberLiteral(v *ast.NumberLiteral) compiledExpr {
 	case float64:
 		val = floatToValue(num)
 	case *big.Int:
-		val = (*valueBigInt)(num)
+		val = valBig((*valueBigInt)(num))
 	default:
 		c.assert(false, int(v.Idx)-1, "Unsupported number literal type: %T", v.Value)
 		panic("unreachable")
@@ -3588,7 +3588,7 @@ func (c *compiler) compileStringLiteral(v *ast.StringLiteral) compiledExpr {
 		c.throwSyntaxError(int(v.Idx)-1, "Octal escape sequences are not allowed in strict mode")
 	}
 	r := &compiledLiteral{
-		val: stringValueFromRaw(v.Value),
+		val: valStr(stringValueFromRaw(v.Value)),
 	}
 	r.init(c, v.Idx0())
 	return r

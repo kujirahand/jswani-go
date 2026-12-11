@@ -33,7 +33,7 @@ func (o *objectGoMapReflect) strToKey(name string, throw bool) reflect.Value {
 	if o.keyType.Kind() == reflect.String {
 		return reflect.ValueOf(name).Convert(o.keyType)
 	}
-	return o.toKey(newStringValue(name), throw)
+	return o.toKey(valStr(newStringValue(name)), throw)
 }
 
 func (o *objectGoMapReflect) _getKey(key reflect.Value) Value {
@@ -73,6 +73,13 @@ func (o *objectGoMapReflect) getStr(name unistring.String, receiver Value) Value
 	return o.objectGoReflect.getStr(name, receiver)
 }
 
+// Note (issue #37 stage 4c): the getIdx/getOwnPropIdx/setOwnIdx family
+// below passes idx to _get/toKey without valInt on purpose. valInt
+// (= intToValue) normalizes an out-of-range valueInt into a
+// valueFloat, which would round keys above 2^53 and change which Go
+// map entry a lookup hits; TestStage4GoMapReflectHugeValueIntKey
+// pins this. These pass-through sites stay implicit until stage 6.
+
 func (o *objectGoMapReflect) getIdx(idx valueInt, receiver Value) Value {
 	if v := o._get(idx); !isEmptyValue(v) {
 		return v
@@ -82,22 +89,22 @@ func (o *objectGoMapReflect) getIdx(idx valueInt, receiver Value) Value {
 
 func (o *objectGoMapReflect) getOwnPropStr(name unistring.String) Value {
 	if v := o._getStr(name.String()); !isEmptyValue(v) {
-		return &valueProperty{
+		return valProp(&valueProperty{
 			value:      v,
 			writable:   true,
 			enumerable: true,
-		}
+		})
 	}
 	return o.objectGoReflect.getOwnPropStr(name)
 }
 
 func (o *objectGoMapReflect) getOwnPropIdx(idx valueInt) Value {
 	if v := o._get(idx); !isEmptyValue(v) {
-		return &valueProperty{
+		return valProp(&valueProperty{
 			value:      v,
 			writable:   true,
 			enumerable: true,
-		}
+		})
 	}
 	return o.objectGoReflect.getOwnPropStr(idx.string())
 }
@@ -139,7 +146,7 @@ func (o *objectGoMapReflect) setOwnStr(name unistring.String, val Value, throw b
 	if !key.IsValid() || !o.fieldsValue.MapIndex(key).IsValid() {
 		if proto := o.prototype; proto != nil {
 			// we know it's foreign because prototype loops are not allowed
-			if res, ok := proto.self.setForeignStr(name, val, o.val, throw); ok {
+			if res, ok := proto.self.setForeignStr(name, val, valObj(o.val), throw); ok {
 				return res
 			}
 		}
@@ -163,7 +170,7 @@ func (o *objectGoMapReflect) setOwnIdx(idx valueInt, val Value, throw bool) bool
 	if !key.IsValid() || !o.fieldsValue.MapIndex(key).IsValid() {
 		if proto := o.prototype; proto != nil {
 			// we know it's foreign because prototype loops are not allowed
-			if res, ok := proto.self.setForeignIdx(idx, val, o.val, throw); ok {
+			if res, ok := proto.self.setForeignIdx(idx, val, valObj(o.val), throw); ok {
 				return res
 			}
 		}
@@ -252,7 +259,7 @@ func (i *gomapReflectPropIter) next() (propIterItem, iterNextFunc) {
 		v := i.o.fieldsValue.MapIndex(key)
 		i.idx++
 		if v.IsValid() {
-			return propIterItem{name: i.o.keyToString(key), enumerable: _ENUM_TRUE}, i.next
+			return propIterItem{name: valStr(i.o.keyToString(key)), enumerable: _ENUM_TRUE}, i.next
 		}
 	}
 
@@ -269,7 +276,7 @@ func (o *objectGoMapReflect) iterateStringKeys() iterNextFunc {
 func (o *objectGoMapReflect) stringKeys(_ bool, accum []Value) []Value {
 	// all own keys are enumerable
 	for _, key := range o.fieldsValue.MapKeys() {
-		accum = append(accum, o.keyToString(key))
+		accum = append(accum, valStr(o.keyToString(key)))
 	}
 
 	return accum

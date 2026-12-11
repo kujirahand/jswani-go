@@ -187,17 +187,17 @@ func (g *asyncGeneratorObject) delegateStep(typ completionType, v Value) {
 			if rec.next == nil {
 				panic(r.NewTypeError("iterator.next is not a function"))
 			}
-			inner = rec.next(FunctionCall{This: iter, Arguments: []Value{v}})
+			inner = rec.next(FunctionCall{This: valObj(iter), Arguments: []Value{v}})
 		case completionThrow:
 			if method := toMethod(iter.self.getStr("throw", nil)); method != nil {
-				inner = method(FunctionCall{This: iter, Arguments: []Value{v}})
+				inner = method(FunctionCall{This: valObj(iter), Arguments: []Value{v}})
 				return
 			}
 			// The generator is not going to call the iterator again, so close it.
 			g.delegated = nil
 			if method := toMethod(iter.self.getStr("return", nil)); method != nil {
 				mode = delegateCloseForThrow
-				inner = method(FunctionCall{This: iter})
+				inner = method(FunctionCall{This: valObj(iter)})
 			} else {
 				mode = delegateNoThrowError
 			}
@@ -209,7 +209,7 @@ func (g *asyncGeneratorObject) delegateStep(typ completionType, v Value) {
 				inner = v
 				return
 			}
-			inner = method(FunctionCall{This: iter, Arguments: []Value{v}})
+			inner = method(FunctionCall{This: valObj(iter), Arguments: []Value{v}})
 		}
 	})
 	if ex != nil {
@@ -224,7 +224,7 @@ func (g *asyncGeneratorObject) delegateStep(typ completionType, v Value) {
 	}
 	switch mode {
 	case delegateNoThrowError:
-		throwIntoGenerator(r.NewTypeError("The iterator does not provide a 'throw' method"))
+		throwIntoGenerator(valObj(r.NewTypeError("The iterator does not provide a 'throw' method")))
 	case delegateAwaitReturn:
 		r.awaitValue(inner, func(v Value) {
 			g.handleStep(g.gen.resumeReturn(v))
@@ -232,10 +232,10 @@ func (g *asyncGeneratorObject) delegateStep(typ completionType, v Value) {
 	case delegateCloseForThrow:
 		r.awaitValue(inner, func(res Value) {
 			if _, ok := asObject(res); !ok {
-				throwIntoGenerator(r.NewTypeError("iterator.return() did not return an object"))
+				throwIntoGenerator(valObj(r.NewTypeError("iterator.return() did not return an object")))
 				return
 			}
-			throwIntoGenerator(r.NewTypeError("The iterator does not provide a 'throw' method"))
+			throwIntoGenerator(valObj(r.NewTypeError("The iterator does not provide a 'throw' method")))
 		}, throwIntoGenerator)
 	default:
 		r.awaitValue(inner, func(res Value) {

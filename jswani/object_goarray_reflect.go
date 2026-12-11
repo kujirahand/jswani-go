@@ -60,7 +60,7 @@ func (o *objectGoArrayReflect) _init() {
 	o.objectGoReflect.init()
 	o.class = classArray
 	o.prototype = o.val.runtime.getArrayPrototype()
-	o.baseObject._put("length", &o.lengthProp)
+	o.baseObject._put("length", valProp(&o.lengthProp))
 }
 
 func (o *objectGoArrayReflect) init() {
@@ -117,7 +117,7 @@ func (o *objectGoArrayReflect) hasAndGetStr(name unistring.String, receiver Valu
 		if o.fieldsValue.Kind() == reflect.Slice {
 			o.updateLen()
 		}
-		ownProp = &o.lengthProp
+		ownProp = valProp(&o.lengthProp)
 	} else {
 		ownProp = o.objectGoReflect.getOwnPropStr(name)
 	}
@@ -132,7 +132,7 @@ func (o *objectGoArrayReflect) getStr(name unistring.String, receiver Value) Val
 		if o.fieldsValue.Kind() == reflect.Slice {
 			o.updateLen()
 		}
-		ownProp = &o.lengthProp
+		ownProp = valProp(&o.lengthProp)
 	} else {
 		ownProp = o.objectGoReflect.getOwnPropStr(name)
 	}
@@ -142,11 +142,11 @@ func (o *objectGoArrayReflect) getStr(name unistring.String, receiver Value) Val
 func (o *objectGoArrayReflect) getOwnPropStr(name unistring.String) Value {
 	if idx := strToGoIdx(name); idx >= 0 {
 		if idx < o.fieldsValue.Len() {
-			return &valueProperty{
+			return valProp(&valueProperty{
 				value:      o._getIdx(idx),
 				writable:   true,
 				enumerable: true,
-			}
+			})
 		}
 		return nil
 	}
@@ -154,18 +154,18 @@ func (o *objectGoArrayReflect) getOwnPropStr(name unistring.String) Value {
 		if o.fieldsValue.Kind() == reflect.Slice {
 			o.updateLen()
 		}
-		return &o.lengthProp
+		return valProp(&o.lengthProp)
 	}
 	return o.objectGoReflect.getOwnPropStr(name)
 }
 
 func (o *objectGoArrayReflect) getOwnPropIdx(idx valueInt) Value {
 	if idx := toIntStrict(int64(idx)); idx >= 0 && idx < o.fieldsValue.Len() {
-		return &valueProperty{
+		return valProp(&valueProperty{
 			value:      o._getIdx(idx),
 			writable:   true,
 			enumerable: true,
-		}
+		})
 	}
 	return nil
 }
@@ -194,14 +194,14 @@ func (o *objectGoArrayReflect) _putIdx(idx int, v Value, throw bool) bool {
 func (o *objectGoArrayReflect) setOwnIdx(idx valueInt, val Value, throw bool) bool {
 	if i := toIntStrict(int64(idx)); i >= 0 {
 		if i >= o.fieldsValue.Len() {
-			if res, ok := o._setForeignIdx(idx, nil, val, o.val, throw); ok {
+			if res, ok := o._setForeignIdx(idx, nil, val, valObj(o.val), throw); ok {
 				return res
 			}
 		}
 		return o.putIdx(i, val, throw)
 	} else {
 		name := idx.string()
-		if res, ok := o._setForeignStr(name, nil, val, o.val, throw); !ok {
+		if res, ok := o._setForeignStr(name, nil, val, valObj(o.val), throw); !ok {
 			o.val.runtime.typeErrorResult(throw, "Can't set property '%s' on Go slice", name)
 			return false
 		} else {
@@ -213,13 +213,13 @@ func (o *objectGoArrayReflect) setOwnIdx(idx valueInt, val Value, throw bool) bo
 func (o *objectGoArrayReflect) setOwnStr(name unistring.String, val Value, throw bool) bool {
 	if idx := strToGoIdx(name); idx >= 0 {
 		if idx >= o.fieldsValue.Len() {
-			if res, ok := o._setForeignStr(name, nil, val, o.val, throw); ok {
+			if res, ok := o._setForeignStr(name, nil, val, valObj(o.val), throw); ok {
 				return res
 			}
 		}
 		return o.putIdx(idx, val, throw)
 	} else {
-		if res, ok := o._setForeignStr(name, nil, val, o.val, throw); !ok {
+		if res, ok := o._setForeignStr(name, nil, val, valObj(o.val), throw); !ok {
 			o.val.runtime.typeErrorResult(throw, "Can't set property '%s' on Go slice", name)
 			return false
 		} else {
@@ -314,7 +314,7 @@ func (i *goArrayReflectPropIter) next() (propIterItem, iterNextFunc) {
 	if i.idx < i.limit && i.idx < i.o.fieldsValue.Len() {
 		name := strconv.Itoa(i.idx)
 		i.idx++
-		return propIterItem{name: asciiString(name), enumerable: _ENUM_TRUE}, i.next
+		return propIterItem{name: valStr(asciiString(name)), enumerable: _ENUM_TRUE}, i.next
 	}
 
 	return i.o.objectGoReflect.iterateStringKeys()()
@@ -322,7 +322,7 @@ func (i *goArrayReflectPropIter) next() (propIterItem, iterNextFunc) {
 
 func (o *objectGoArrayReflect) stringKeys(all bool, accum []Value) []Value {
 	for i := 0; i < o.fieldsValue.Len(); i++ {
-		accum = append(accum, asciiString(strconv.Itoa(i)))
+		accum = append(accum, valStr(asciiString(strconv.Itoa(i))))
 	}
 
 	return o.objectGoReflect.stringKeys(all, accum)
