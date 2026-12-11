@@ -40,7 +40,7 @@ func (a *sparseArrayObject) _setLengthInt(l uint32, throw bool) bool {
 				if item.idx < l {
 					break
 				}
-				if prop, ok := item.value.(*valueProperty); ok {
+				if prop, ok := asProp(item.value); ok {
 					if !prop.configurable {
 						l = item.idx + 1
 						ret = false
@@ -108,7 +108,7 @@ func (a *sparseArrayObject) getIdx(idx valueInt, receiver Value) Value {
 			return a.prototype.self.getIdx(idx, receiver)
 		}
 	}
-	if prop, ok := prop.(*valueProperty); ok {
+	if prop, ok := asProp(prop); ok {
 		if isEmptyValue(receiver) {
 			return prop.get(a.val)
 		}
@@ -196,7 +196,7 @@ func (a *sparseArrayObject) _setOwnIdx(idx uint32, val Value, throw bool) bool {
 			return true
 		}
 	} else {
-		if prop, ok := prop.(*valueProperty); ok {
+		if prop, ok := asProp(prop); ok {
 			if !prop.isWritable() {
 				a.val.runtime.typeErrorResult(throw)
 				return false
@@ -268,7 +268,7 @@ func (a *sparseArrayObject) stringKeys(all bool, accum []Value) []Value {
 		}
 	} else {
 		for _, item := range a.items {
-			if prop, ok := item.value.(*valueProperty); ok && !prop.enumerable {
+			if prop, ok := asProp(item.value); ok && !prop.enumerable {
 				continue
 			}
 			accum = append(accum, asciiString(strconv.FormatUint(uint64(item.idx), 10)))
@@ -372,7 +372,7 @@ func (a *sparseArrayObject) _defineIdxProperty(idx uint32, desc PropertyDescript
 		} else {
 			a.items[i].value = prop
 		}
-		if _, ok := prop.(*valueProperty); ok {
+		if _, ok := asProp(prop); ok {
 			a.propValueCount++
 		}
 	}
@@ -399,7 +399,7 @@ func (a *sparseArrayObject) defineOwnPropertyIdx(idx valueInt, descr PropertyDes
 func (a *sparseArrayObject) _deleteIdxProp(idx uint32, throw bool) bool {
 	i := a.findIdx(idx)
 	if i < len(a.items) && a.items[i].idx == idx {
-		if p, ok := a.items[i].value.(*valueProperty); ok {
+		if p, ok := asProp(a.items[i].value); ok {
 			if !p.configurable {
 				a.val.runtime.typeErrorResult(throw, "Cannot delete property '%d' of %s", idx, a.val.toString())
 				return false
@@ -453,7 +453,7 @@ func (a *sparseArrayObject) export(ctx *objectExportCtx) interface{} {
 		}
 		v := item.value
 		if !isEmptyValue(v) {
-			if prop, ok := v.(*valueProperty); ok {
+			if prop, ok := asProp(v); ok {
 				v = prop.get(a.val)
 			}
 			arr[idx] = exportValue(v, ctx)
@@ -525,7 +525,7 @@ func (a *sparseArrayObject) exportToArrayOrSlice(dst reflect.Value, typ reflect.
 				break
 			}
 			val := item.value
-			if p, ok := val.(*valueProperty); ok {
+			if p, ok := asProp(val); ok {
 				val = p.get(a.val)
 			}
 			if err := r.toReflectValue(val, dst.Index(i), ctx); err != nil {

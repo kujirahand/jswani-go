@@ -102,6 +102,9 @@ func (i *importedString) Equals(other Value) bool {
 }
 
 func (i *importedString) StrictEquals(other Value) bool {
+	// Stage 3 (issue #37) residual: see string_ascii.go StrictEquals.
+	// This switch is the string type's own representation dispatch and
+	// uses concrete internals the stage-1 accessors do not expose.
 	switch otherStr := other.(type) {
 	case asciiString:
 		if i.u != nil {

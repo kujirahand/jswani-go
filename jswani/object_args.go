@@ -16,7 +16,7 @@ type mappedProperty struct {
 // plain value nor a *valueProperty, so baseObject.hasAndGetStr would wrongly return the property
 // object itself.
 func (a *argumentsObject) hasAndGetStr(name unistring.String, receiver Value) (Value, bool) {
-	if mapped, ok := a.ownProp(name).(*mappedProperty); ok {
+	if mapped, ok := asMappedProperty(a.ownProp(name)); ok {
 		if mapped.writable && mapped.enumerable && mapped.configurable {
 			return *mapped.v, true
 		}
@@ -35,7 +35,7 @@ func (a *argumentsObject) getStr(name unistring.String, receiver Value) Value {
 }
 
 func (a *argumentsObject) getOwnPropStr(name unistring.String) Value {
-	if mapped, ok := a.ownProp(name).(*mappedProperty); ok {
+	if mapped, ok := asMappedProperty(a.ownProp(name)); ok {
 		if mapped.writable && mapped.enumerable && mapped.configurable {
 			return *mapped.v
 		}
@@ -56,7 +56,7 @@ func (a *argumentsObject) init() {
 }
 
 func (a *argumentsObject) setOwnStr(name unistring.String, val Value, throw bool) bool {
-	if prop, ok := a.ownProp(name).(*mappedProperty); ok {
+	if prop, ok := asMappedProperty(a.ownProp(name)); ok {
 		if !prop.writable {
 			a.val.runtime.typeErrorResult(throw, "Property is not writable: %s", name)
 			return false
@@ -72,7 +72,7 @@ func (a *argumentsObject) setForeignStr(name unistring.String, val, receiver Val
 }
 
 func (a *argumentsObject) deleteStr(name unistring.String, throw bool) bool {
-	if prop, ok := a.ownProp(name).(*mappedProperty); ok {
+	if prop, ok := asMappedProperty(a.ownProp(name)); ok {
 		if !a.checkDeleteProp(name, &prop.valueProperty, throw) {
 			return false
 		}
@@ -93,7 +93,7 @@ func (i *argumentsPropIter) next() (propIterItem, iterNextFunc) {
 	if i.wrapped == nil {
 		return propIterItem{}, nil
 	}
-	if prop, ok := item.value.(*mappedProperty); ok {
+	if prop, ok := asMappedProperty(item.value); ok {
 		item.value = *prop.v
 	}
 	return item, i.next
@@ -106,7 +106,7 @@ func (a *argumentsObject) iterateStringKeys() iterNextFunc {
 }
 
 func (a *argumentsObject) defineOwnPropertyStr(name unistring.String, descr PropertyDescriptor, throw bool) bool {
-	if mapped, ok := a.ownProp(name).(*mappedProperty); ok {
+	if mapped, ok := asMappedProperty(a.ownProp(name)); ok {
 		existing := &valueProperty{
 			configurable: mapped.configurable,
 			writable:     true,
@@ -119,7 +119,7 @@ func (a *argumentsObject) defineOwnPropertyStr(name unistring.String, descr Prop
 			return false
 		}
 
-		if prop, ok := val.(*valueProperty); ok {
+		if prop, ok := asProp(val); ok {
 			if !prop.accessor {
 				*mapped.v = prop.value
 			}

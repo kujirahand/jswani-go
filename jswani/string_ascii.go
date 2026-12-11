@@ -296,7 +296,7 @@ func (s asciiString) Equals(other Value) bool {
 		return true
 	}
 
-	if o, ok := other.(valueInt); ok {
+	if o, ok := asInt(other); ok {
 		ss := strings.TrimSpace(string(s))
 		if o1, e := s._toInt(ss); e == nil {
 			return o1 == int64(o)
@@ -307,18 +307,18 @@ func (s asciiString) Equals(other Value) bool {
 		return false
 	}
 
-	if o, ok := other.(valueFloat); ok {
-		return s.ToFloat() == float64(o)
+	if o, ok := asFloat(other); ok {
+		return s.ToFloat() == o
 	}
 
-	if o, ok := other.(valueBool); ok {
+	if b, ok := asBool(other); ok {
 		if o1, e := s._toFloat(strings.TrimSpace(string(s))); e == nil {
-			return o1 == o.ToFloat()
+			return o1 == valueBool(b).ToFloat()
 		}
 		return false
 	}
 
-	if o, ok := other.(*valueBigInt); ok {
+	if o, ok := asBigInt(other); ok {
 		bigInt, err := stringToBigInt(s.toTrimmedUTF8())
 		if err != nil {
 			return false
@@ -326,13 +326,18 @@ func (s asciiString) Equals(other Value) bool {
 		return bigInt.Cmp((*big.Int)(o)) == 0
 	}
 
-	if o, ok := other.(*Object); ok {
+	if o, ok := asObject(other); ok {
 		return s.Equals(o.toPrimitive())
 	}
 	return false
 }
 
 func (s asciiString) StrictEquals(other Value) bool {
+	// Stage 3 (issue #37) residual: this switch is the string type's own
+	// representation dispatch. The cases use concrete internals (an
+	// importedString's unscanned raw string, a concatString's flatten)
+	// that the stage-1 accessors do not expose; it belongs to the
+	// representation implementation itself, like value.go.
 	switch o := other.(type) {
 	case asciiString:
 		return s == o

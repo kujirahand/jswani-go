@@ -374,7 +374,7 @@ func propToValueProp(v Value) *valueProperty {
 	if isEmptyValue(v) {
 		return nil
 	}
-	if v, ok := v.(*valueProperty); ok {
+	if v, ok := asProp(v); ok {
 		return v
 	}
 	return &valueProperty{
@@ -543,7 +543,7 @@ func (p *proxyObject) proxyGetOwnPropertyDescriptor(name unistring.String, getNa
 	targetDesc := propToValueProp(targetProp)
 	var trapResultObj *Object
 	if !isEmptyValue(trapResult) && !isUndefinedValue(trapResult) {
-		if obj, ok := trapResult.(*Object); ok {
+		if obj, ok := asObject(trapResult); ok {
 			trapResultObj = obj
 		} else {
 			if getName != nil {
@@ -620,7 +620,7 @@ func (p *proxyObject) getOwnPropSym(s *Symbol) Value {
 }
 
 func (p *proxyObject) proxyGetChecks(targetProp, trapResult Value, name fmt.Stringer) {
-	if targetDesc, ok := targetProp.(*valueProperty); ok {
+	if targetDesc, ok := asProp(targetProp); ok {
 		if !targetDesc.accessor {
 			if !targetDesc.writable && !targetDesc.configurable && !trapResult.SameAs(targetDesc.value) {
 				panic(p.val.runtime.NewTypeError("'get' on proxy: property '%s' is a read-only and non-configurable data property on the proxy target but the proxy did not return its actual value (expected '%s' but got '%s')", name.String(), nilSafe(targetDesc.value), ret))
@@ -678,7 +678,7 @@ func (p *proxyObject) proxySetPreCheck(trapResult, throw bool, name fmt.Stringer
 }
 
 func (p *proxyObject) proxySetPostCheck(targetProp, value Value, name fmt.Stringer) {
-	if prop, ok := targetProp.(*valueProperty); ok {
+	if prop, ok := asProp(targetProp); ok {
 		if prop.accessor {
 			if !prop.configurable && prop.setterFunc == nil {
 				panic(p.val.runtime.NewTypeError("'set' on proxy: trap returned truish for property '%s' which exists in the proxy target as a non-configurable and non-writable accessor property without a setter", name.String()))
@@ -754,7 +754,7 @@ func (p *proxyObject) proxyDeleteCheck(trapResult bool, targetProp Value, name f
 		if isEmptyValue(targetProp) {
 			return
 		}
-		if targetDesc, ok := targetProp.(*valueProperty); ok {
+		if targetDesc, ok := asProp(targetProp); ok {
 			if !targetDesc.configurable {
 				panic(p.val.runtime.NewTypeError("'deleteProperty' on proxy: property '%s' is a non-configurable property but the trap returned truish", name.String()))
 			}
@@ -806,7 +806,7 @@ func (p *proxyObject) keys(all bool, _ []Value) []Value {
 				if isEmptyValue(prop) || isUndefinedValue(prop) {
 					continue
 				}
-				if prop, ok := prop.(*valueProperty); ok && !prop.enumerable {
+				if prop, ok := asProp(prop); ok && !prop.enumerable {
 					continue
 				}
 				if k != i {
@@ -830,8 +830,8 @@ func (p *proxyObject) proxyOwnKeys() ([]Value, bool) {
 		l := toLength(keys.self.getStr("length", nil))
 		for k := int64(0); k < l; k++ {
 			item := nilSafe(keys.self.getIdx(valueInt(k), nil))
-			if _, ok := item.(String); !ok {
-				if _, ok := item.(*Symbol); !ok {
+			if _, ok := asString(item); !ok {
+				if _, ok := asSymbol(item); !ok {
 					panic(p.val.runtime.NewTypeError("%s is not a valid property name", item.String()))
 				}
 			}
@@ -855,7 +855,7 @@ func (p *proxyObject) proxyOwnKeys() ([]Value, bool) {
 				} else {
 					prop = item.value
 				}
-				if prop, ok := prop.(*valueProperty); ok && !prop.configurable {
+				if prop, ok := asProp(prop); ok && !prop.configurable {
 					panic(p.val.runtime.NewTypeError("'ownKeys' on proxy: trap result did not include non-configurable '%s'", item.name.String()))
 				}
 			}
@@ -960,13 +960,13 @@ func (p *proxyObject) filterKeys(vals []Value, all, symbols bool) []Value {
 		for i, val := range vals {
 			var prop Value
 			if symbols {
-				if s, ok := val.(*Symbol); ok {
+				if s, ok := asSymbol(val); ok {
 					prop = p.getOwnPropSym(s)
 				} else {
 					continue
 				}
 			} else {
-				if _, ok := val.(*Symbol); !ok {
+				if _, ok := asSymbol(val); !ok {
 					prop = p.getOwnPropStr(val.string())
 				} else {
 					continue
@@ -975,7 +975,7 @@ func (p *proxyObject) filterKeys(vals []Value, all, symbols bool) []Value {
 			if isEmptyValue(prop) {
 				continue
 			}
-			if prop, ok := prop.(*valueProperty); ok && !prop.enumerable {
+			if prop, ok := asProp(prop); ok && !prop.enumerable {
 				continue
 			}
 			if k != i {
@@ -987,7 +987,7 @@ func (p *proxyObject) filterKeys(vals []Value, all, symbols bool) []Value {
 	} else {
 		k := 0
 		for i, val := range vals {
-			if _, ok := val.(*Symbol); ok != symbols {
+			if _, ok := asSymbol(val); ok != symbols {
 				continue
 			}
 			if k != i {

@@ -1030,3 +1030,48 @@ stage 3a1):
 - Mutation testing: 3 mutants, all killed by the full suite
   (BigInt Equals int case, Symbol.keyFor ok inversion, Date
   primitive-to-time int off-by-one).
+
+## Value representation stage 3b: object layer (issue #37)
+
+The object layer (`object.go`, `object_args.go`,
+`object_template.go`, `object_goreflect.go`, `array.go`,
+`array_sparse.go`, `proxy.go`, `func.go`, `typedarrays.go`,
+`asyncgen.go`, and the Value-facing helpers in
+`string_ascii.go` / `string_unicode.go` / `string_imported.go`):
+110 audited sites, 107 replaced. The assertion-spelling ratchet
+drops from 449 to 344.
+
+Two representation distinctions cannot be made with `kindOf`,
+so they became accessors whose bodies are the original
+assertions, centralised in `value_kind.go`:
+
+- `asMappedProperty`: `mappedProperty` embeds `valueProperty`,
+  so its kind is kindProperty either way.
+- `asYieldMarker`: `yieldMarker` embeds `valueNull`, so its
+  kind is kindNull either way (the same reason stage 2 kept the
+  yieldEmpty pointer comparisons).
+
+Three deliberate residuals: the `StrictEquals` switches in the
+three string implementation files are the string types' own
+representation dispatch; their cases use concrete internals (an
+importedString's unscanned raw string, a concatString's
+flatten) that the stage-1 accessors do not expose. They belong
+to the representation implementation itself, like `value.go`,
+and carry a comment.
+
+Mutation testing found a real coverage gap: narrowing
+`toUint8Exact`'s range from <= 255 to < 255 survived the whole
+suite including Test262. The new
+`jswani/tests/stage3_safety_test.go` pins the exact-conversion
+boundaries for all six integer TypedArray kinds through
+indexOf/includes, and the mutant is now killed. The other two
+mutants (Object.get int routing, asMappedProperty) were killed
+by the existing suite. Codex Sol reported no findings.
+
+Results (`just bench`, 16 programs, totals; baseline = after
+stage 3a2):
+
+- jswani allocs/op: 14,390,509 -> 14,390,472 (-37, noise; the
+  proxy asString site did not regress ObjectAccess).
+- Wall-clock goja ratio x1.26 in this run (shared-VM noise).
+- Test262: PASS 39,243 / FAIL 0.

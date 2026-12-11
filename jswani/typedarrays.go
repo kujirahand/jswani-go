@@ -145,13 +145,14 @@ func (r *Runtime) NewArrayBuffer(data []byte) ArrayBuffer {
 // element, in which case false is returned and no search is necessary.
 
 func toUint8Exact(v Value) (uint8, bool) {
-	switch v := v.(type) {
-	case valueInt:
+	switch kindOf(v) {
+	case kindInt:
+		v, _ := asInt(v)
 		if v >= 0 && v <= 255 {
 			return uint8(v), true
 		}
-	case valueFloat:
-		f := float64(v)
+	case kindFloat:
+		f, _ := asFloat(v)
 		if f >= 0 && f <= 255 && f == math.Trunc(f) {
 			return uint8(f), true
 		}
@@ -160,13 +161,14 @@ func toUint8Exact(v Value) (uint8, bool) {
 }
 
 func toInt8Exact(v Value) (int8, bool) {
-	switch v := v.(type) {
-	case valueInt:
+	switch kindOf(v) {
+	case kindInt:
+		v, _ := asInt(v)
 		if v >= math.MinInt8 && v <= math.MaxInt8 {
 			return int8(v), true
 		}
-	case valueFloat:
-		f := float64(v)
+	case kindFloat:
+		f, _ := asFloat(v)
 		if f >= math.MinInt8 && f <= math.MaxInt8 && f == math.Trunc(f) {
 			return int8(f), true
 		}
@@ -175,13 +177,14 @@ func toInt8Exact(v Value) (int8, bool) {
 }
 
 func toUint16Exact(v Value) (uint16, bool) {
-	switch v := v.(type) {
-	case valueInt:
+	switch kindOf(v) {
+	case kindInt:
+		v, _ := asInt(v)
 		if v >= 0 && v <= math.MaxUint16 {
 			return uint16(v), true
 		}
-	case valueFloat:
-		f := float64(v)
+	case kindFloat:
+		f, _ := asFloat(v)
 		if f >= 0 && f <= math.MaxUint16 && f == math.Trunc(f) {
 			return uint16(f), true
 		}
@@ -190,13 +193,14 @@ func toUint16Exact(v Value) (uint16, bool) {
 }
 
 func toInt16Exact(v Value) (int16, bool) {
-	switch v := v.(type) {
-	case valueInt:
+	switch kindOf(v) {
+	case kindInt:
+		v, _ := asInt(v)
 		if v >= math.MinInt16 && v <= math.MaxInt16 {
 			return int16(v), true
 		}
-	case valueFloat:
-		f := float64(v)
+	case kindFloat:
+		f, _ := asFloat(v)
 		if f >= math.MinInt16 && f <= math.MaxInt16 && f == math.Trunc(f) {
 			return int16(f), true
 		}
@@ -205,13 +209,14 @@ func toInt16Exact(v Value) (int16, bool) {
 }
 
 func toUint32Exact(v Value) (uint32, bool) {
-	switch v := v.(type) {
-	case valueInt:
+	switch kindOf(v) {
+	case kindInt:
+		v, _ := asInt(v)
 		if v >= 0 && v <= math.MaxUint32 {
 			return uint32(v), true
 		}
-	case valueFloat:
-		f := float64(v)
+	case kindFloat:
+		f, _ := asFloat(v)
 		if f >= 0 && f <= math.MaxUint32 && f == math.Trunc(f) {
 			return uint32(f), true
 		}
@@ -220,13 +225,14 @@ func toUint32Exact(v Value) (uint32, bool) {
 }
 
 func toInt32Exact(v Value) (int32, bool) {
-	switch v := v.(type) {
-	case valueInt:
+	switch kindOf(v) {
+	case kindInt:
+		v, _ := asInt(v)
 		if v >= math.MinInt32 && v <= math.MaxInt32 {
 			return int32(v), true
 		}
-	case valueFloat:
-		f := float64(v)
+	case kindFloat:
+		f, _ := asFloat(v)
 		if f >= math.MinInt32 && f <= math.MaxInt32 && f == math.Trunc(f) {
 			return int32(f), true
 		}
@@ -239,11 +245,12 @@ func toInt32Exact(v Value) (int32, bool) {
 // false is returned.
 func toFloat16Exact(v Value) (float64, bool) {
 	var f float64
-	switch v := v.(type) {
-	case valueInt:
-		f = float64(v)
-	case valueFloat:
-		f = float64(v)
+	switch kindOf(v) {
+	case kindInt:
+		i, _ := asInt(v)
+		f = float64(i)
+	case kindFloat:
+		f, _ = asFloat(v)
 	default:
 		return 0, false
 	}
@@ -259,11 +266,12 @@ func toFloat16Exact(v Value) (float64, bool) {
 // NaN is not representable (and never strictly equals anything), so false is returned.
 func toFloat32Exact(v Value) (float32, bool) {
 	var f float64
-	switch v := v.(type) {
-	case valueInt:
-		f = float64(v)
-	case valueFloat:
-		f = float64(v)
+	switch kindOf(v) {
+	case kindInt:
+		i, _ := asInt(v)
+		f = float64(i)
+	case kindFloat:
+		f, _ = asFloat(v)
 	default:
 		return 0, false
 	}
@@ -788,8 +796,8 @@ func (a *float16Array) lastIndexOf(v Value, start, length int) int {
 }
 
 func (a *float16Array) includes(v Value, start, length int) bool {
-	switch v.(type) {
-	case valueInt, valueFloat:
+	switch kindOf(v) {
+	case kindInt, kindFloat:
 	default:
 		return false
 	}
@@ -875,8 +883,8 @@ func (a *float32Array) lastIndexOf(v Value, start, length int) int {
 }
 
 func (a *float32Array) includes(v Value, start, length int) bool {
-	switch v.(type) {
-	case valueInt, valueFloat:
+	switch kindOf(v) {
+	case kindInt, kindFloat:
 	default:
 		return false
 	}
@@ -939,8 +947,8 @@ func (a *float64Array) swap(i, j int) {
 }
 
 func (a *float64Array) indexOf(v Value, start, length int) int {
-	switch v.(type) {
-	case valueInt, valueFloat:
+	switch kindOf(v) {
+	case kindInt, kindFloat:
 	default:
 		return -1
 	}
@@ -948,8 +956,8 @@ func (a *float64Array) indexOf(v Value, start, length int) int {
 }
 
 func (a *float64Array) lastIndexOf(v Value, start, length int) int {
-	switch v.(type) {
-	case valueInt, valueFloat:
+	switch kindOf(v) {
+	case kindInt, kindFloat:
 	default:
 		return -1
 	}
@@ -957,8 +965,8 @@ func (a *float64Array) lastIndexOf(v Value, start, length int) int {
 }
 
 func (a *float64Array) includes(v Value, start, length int) bool {
-	switch v.(type) {
-	case valueInt, valueFloat:
+	switch kindOf(v) {
+	case kindInt, kindFloat:
 	default:
 		return false
 	}
@@ -1025,7 +1033,7 @@ func (a *bigInt64Array) swap(i, j int) {
 }
 
 func (a *bigInt64Array) indexOf(v Value, start, length int) int {
-	bi, ok := v.(*valueBigInt)
+	bi, ok := asBigInt(v)
 	if !ok {
 		return -1
 	}
@@ -1036,7 +1044,7 @@ func (a *bigInt64Array) indexOf(v Value, start, length int) int {
 }
 
 func (a *bigInt64Array) lastIndexOf(v Value, start, length int) int {
-	bi, ok := v.(*valueBigInt)
+	bi, ok := asBigInt(v)
 	if !ok {
 		return -1
 	}
@@ -1095,7 +1103,7 @@ func (a *bigUint64Array) swap(i, j int) {
 }
 
 func (a *bigUint64Array) indexOf(v Value, start, length int) int {
-	bi, ok := v.(*valueBigInt)
+	bi, ok := asBigInt(v)
 	if !ok {
 		return -1
 	}
@@ -1106,7 +1114,7 @@ func (a *bigUint64Array) indexOf(v Value, start, length int) int {
 }
 
 func (a *bigUint64Array) lastIndexOf(v Value, start, length int) int {
-	bi, ok := v.(*valueBigInt)
+	bi, ok := asBigInt(v)
 	if !ok {
 		return -1
 	}

@@ -231,7 +231,7 @@ func (g *asyncGeneratorObject) delegateStep(typ completionType, v Value) {
 		}, throwIntoGenerator)
 	case delegateCloseForThrow:
 		r.awaitValue(inner, func(res Value) {
-			if _, ok := res.(*Object); !ok {
+			if _, ok := asObject(res); !ok {
 				throwIntoGenerator(r.NewTypeError("iterator.return() did not return an object"))
 				return
 			}
@@ -247,7 +247,7 @@ func (g *asyncGeneratorObject) delegateStep(typ completionType, v Value) {
 // delegateResult processes the awaited result of an inner next/throw/return call.
 func (g *asyncGeneratorObject) delegateResult(typ completionType, res Value) {
 	r := g.val.runtime
-	obj, ok := res.(*Object)
+	obj, ok := asObject(res)
 	if !ok {
 		g.delegated = nil
 		g.handleStep(g.gen.nextThrow(r.NewTypeError("iterator result is not an object")))

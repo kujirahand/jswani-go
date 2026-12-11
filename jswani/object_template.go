@@ -409,7 +409,7 @@ func (r *Runtime) newTemplatedArrayObject(tmpl *objectTemplate, obj *Object) *te
 }
 
 func (a *templatedArrayObject) getLenProp() *valueProperty {
-	lenProp, _ := a.getOwnPropStr("length").(*valueProperty)
+	lenProp, _ := asProp(a.getOwnPropStr("length"))
 	if lenProp == nil {
 		panic(a.val.runtime.NewTypeError("missing length property"))
 	}

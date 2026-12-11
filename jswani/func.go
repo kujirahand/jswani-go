@@ -289,7 +289,7 @@ func (f *baseJsFuncObject) construct(args []Value, newTarget *Object) *Object {
 		Arguments: args,
 	}, newTarget)
 
-	if ret, ok := ret.(*Object); ok {
+	if ret, ok := asObject(ret); ok {
 		return ret
 	}
 	return obj
@@ -384,7 +384,7 @@ func (f *classFuncObject) construct(args []Value, newTarget *Object) *Object {
 		}
 		ret := f._call(args, newTarget, thisVal)
 
-		if ret, ok := ret.(*Object); ok {
+		if ret, ok := asObject(ret); ok {
 			return ret
 		}
 		if f.derived {
@@ -558,9 +558,9 @@ func (f *baseFuncObject) init(name unistring.String, length Value) {
 }
 
 func hasInstance(val *Object, v Value) bool {
-	if v, ok := v.(*Object); ok {
+	if v, ok := asObject(v); ok {
 		o := val.self.getStr("prototype", nil)
-		if o1, ok := o.(*Object); ok {
+		if o1, ok := asObject(o); ok {
 			for {
 				v = v.self.proto()
 				if v == nil {
@@ -900,7 +900,7 @@ func (g *generator) step() (res Value, resultType resultType, ex *Exception) {
 		}
 	}
 
-	if ym, ok := res.(*yieldMarker); ok {
+	if ym, ok := asYieldMarker(res); ok {
 		resultType = ym.resultType
 		g.ctx = execCtx{}
 		vm.pc = -vm.pc + 1
