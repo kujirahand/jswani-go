@@ -973,3 +973,18 @@ main 5a6087c）:
 - jswani の allocs/op: 14,390,509 → 14,390,472（-37、ノイズ。proxy の asString 箇所も ObjectAccess を悪化させなかった）
 - 時間の goja 比はこの実行で x1.26（共有VMノイズ）
 - Test262: PASS 39,243 / FAIL 0
+
+## 値表現の段階3c: runtime 層と value.go（Issue #37）
+
+段階3の最後の層。`runtime.go`、`value.go`、`compiler.go`、`compiler_expr.go`、`modules_namespace.go` の監査済み82件を全て置換し、この層に残置はない。アサーション表記のラチェットは 344 → 262 に下がる。段階3前の613件のうち残っているのは、vm.go / vm_numeric.go（133件、段階5）、value_kind.go のアクセサ本体（36件）、Value 以外を対象とする型スイッチ（コンパイラの AST スイッチ、オブジェクトの `self` スイッチ）、および段階3a1〜3bで記録した残置である。
+
+Codex Sol が見つけて本PRで修正した実際の落とし穴が1件ある。`toPropertyKey` を `kindOf` スイッチに書き換えたが、`*yieldMarker` は `valueNull` を埋め込むため kindNull になり、元の型スイッチには含まれず `ToString()` を経由していたものが、そのまま返るようになっていた。kindNull ケースで `isNullValue`（動的型の完全一致比較）による再確認を行うようにし、正確な等価性を回復した。`TestToPropertyKeyYieldMarker` がこれを固定している。同じレビューは `valueNull.SameAs`/`Equals` と `checkObjectCoercible` にも同じ問題があると指摘したが、こちらは該当しないことを確認した。`isNullValue`/`isUndefinedValue` は番兵への interface `==` 比較であり、`*yieldMarker` を元々拒否する（実測で確認し、同じテストで固定した）。
+
+ミューテーションテストは3件。valueInt.Equals の float 反転は全スイートが検出した。toPropertyKey の自己返却集合への kindConcat 追加は、カバレッジ不足ではなく等価 mutant だった（concatString の ToString() は自身を返すため、どちらの形式でも同じ値が返る）。公開 API の `IsNumber` から kindFloat を落とす mutant は全てを生存した。リポジトリ内に呼び出し側がなく埋め込み利用者向けの公開 API であるため、`TestPublicValuePredicates` で `IsNumber` / `IsString` / `IsBigInt` を直接固定し、検出可能にした。
+
+結果（`just bench`、全16本の合計。基準線 = 段階3b後）:
+
+- jswani の allocs/op: 14,390,472 → 14,390,466（-6、ノイズ。50を超えて動いたベンチはない）
+- 時間の goja 比はこの実行で x1.30（共有VMノイズ）
+- Test262: PASS 39,243 / FAIL 0
+- Codex Sol: 上記の yieldMarker の指摘（対応済み）。反証した2件の指摘はここことテストのコメントに記録した

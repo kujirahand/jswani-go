@@ -863,7 +863,7 @@ func (e *compiledSuperBracketExpr) emitDelete(_ bool) {
 func (c *compiler) checkConstantString(expr compiledExpr) (unistring.String, bool) {
 	if expr.constant() {
 		if val, ex := c.evalConst(expr); ex == nil {
-			if s, ok := val.(String); ok {
+			if s, ok := asString(val); ok {
 				return s.string(), true
 			}
 		}
@@ -1186,7 +1186,7 @@ func (e *compiledIdentifierExpr) tryEmitNumericCompoundAssign(operator token.Tok
 		return false
 	}
 	if lit, ok := right.(*compiledLiteral); ok {
-		if _, isStr := lit.val.(String); isStr {
+		if _, isStr := asString(lit.val); isStr {
 			return false
 		}
 	}
@@ -2580,7 +2580,7 @@ func (c *compiler) compileSequenceExpression(v *ast.SequenceExpression) compiled
 }
 
 func (c *compiler) emitThrow(v Value) {
-	if o, ok := v.(*Object); ok {
+	if o, ok := asObject(v); ok {
 		t := unistring.String(nilSafe(o.self.getStr("name", nil)).toString().String())
 		switch t {
 		case "TypeError", "RangeError":
@@ -2915,7 +2915,7 @@ func numericSlotBound(e compiledExpr) int {
 func containsStringLiteral(e compiledExpr) bool {
 	switch e := e.(type) {
 	case *compiledLiteral:
-		_, ok := e.val.(String)
+		_, ok := asString(e.val)
 		return ok
 	case *compiledBinaryExpr:
 		return containsStringLiteral(e.left) || containsStringLiteral(e.right)

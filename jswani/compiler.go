@@ -497,7 +497,7 @@ func (c *compiler) emitLiteralString(s String) {
 }
 
 func (c *compiler) emitLiteralValue(v Value) {
-	if s, ok := v.(String); ok {
+	if s, ok := asString(v); ok {
 		c.emitLiteralString(s)
 		return
 	}

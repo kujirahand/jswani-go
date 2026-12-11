@@ -158,7 +158,7 @@ func propGetter(o Value, v Value, r *Runtime) *Object {
 	if isUndefinedValue(v) {
 		return nil
 	}
-	if obj, ok := v.(*Object); ok {
+	if obj, ok := asObject(v); ok {
 		if _, ok := obj.self.assertCallable(); ok {
 			return obj
 		}
@@ -171,7 +171,7 @@ func propSetter(o Value, v Value, r *Runtime) *Object {
 	if isUndefinedValue(v) {
 		return nil
 	}
-	if obj, ok := v.(*Object); ok {
+	if obj, ok := asObject(v); ok {
 		if _, ok := obj.self.assertCallable(); ok {
 			return obj
 		}
@@ -231,18 +231,23 @@ func (i valueInt) SameAs(other Value) bool {
 }
 
 func (i valueInt) Equals(other Value) bool {
-	switch o := other.(type) {
-	case valueInt:
-		return i == o
-	case *valueBigInt:
+	switch kindOf(other) {
+	case kindInt:
+		o, _ := asInt(other)
+		return int64(i) == o
+	case kindBigInt:
+		o, _ := asBigInt(other)
 		return (*big.Int)(o).Cmp(big.NewInt(int64(i))) == 0
-	case valueFloat:
-		return float64(i) == float64(o)
-	case String:
+	case kindFloat:
+		o, _ := asFloat(other)
+		return float64(i) == o
+	case kindASCII, kindUnicode, kindConcat, kindImported:
+		o, _ := asString(other)
 		return o.ToNumber().Equals(i)
-	case valueBool:
-		return int64(i) == o.ToInteger()
-	case *Object:
+	case kindBool:
+		return int64(i) == other.ToInteger()
+	case kindObject:
+		o, _ := asObject(other)
 		return i.Equals(o.toPrimitive())
 	}
 
@@ -250,11 +255,13 @@ func (i valueInt) Equals(other Value) bool {
 }
 
 func (i valueInt) StrictEquals(other Value) bool {
-	switch o := other.(type) {
-	case valueInt:
-		return i == o
-	case valueFloat:
-		return float64(i) == float64(o)
+	switch kindOf(other) {
+	case kindInt:
+		o, _ := asInt(other)
+		return int64(i) == o
+	case kindFloat:
+		o, _ := asFloat(other)
+		return float64(i) == o
 	}
 
 	return false
@@ -328,15 +335,15 @@ func (b valueBool) ToNumber() Value {
 }
 
 func (b valueBool) SameAs(other Value) bool {
-	if other, ok := other.(valueBool); ok {
-		return b == other
+	if other, ok := asBool(other); ok {
+		return bool(b) == other
 	}
 	return false
 }
 
 func (b valueBool) Equals(other Value) bool {
-	if o, ok := other.(valueBool); ok {
-		return b == o
+	if o, ok := asBool(other); ok {
+		return bool(b) == o
 	}
 
 	if b {
@@ -348,8 +355,8 @@ func (b valueBool) Equals(other Value) bool {
 }
 
 func (b valueBool) StrictEquals(other Value) bool {
-	if other, ok := other.(valueBool); ok {
-		return b == other
+	if other, ok := asBool(other); ok {
+		return bool(b) == other
 	}
 	return false
 }
@@ -415,13 +422,11 @@ func (u valueUndefined) ToNumber() Value {
 }
 
 func (u valueUndefined) SameAs(other Value) bool {
-	_, same := other.(valueUndefined)
-	return same
+	return isUndefinedValue(other)
 }
 
 func (u valueUndefined) StrictEquals(other Value) bool {
-	_, same := other.(valueUndefined)
-	return same
+	return isUndefinedValue(other)
 }
 
 func (u valueUndefined) ToFloat() float64 {
@@ -451,21 +456,15 @@ func (n valueNull) ToNumber() Value {
 }
 
 func (n valueNull) SameAs(other Value) bool {
-	_, same := other.(valueNull)
-	return same
+	return isNullValue(other)
 }
 
 func (n valueNull) Equals(other Value) bool {
-	switch other.(type) {
-	case valueUndefined, valueNull:
-		return true
-	}
-	return false
+	return isUndefinedValue(other) || isNullValue(other)
 }
 
 func (n valueNull) StrictEquals(other Value) bool {
-	_, same := other.(valueNull)
-	return same
+	return isNullValue(other)
 }
 
 func (n valueNull) baseObject(*Runtime) *Object {
@@ -550,7 +549,7 @@ func (p *valueProperty) set(this, v Value) {
 }
 
 func (p *valueProperty) SameAs(other Value) bool {
-	if otherProp, ok := other.(*valueProperty); ok {
+	if otherProp, ok := asProp(other); ok {
 		return p == otherProp
 	}
 	return false
@@ -630,10 +629,10 @@ func (f valueFloat) ToNumber() Value {
 }
 
 func (f valueFloat) SameAs(other Value) bool {
-	switch o := other.(type) {
-	case valueFloat:
+	switch kindOf(other) {
+	case kindFloat:
+		o1, _ := asFloat(other)
 		this := float64(f)
-		o1 := float64(o)
 		if math.IsNaN(this) && math.IsNaN(o1) {
 			return true
 		} else {
@@ -643,7 +642,8 @@ func (f valueFloat) SameAs(other Value) bool {
 			}
 			return ret
 		}
-	case valueInt:
+	case kindInt:
+		o, _ := asInt(other)
 		this := float64(f)
 		ret := this == float64(o)
 		if ret && this == 0 {
@@ -656,12 +656,15 @@ func (f valueFloat) SameAs(other Value) bool {
 }
 
 func (f valueFloat) Equals(other Value) bool {
-	switch o := other.(type) {
-	case valueFloat:
-		return f == o
-	case valueInt:
+	switch kindOf(other) {
+	case kindFloat:
+		o, _ := asFloat(other)
+		return float64(f) == o
+	case kindInt:
+		o, _ := asInt(other)
 		return float64(f) == float64(o)
-	case *valueBigInt:
+	case kindBigInt:
+		o, _ := asBigInt(other)
 		if IsInfinity(f) || math.IsNaN(float64(f)) {
 			return false
 		}
@@ -670,9 +673,10 @@ func (f valueFloat) Equals(other Value) bool {
 			return (*big.Int)(o).Cmp(i) == 0
 		}
 		return false
-	case String, valueBool:
-		return float64(f) == o.ToFloat()
-	case *Object:
+	case kindASCII, kindUnicode, kindConcat, kindImported, kindBool:
+		return float64(f) == other.ToFloat()
+	case kindObject:
+		o, _ := asObject(other)
 		return f.Equals(o.toPrimitive())
 	}
 
@@ -680,10 +684,12 @@ func (f valueFloat) Equals(other Value) bool {
 }
 
 func (f valueFloat) StrictEquals(other Value) bool {
-	switch o := other.(type) {
-	case valueFloat:
-		return f == o
-	case valueInt:
+	switch kindOf(other) {
+	case kindFloat:
+		o, _ := asFloat(other)
+		return float64(f) == o
+	case kindInt:
+		o, _ := asInt(other)
 		return float64(f) == float64(o)
 	}
 
@@ -750,22 +756,22 @@ func (o *Object) SameAs(other Value) bool {
 }
 
 func (o *Object) Equals(other Value) bool {
-	if other, ok := other.(*Object); ok {
+	if other, ok := asObject(other); ok {
 		return o == other || o.self.equal(other.self)
 	}
 
-	switch o1 := other.(type) {
-	case valueInt, valueFloat, *valueBigInt, String, *Symbol:
+	switch kindOf(other) {
+	case kindInt, kindFloat, kindBigInt, kindASCII, kindUnicode, kindConcat, kindImported, kindSymbol:
 		return o.toPrimitive().Equals(other)
-	case valueBool:
-		return o.Equals(o1.ToNumber())
+	case kindBool:
+		return o.Equals(other.ToNumber())
 	}
 
 	return false
 }
 
 func (o *Object) StrictEquals(other Value) bool {
-	if other, ok := other.(*Object); ok {
+	if other, ok := asObject(other); ok {
 		return o == other || o != nil && other != nil && o.self.equal(other.self)
 	}
 	return false
@@ -867,7 +873,7 @@ func (o *Object) Symbols() []*Symbol {
 	symbols := o.self.symbols(false, nil)
 	ret := make([]*Symbol, len(symbols))
 	for i, sym := range symbols {
-		ret[i], _ = sym.(*Symbol)
+		ret[i], _ = asSymbol(sym)
 	}
 	return ret
 }
@@ -1118,16 +1124,17 @@ func (s *Symbol) ToObject(r *Runtime) *Object {
 }
 
 func (s *Symbol) SameAs(other Value) bool {
-	if s1, ok := other.(*Symbol); ok {
+	if s1, ok := asSymbol(other); ok {
 		return s == s1
 	}
 	return false
 }
 
 func (s *Symbol) Equals(o Value) bool {
-	switch o := o.(type) {
-	case *Object:
-		return s.Equals(o.toPrimitive())
+	switch kindOf(o) {
+	case kindObject:
+		obj, _ := asObject(o)
+		return s.Equals(obj.toPrimitive())
 	}
 	return s.SameAs(o)
 }
@@ -1169,7 +1176,7 @@ func (s *Symbol) getWeakMapRefs(create bool) *weakMapRefs {
 }
 
 func exportValue(v Value, ctx *objectExportCtx) interface{} {
-	if obj, ok := v.(*Object); ok {
+	if obj, ok := asObject(v); ok {
 		return obj.self.export(ctx)
 	}
 	return v.Export()
@@ -1196,7 +1203,7 @@ func (s *Symbol) descriptiveString() String {
 func funcName(prefix string, n Value) String {
 	var b StringBuilder
 	b.WriteString(asciiString(prefix))
-	if sym, ok := n.(*Symbol); ok {
+	if sym, ok := asSymbol(n); ok {
 		if sym.desc != nil {
 			b.WriteRune('[')
 			b.WriteString(sym.desc)
