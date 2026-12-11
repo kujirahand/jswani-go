@@ -234,6 +234,15 @@ type baseObject struct {
 	prototype  *Object
 	extensible bool
 
+	// String property storage. There are two modes:
+	//  - shape mode (values == nil): the names are described by shape and the i-th slot holds the value of the
+	//    i-th name. A nil shape is the empty shape. propNames, lastSortedPropLen and idxPropCount are unused.
+	//  - dictionary mode (values != nil): values and propNames as before. Once an object is in dictionary mode
+	//    it never goes back.
+	// A slot or map value is the raw Value for default attributes and a *valueProperty otherwise.
+	shape *shape
+	slots []Value
+
 	values    map[unistring.String]Value
 	propNames []unistring.String
 
@@ -293,55 +302,147 @@ func (f ConstructorCall) Argument(idx int) Value {
 }
 
 func (o *baseObject) init() {
+	o.shape, o.slots, o.values = nil, nil, nil
+}
+
+// initDict puts the object in dictionary mode from the start (used by template-based objects, whose property
+// names are materialised lazily).
+func (o *baseObject) initDict() {
+	o.shape, o.slots = nil, nil
 	o.values = make(map[unistring.String]Value)
 }
 
 // The own* methods below (together with _delete, _put and the property order helpers) are the only
-// code that is supposed to touch the string property storage (values and propNames) directly.
+// code that is supposed to touch the string property storage (shape, slots, values and propNames) directly.
+
+// toDict switches the object from shape mode to dictionary mode, moving the names and the slots to
+// values and propNames. It does nothing if the object is already in dictionary mode.
+func (o *baseObject) toDict() {
+	if o.values != nil {
+		return
+	}
+	n := 0
+	if o.shape != nil {
+		n = o.shape.n
+	}
+	values := make(map[unistring.String]Value, n+1)
+	var names []unistring.String
+	if n > 0 {
+		// shape.names is shared and immutable, so it must be copied.
+		names = make([]unistring.String, n, n+1)
+		copy(names, o.shape.names)
+		for i, name := range names {
+			values[name] = o.slots[i]
+		}
+	}
+	o.values = values
+	o.propNames = names
+	o.lastSortedPropLen, o.idxPropCount = 0, 0
+	o.shape, o.slots = nil, nil
+}
 
 // ownGet returns the raw own string-keyed slot. exists distinguishes an absent property from a slot
 // holding nil (a "white hole" left by a deleted template property).
 func (o *baseObject) ownGet(name unistring.String) (v Value, exists bool) {
-	v, exists = o.values[name]
-	return
+	if o.values != nil {
+		v, exists = o.values[name]
+		return
+	}
+	if i := o.shape.lookup(name); i >= 0 {
+		return o.slots[i], true
+	}
+	return nil, false
 }
 
 // ownProp returns the raw own string-keyed slot, or nil if there is none.
 func (o *baseObject) ownProp(name unistring.String) Value {
-	return o.values[name]
+	if o.values != nil {
+		return o.values[name]
+	}
+	if i := o.shape.lookup(name); i >= 0 {
+		return o.slots[i]
+	}
+	return nil
 }
 
 // ownSet stores v in the slot of name without touching the property order. Use ownAdd for new properties.
 func (o *baseObject) ownSet(name unistring.String, v Value) {
+	if o.values == nil {
+		// A nil value (white hole) only exists in dictionary mode.
+		if i := o.shape.lookup(name); i >= 0 && v != nil {
+			o.slots[i] = v
+			return
+		}
+		o.toDict()
+	}
 	o.values[name] = v
 }
 
-// ownAdd stores v in the slot of name and appends name to the property order.
+// ownAdd stores v in the slot of name and appends name to the property order. The property must not exist.
 func (o *baseObject) ownAdd(name unistring.String, v Value) {
+	if o.values == nil {
+		if o.addSlot(name, v) {
+			return
+		}
+		o.toDict()
+	}
 	o.values[name] = v
 	names := copyNamesIfNeeded(o.propNames, 1)
 	o.propNames = append(names, name)
 }
 
+// addSlot appends a new property in shape mode. It returns false (without modifying the object) if the object
+// has to be demoted to dictionary mode instead.
+func (o *baseObject) addSlot(name unistring.String, v Value) bool {
+	n := 0
+	if o.shape != nil {
+		n = o.shape.n
+	}
+	if n >= shapeMaxProps || v == nil || o.val == nil || isArrayIdxName(name) {
+		return false
+	}
+	next := o.val.runtime.shapes.child(o.shape, name)
+	if next == nil {
+		return false
+	}
+	o.shape = next
+	o.slots = append(o.slots, v)
+	return true
+}
+
 // ownNames returns the property names in the current (not necessarily normalised) order.
 // The result must not be modified.
 func (o *baseObject) ownNames() []unistring.String {
-	return o.propNames
+	if o.values != nil {
+		return o.propNames
+	}
+	if o.shape == nil {
+		return nil
+	}
+	return o.shape.names
 }
 
 // ownNameAt returns the name at position i of the property order.
 func (o *baseObject) ownNameAt(i int) unistring.String {
-	return o.propNames[i]
+	if o.values != nil {
+		return o.propNames[i]
+	}
+	return o.shape.names[i]
 }
 
-// ownNamesForIter marks the names for copy-on-write and returns them for an iteration.
+// ownNamesForIter returns the names for an iteration. In dictionary mode they are marked for copy-on-write.
+// In shape mode they are immutable (len == cap), so nothing has to be done.
 func (o *baseObject) ownNamesForIter() []unistring.String {
-	o.propNames = prepareNamesForCopy(o.propNames)
-	return o.propNames
+	if o.values != nil {
+		o.propNames = prepareNamesForCopy(o.propNames)
+		return o.propNames
+	}
+	return o.ownNames()
 }
 
 // ownInitNames sets the property order to a copy of names unless it has already been initialised.
 func (o *baseObject) ownInitNames(names []unistring.String) {
+	o.toDict()
 	if o.propNames == nil {
 		o.propNames = append(([]unistring.String)(nil), names...)
 	}
@@ -349,6 +450,7 @@ func (o *baseObject) ownInitNames(names []unistring.String) {
 
 // ownMoveLastToFront makes the most recently added property name the first one.
 func (o *baseObject) ownMoveLastToFront() {
+	o.toDict()
 	if n := len(o.propNames); n > 1 {
 		last := o.propNames[n-1]
 		copy(o.propNames[1:], o.propNames)
@@ -536,6 +638,21 @@ func (o *baseObject) checkDelete(name unistring.String, val Value, throw bool) b
 }
 
 func (o *baseObject) _delete(name unistring.String) {
+	if o.values == nil {
+		s := o.shape
+		i := s.lookup(name)
+		if i < 0 {
+			return
+		}
+		if i == s.n-1 {
+			// removing the last added property is just a step back in the transition tree
+			o.slots[i] = nil
+			o.slots = o.slots[:i]
+			o.shape = s.parent
+			return
+		}
+		o.toDict()
+	}
 	delete(o.values, name)
 	for i, n := range o.propNames {
 		if n == name {

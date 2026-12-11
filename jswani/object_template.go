@@ -76,7 +76,7 @@ func (r *Runtime) newTemplatedObject(tmpl *objectTemplate, obj *Object) *templat
 		tmpl: tmpl,
 	}
 	obj.self = o
-	o.init()
+	o.initDict()
 	return o
 }
 
@@ -324,7 +324,7 @@ func (r *Runtime) newTemplatedFuncObject(tmpl *objectTemplate, obj *Object, f fu
 		construct: ctor,
 	}
 	obj.self = o
-	o.init()
+	o.initDict()
 	return o
 }
 
@@ -380,7 +380,7 @@ func (r *Runtime) newTemplatedArrayObject(tmpl *objectTemplate, obj *Object) *te
 		},
 	}
 	obj.self = o
-	o.init()
+	o.initDict()
 	return o
 }
 
