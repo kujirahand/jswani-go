@@ -1,5 +1,7 @@
 package jswani
 
+import "math"
+
 // opWord is the lowered form of one instruction (Issue #34). It sits at the
 // same index as the instruction it was lowered from, so Program.ops and
 // Program.code are parallel arrays and vm.pc indexes both.
@@ -42,6 +44,47 @@ const (
 	// opLoadVal carries no operand in the opWord (design D6); the Value is
 	// read from code[pc] by type assertion.
 	opLoadVal
+
+	// Generic stack arithmetic and comparisons: no operand.
+	opAdd
+	opSub
+	opMul
+	opDiv
+	opMod
+	opInc
+	opDec
+	opOpLt
+	opOpLte
+	opOpGt
+	opOpGte
+
+	// Numeric instructions (Issue #21): a is the fusedTmp index unless
+	// noted otherwise.
+	opToNum
+	opNConst // idx in a; the float64 is read from code[pc] (design D6)
+	opNAdd
+	opNSub
+	opNMul
+	opNDiv
+	opNNeg
+	opNPlus
+	opNCmp // b is the nCmpOp
+	opNBox
+
+	// Numeric slot/stack access: a is abs (slot) or the stack idx, b is
+	// the fusedTmp index. opStoreNumSlot leaves the value on the stack,
+	// opStoreNumSlotP pops it.
+	opLoadNumSlot
+	opStoreNumSlot
+	opStoreNumSlotP
+	opLoadNumStack
+
+	// Fused (a*b) +/- X instructions: a is the fusedTmp index.
+	opMulToTmp
+	opTmpAdd
+	opTmpSub
+	opTmpAddMul
+	opTmpSubMul
 )
 
 // useLoweredOps is set to false by tests to force vm.run() onto the plain
@@ -123,8 +166,90 @@ func lowerInstruction(ins instruction) opWord {
 		return stackOp(opStoreStack1LexP, int(v))
 	case loadVal:
 		return opWord{op: opLoadVal}
+	case _add:
+		return opWord{op: opAdd}
+	case _sub:
+		return opWord{op: opSub}
+	case _mul:
+		return opWord{op: opMul}
+	case _div:
+		return opWord{op: opDiv}
+	case _mod:
+		return opWord{op: opMod}
+	case _inc:
+		return opWord{op: opInc}
+	case _dec:
+		return opWord{op: opDec}
+	case _op_lt:
+		return opWord{op: opOpLt}
+	case _op_lte:
+		return opWord{op: opOpLte}
+	case _op_gt:
+		return opWord{op: opOpGt}
+	case _op_gte:
+		return opWord{op: opOpGte}
+	case _toNum:
+		return tmpOp(opToNum, v.idx)
+	case _nConst:
+		return tmpOp(opNConst, v.idx)
+	case _nAdd:
+		return tmpOp(opNAdd, v.idx)
+	case _nSub:
+		return tmpOp(opNSub, v.idx)
+	case _nMul:
+		return tmpOp(opNMul, v.idx)
+	case _nDiv:
+		return tmpOp(opNDiv, v.idx)
+	case _nNeg:
+		return tmpOp(opNNeg, v.idx)
+	case _nPlus:
+		return tmpOp(opNPlus, v.idx)
+	case _nCmp:
+		w := tmpOp(opNCmp, v.idx)
+		w.b = uint16(v.op)
+		return w
+	case _nBox:
+		return tmpOp(opNBox, v.idx)
+	case loadNumSlot:
+		return tmpPairOp(opLoadNumSlot, int64(v.abs), v.tmp)
+	case storeNumSlot:
+		if v.pop {
+			return tmpPairOp(opStoreNumSlotP, int64(v.abs), v.tmp)
+		}
+		return tmpPairOp(opStoreNumSlot, int64(v.abs), v.tmp)
+	case loadNumStack:
+		return tmpPairOp(opLoadNumStack, int64(v.idx), v.tmp)
+	case _mulToTmp:
+		return tmpOp(opMulToTmp, v.idx)
+	case _tmpAdd:
+		return tmpOp(opTmpAdd, v.idx)
+	case _tmpSub:
+		return tmpOp(opTmpSub, v.idx)
+	case _tmpAddMul:
+		return tmpOp(opTmpAddMul, v.idx)
+	case _tmpSubMul:
+		return tmpOp(opTmpSubMul, v.idx)
 	}
 	return opWord{}
+}
+
+// tmpOp builds an opWord whose operand is a fusedTmp index. If the index does
+// not fit in int32 the instruction stays generic.
+func tmpOp(op uint16, idx uint32) opWord {
+	if idx > math.MaxInt32 {
+		return opWord{}
+	}
+	return opWord{op: op, a: int32(idx)}
+}
+
+// tmpPairOp builds an opWord for an instruction with a fusedTmp index and a
+// second index: the second goes to a, the tmp index to b. If either does not
+// fit the instruction stays generic.
+func tmpPairOp(op uint16, a int64, tmp uint32) opWord {
+	if a < math.MinInt32 || a > math.MaxInt32 || tmp > math.MaxUint16 {
+		return opWord{}
+	}
+	return opWord{op: op, a: int32(a), b: uint16(tmp)}
 }
 
 // stackOp builds an opWord for a stack-slot instruction. If the index does

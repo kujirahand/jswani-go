@@ -537,3 +537,12 @@ same indices as `code`).
   remaining loop bookkeeping (per-instruction interrupt load,
   pc kept in memory) is the larger prize and is staged for the
   later passes.
+- PR-3: the Issue #21 numeric instructions, the fused tmp
+  instructions and the generic arithmetic/comparison instructions
+  became native opcodes. Non-numeric, BigInt and object-conversion
+  paths delegate back to `exec` before mutating any state, so
+  conversion and exception behaviour stays in one place. Still
+  neutral in benchmarks (Mandelbrot ~106 ms vs main ~107 ms,
+  NBody ~120 ms vs ~118 ms, interleaved, within noise) — the
+  pattern from PR-2 confirms the remaining cost is the loop
+  itself, not the per-instruction dispatch.
