@@ -1732,7 +1732,7 @@ func (s *fromAsyncState) mapAndDefineIter(value Value) {
 		s.closeAndReject(ex.val)
 		return
 	}
-	s.defineIter(mapped) // MUTANT: mapFn results are no longer awaited
+	s.await(mapped, s.defineIter, s.closeAndReject)
 }
 
 // defineIter stores value at index k and continues with the next element.
