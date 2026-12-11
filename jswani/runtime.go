@@ -1480,6 +1480,7 @@ func compileAST(prg *js_ast.Program, strict, inGlobal bool, evalVm *vm) (p *Prog
 	}()
 
 	c.compile(prg, strict, inGlobal, evalVm)
+	c.lowerAll()
 	p = c.p
 	return
 }
