@@ -294,7 +294,7 @@ func (r *Runtime) stringproto_endsWith(call FunctionCall) Value {
 	searchStr := searchString.toString()
 	l := int64(s.Length())
 	var pos int64
-	if posArg := call.Argument(1); posArg != _undefined {
+	if posArg := call.Argument(1); !isUndefinedValue(posArg) {
 		pos = posArg.ToInteger()
 	} else {
 		pos = l
@@ -322,7 +322,7 @@ func (r *Runtime) stringproto_includes(call FunctionCall) Value {
 	}
 	searchStr := searchString.toString()
 	var pos int64
-	if posArg := call.Argument(1); posArg != _undefined {
+	if posArg := call.Argument(1); !isUndefinedValue(posArg) {
 		pos = posArg.ToInteger()
 	} else {
 		pos = 0
@@ -449,7 +449,7 @@ func (r *Runtime) stringproto_normalize(call FunctionCall) Value {
 	r.checkObjectCoercible(call.This)
 	s := call.This.toString()
 	var form string
-	if formArg := call.Argument(0); formArg != _undefined {
+	if formArg := call.Argument(0); !isUndefinedValue(formArg) {
 		form = formArg.toString().toString().String()
 	} else {
 		form = "NFC"
@@ -501,7 +501,7 @@ func (r *Runtime) _stringPad(call FunctionCall, start bool) Value {
 	var filler String
 	var fillerAscii asciiString
 	var fillerUnicode unicodeString
-	if fillString := call.Argument(1); fillString != _undefined {
+	if fillString := call.Argument(1); !isUndefinedValue(fillString) {
 		filler = fillString.toString()
 		if filler.Length() == 0 {
 			return s
@@ -563,7 +563,7 @@ func (r *Runtime) stringproto_repeat(call FunctionCall) Value {
 	r.checkObjectCoercible(call.This)
 	s := call.This.toString()
 	n := call.Argument(0).ToNumber()
-	if n == _positiveInf {
+	if identical(n, _positiveInf) {
 		panic(r.newError(r.getRangeError(), "Invalid count value"))
 	}
 	numInt := n.ToInteger()
@@ -788,7 +788,7 @@ func (r *Runtime) stringproto_slice(call FunctionCall) Value {
 	l := int64(s.Length())
 	start := call.Argument(0).ToInteger()
 	var end int64
-	if arg1 := call.Argument(1); arg1 != _undefined {
+	if arg1 := call.Argument(1); !isUndefinedValue(arg1) {
 		end = arg1.ToInteger()
 	} else {
 		end = l
@@ -837,7 +837,7 @@ func (r *Runtime) stringproto_split(call FunctionCall) Value {
 	s := call.This.toString()
 
 	limit := -1
-	if limitValue != _undefined {
+	if !isUndefinedValue(limitValue) {
 		limit = int(toUint32(limitValue))
 	}
 
@@ -847,7 +847,7 @@ func (r *Runtime) stringproto_split(call FunctionCall) Value {
 		return r.newArrayValues(nil)
 	}
 
-	if separatorValue == _undefined {
+	if isUndefinedValue(separatorValue) {
 		return r.newArrayValues([]Value{s})
 	}
 
@@ -948,7 +948,7 @@ func (r *Runtime) stringproto_startsWith(call FunctionCall) Value {
 	searchStr := searchString.toString()
 	l := int64(s.Length())
 	var pos int64
-	if posArg := call.Argument(1); posArg != _undefined {
+	if posArg := call.Argument(1); !isUndefinedValue(posArg) {
 		pos = posArg.ToInteger()
 	}
 	start := toIntStrict(min(max(pos, 0), l))
@@ -971,7 +971,7 @@ func (r *Runtime) stringproto_substring(call FunctionCall) Value {
 	l := int64(s.Length())
 	intStart := call.Argument(0).ToInteger()
 	var intEnd int64
-	if end := call.Argument(1); end != _undefined {
+	if end := call.Argument(1); !isUndefinedValue(end) {
 		intEnd = end.ToInteger()
 	} else {
 		intEnd = l
@@ -1095,7 +1095,7 @@ func (r *Runtime) stringproto_substr(call FunctionCall) Value {
 	start := call.Argument(0).ToInteger()
 	var length int64
 	sl := int64(s.Length())
-	if arg := call.Argument(1); arg != _undefined {
+	if arg := call.Argument(1); !isUndefinedValue(arg) {
 		length = arg.ToInteger()
 	} else {
 		length = sl

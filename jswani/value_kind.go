@@ -81,6 +81,17 @@ func isNegZeroValue(v Value) bool {
 	return ok && math.Float64bits(float64(f)) == math.Float64bits(math.Copysign(0, -1))
 }
 
+// isFloatZeroValue reports whether v is a valueFloat holding +0 or -0. It is
+// exactly what comparing a Value against the _negativeZero sentinel means today
+// (an IEEE comparison after the dynamic-type check), and is deliberately NOT isNegZeroValue: unnormalized
+// valueFloat(+0) values can be produced (e.g. by _inc/_dec on non-int operands
+// and by parseFloat), and the key-normalization call sites rely on catching
+// both signs so that +0 and -0 hash and compare as the same Map/Set key.
+func isFloatZeroValue(v Value) bool {
+	f, ok := v.(valueFloat)
+	return ok && f == 0
+}
+
 // Accessors.
 
 func asObject(v Value) (*Object, bool) {

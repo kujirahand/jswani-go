@@ -151,7 +151,7 @@ func (r *Runtime) mapProto_getOrInsertComputed(call FunctionCall) Value {
 	}
 	callbackFn := r.toCallable(call.Argument(1))
 	key := call.Argument(0)
-	if key == _negativeZero {
+	if isFloatZeroValue(key) {
 		key = intToValue(0)
 	}
 	if v := mo.m.get(key); v != nil {
@@ -253,7 +253,7 @@ func (r *Runtime) builtin_newMap(args []Value, newTarget *Object) *Object {
 			iter := r.getIterator(arg, nil)
 			i0 := valueInt(0)
 			i1 := valueInt(1)
-			if adder == r.global.mapAdder {
+			if identical(adder, r.global.mapAdder) {
 				iter.iterate(func(item Value) {
 					itemObj := r.toObject(item)
 					k := nilSafe(itemObj.self.getIdx(i0, nil))

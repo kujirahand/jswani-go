@@ -833,3 +833,24 @@ func TestValueSemanticsConcurrentProgram(t *testing.T) {
 		t.Error(e)
 	}
 }
+
+// TestValueSemanticsUnnormalizedPlusZero pins the behaviour of an
+// unnormalized valueFloat(+0). The _inc/_dec default branch and parseFloat can
+// produce a float +0 rather than an int 0 (e.g. incrementing the string "-1").
+// The stage-2 isFloatZeroValue predicate must keep catching both signs of float
+// zero at the Map/Set/Array key-normalization sites, exactly as the old IEEE
+// comparison against the negative-zero sentinel did; a bit-exact -0-only check
+// would break these cases.
+func TestValueSemanticsUnnormalizedPlusZero(t *testing.T) {
+	runValueSemantics(t, []valueSemanticsCase{
+		{"incStringMinusOneIsPlusZero",
+			`var s = "-1"; s++; String(Object.is(s, 0)) + "/" + String(Object.is(s, -0))`,
+			"true/false"},
+		{"plusZeroFloatKeyFindsIntZero",
+			`var s = "-1"; s++; var m = new Map(); m.set(s, "x"); String(m.get(0)) + "/" + String(m.get(-0)) + "/" + String(m.has(0))`,
+			"x/x/true"},
+		{"plusZeroFloatArrayIncludes",
+			`var s = "-1"; s++; String([0].includes(s)) + "/" + String([-0].includes(s))`,
+			"true/true"},
+	})
+}

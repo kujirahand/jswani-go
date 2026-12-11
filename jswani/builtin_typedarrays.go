@@ -112,7 +112,7 @@ func (r *Runtime) arrayBufferProto_slice(call FunctionCall) Value {
 		l := int64(len(b.data))
 		start := relToIdx(call.Argument(0).ToInteger(), l)
 		var stop int64
-		if arg := call.Argument(1); arg != _undefined {
+		if arg := call.Argument(1); !isUndefinedValue(arg) {
 			stop = arg.ToInteger()
 		} else {
 			stop = l
@@ -158,7 +158,7 @@ func (r *Runtime) arrayBufferCopyAndDetach(this, newLength Value) Value {
 		panic(r.NewTypeError("Object is not ArrayBuffer: %s", o))
 	}
 	var newByteLength int
-	if newLength == _undefined {
+	if isUndefinedValue(newLength) {
 		newByteLength = len(b.data)
 	} else {
 		newByteLength = r.toIndex(newLength)
@@ -524,7 +524,7 @@ func (r *Runtime) typedArrayProto_copyWithin(call FunctionCall) Value {
 		var relEnd int64
 		to := toIntStrict(relToIdx(call.Argument(0).ToInteger(), l))
 		from := toIntStrict(relToIdx(call.Argument(1).ToInteger(), l))
-		if end := call.Argument(2); end != _undefined {
+		if end := call.Argument(2); !isUndefinedValue(end) {
 			relEnd = end.ToInteger()
 		} else {
 			relEnd = l
@@ -593,7 +593,7 @@ func (r *Runtime) typedArrayProto_fill(call FunctionCall) Value {
 		}
 		k := toIntStrict(relToIdx(call.Argument(1).ToInteger(), l))
 		var relEnd int64
-		if endArg := call.Argument(2); endArg != _undefined {
+		if endArg := call.Argument(2); !isUndefinedValue(endArg) {
 			relEnd = endArg.ToInteger()
 		} else {
 			relEnd = l
@@ -793,7 +793,7 @@ func (r *Runtime) typedArrayProto_includes(call FunctionCall) Value {
 		searchElement := call.Argument(0)
 		startIdx := toIntStrict(n)
 		if !ta.viewedArrayBuf.ensureNotDetached(false) {
-			if searchElement == _undefined && startIdx < ta.length {
+			if isUndefinedValue(searchElement) && startIdx < ta.length {
 				return valueTrue
 			}
 			return valueFalse
@@ -855,7 +855,7 @@ func (r *Runtime) typedArrayProto_join(call FunctionCall) Value {
 		ta.viewedArrayBuf.ensureNotDetached(true)
 		s := call.Argument(0)
 		var sep String
-		if s != _undefined {
+		if !isUndefinedValue(s) {
 			sep = s.toString()
 		} else {
 			sep = asciiString(",")
@@ -1128,7 +1128,7 @@ func (r *Runtime) typedArrayProto_slice(call FunctionCall) Value {
 		length := int64(ta.length)
 		start := toIntStrict(relToIdx(call.Argument(0).ToInteger(), length))
 		var e int64
-		if endArg := call.Argument(1); endArg != _undefined {
+		if endArg := call.Argument(1); !isUndefinedValue(endArg) {
 			e = endArg.ToInteger()
 		} else {
 			e = length
@@ -1199,7 +1199,7 @@ func (r *Runtime) typedArrayProto_sort(call FunctionCall) Value {
 		ta.viewedArrayBuf.ensureNotDetached(true)
 		var compareFn func(FunctionCall) Value
 
-		if arg := call.Argument(0); arg != _undefined {
+		if arg := call.Argument(0); !isUndefinedValue(arg) {
 			compareFn = r.toCallable(arg)
 		}
 
@@ -1219,7 +1219,7 @@ func (r *Runtime) typedArrayProto_subarray(call FunctionCall) Value {
 		l := int64(ta.length)
 		beginIdx := relToIdx(call.Argument(0).ToInteger(), l)
 		var relEnd int64
-		if endArg := call.Argument(1); endArg != _undefined {
+		if endArg := call.Argument(1); !isUndefinedValue(endArg) {
 			relEnd = endArg.ToInteger()
 		} else {
 			relEnd = l
@@ -1334,7 +1334,7 @@ func (r *Runtime) typedArrayProto_toSorted(call FunctionCall) Value {
 
 	var compareFn func(FunctionCall) Value
 	arg := call.Argument(0)
-	if arg != _undefined {
+	if !isUndefinedValue(arg) {
 		if arg, ok := arg.(*Object); ok {
 			compareFn, _ = arg.self.assertCallable()
 		}
@@ -1366,7 +1366,7 @@ func (r *Runtime) typedArray_from(call FunctionCall) Value {
 	c := r.toObject(call.This)
 	var mapFc func(call FunctionCall) Value
 	thisValue := call.Argument(2)
-	if mapFn := call.Argument(1); mapFn != _undefined {
+	if mapFn := call.Argument(1); !isUndefinedValue(mapFn) {
 		mapFc = r.toCallable(mapFn)
 	}
 	items := call.Argument(0)
@@ -1749,7 +1749,7 @@ func (r *Runtime) parseToBase64Encoding(options Value) *stdbase64.Encoding {
 	alphabetVal := nilSafe(opts.self.getStr("alphabet", nil))
 	// 5. If alphabet is undefined, set alphabet to "base64".
 	alphabet := "base64"
-	if alphabetVal != _undefined {
+	if !isUndefinedValue(alphabetVal) {
 		str, ok := alphabetVal.(String)
 		if ok {
 			alphabet = str.String()

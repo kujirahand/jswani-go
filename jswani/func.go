@@ -389,7 +389,7 @@ func (f *classFuncObject) construct(args []Value, newTarget *Object) *Object {
 		}
 		if f.derived {
 			r := f.val.runtime
-			if ret != _undefined {
+			if !isUndefinedValue(ret) {
 				panic(r.NewTypeError("Derived constructors may only return object or undefined"))
 			}
 			if v := r.vm.stack[r.vm.sp+1]; v != nil { // using residual 'this' value (a bit hacky)

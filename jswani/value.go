@@ -155,7 +155,7 @@ var (
 )
 
 func propGetter(o Value, v Value, r *Runtime) *Object {
-	if v == _undefined {
+	if isUndefinedValue(v) {
 		return nil
 	}
 	if obj, ok := v.(*Object); ok {
@@ -168,7 +168,7 @@ func propGetter(o Value, v Value, r *Runtime) *Object {
 }
 
 func propSetter(o Value, v Value, r *Runtime) *Object {
-	if v == _undefined {
+	if isUndefinedValue(v) {
 		return nil
 	}
 	if obj, ok := v.(*Object); ok {
@@ -221,6 +221,11 @@ func (i valueInt) ToNumber() Value {
 	return i
 }
 
+// SameAs is the leaf SameValue implementation for ints: the direct
+// comparison against other is the definition itself. Routing it through
+// identical() would box the receiver on this hot path (measured
+// +2.0M allocs/op in the ArrayOps benchmark); stage 6 of issue #37
+// rewrites it together with the representation.
 func (i valueInt) SameAs(other Value) bool {
 	return i == other
 }
@@ -698,7 +703,7 @@ func (f valueFloat) ExportType() reflect.Type {
 }
 
 func (f valueFloat) hash(*maphash.Hash) uint64 {
-	if f == _negativeZero {
+	if f == 0 {
 		return 0
 	}
 	return math.Float64bits(float64(f))

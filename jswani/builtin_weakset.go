@@ -68,7 +68,7 @@ func (r *Runtime) builtin_newWeakSet(args []Value, newTarget *Object) *Object {
 		if arg := args[0]; arg != nil && arg != _undefined && arg != _null {
 			adder := wso.getStr("add", nil)
 			stdArr := r.checkStdArray(arg)
-			if adder == r.global.weakSetAdder {
+			if identical(adder, r.global.weakSetAdder) {
 				ir := r.getIterator(arg, nil)
 				if stdArr != nil && ir.nextRes != nil {
 					for _, v := range stdArr.values {

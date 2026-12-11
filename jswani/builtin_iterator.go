@@ -547,7 +547,7 @@ const (
 // getIteratorZipOptions reads the options argument of Iterator.zip() and Iterator.zipKeyed(). The padding option
 // is only read in the "longest" mode.
 func (r *Runtime) getIteratorZipOptions(arg Value) (mode iteratorZipMode, padding *Object) {
-	if arg == _undefined {
+	if isUndefinedValue(arg) {
 		return
 	}
 	options, ok := arg.(*Object)
@@ -711,7 +711,7 @@ func (r *Runtime) iterator_zipKeyed(call FunctionCall) Value {
 	var keys []Value
 	if ex := tryFunc(func() {
 		for item, next := iterateEnumerableProperties(iterables)(); next != nil; item, next = next() {
-			if item.value == _undefined {
+			if isUndefinedValue(item.value) {
 				continue
 			}
 			iters = append(iters, r.getIteratorFlattenable(item.value, false))

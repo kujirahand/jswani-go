@@ -4524,7 +4524,7 @@ var boxThis _boxThis
 
 func (_boxThis) exec(vm *vm) {
 	v := vm.stack[vm.sb]
-	if v == _undefined || v == _null {
+	if isUndefinedValue(v) || isNullValue(v) {
 		vm.stack[vm.sb] = vm.r.globalObject
 	} else {
 		vm.stack[vm.sb] = v.ToObject(vm.r)
@@ -4550,7 +4550,7 @@ var callVariadic _callVariadic
 func (vm *vm) countVariadicArgs() int {
 	count := 0
 	for i := vm.sp - 1; i >= 0; i-- {
-		if vm.stack[i] == variadicMarker {
+		if identical(vm.stack[i], variadicMarker) {
 			return count
 		}
 		count++
@@ -5062,7 +5062,7 @@ func getFuncObject(v Value) *Object {
 		}
 		return o
 	}
-	if v == _undefined || v == _null {
+	if isUndefinedValue(v) || isNullValue(v) {
 		return nil
 	}
 	panic(typeError("Value is not an Object"))
@@ -5356,7 +5356,7 @@ func (j jne) exec(vm *vm) {
 type jdef int32
 
 func (j jdef) exec(vm *vm) {
-	if vm.stack[vm.sp-1] != _undefined {
+	if !isUndefinedValue(vm.stack[vm.sp-1]) {
 		vm.pc += int(j)
 	} else {
 		vm.sp--
@@ -5367,7 +5367,7 @@ func (j jdef) exec(vm *vm) {
 type jdefP int32
 
 func (j jdefP) exec(vm *vm) {
-	if vm.stack[vm.sp-1] != _undefined {
+	if !isUndefinedValue(vm.stack[vm.sp-1]) {
 		vm.pc += int(j)
 	} else {
 		vm.pc++
@@ -5548,7 +5548,7 @@ func cmp(px, py Value) Value {
 			switch {
 			case math.IsNaN(float64(nx)):
 				return _undefined
-			case nx == _negativeInf:
+			case identical(nx, _negativeInf):
 				ret = true
 				goto end
 			}
@@ -5569,7 +5569,7 @@ func cmp(px, py Value) Value {
 			switch {
 			case math.IsNaN(float64(ny)):
 				return _undefined
-			case ny == _positiveInf:
+			case identical(ny, _positiveInf):
 				ret = true
 				goto end
 			}
@@ -5608,7 +5608,7 @@ func (_op_lt) exec(vm *vm) {
 	right := toPrimitiveNumber(vm.stack[vm.sp-1])
 
 	r := cmp(left, right)
-	if r == _undefined {
+	if isUndefinedValue(r) {
 		vm.stack[vm.sp-2] = valueFalse
 	} else {
 		vm.stack[vm.sp-2] = r
@@ -5626,7 +5626,7 @@ func (_op_lte) exec(vm *vm) {
 	right := toPrimitiveNumber(vm.stack[vm.sp-1])
 
 	r := cmp(right, left)
-	if r == _undefined || r == valueTrue {
+	if isUndefinedValue(r) || identical(r, valueTrue) {
 		vm.stack[vm.sp-2] = valueFalse
 	} else {
 		vm.stack[vm.sp-2] = valueTrue
@@ -5645,7 +5645,7 @@ func (_op_gt) exec(vm *vm) {
 	right := toPrimitiveNumber(vm.stack[vm.sp-1])
 
 	r := cmp(right, left)
-	if r == _undefined {
+	if isUndefinedValue(r) {
 		vm.stack[vm.sp-2] = valueFalse
 	} else {
 		vm.stack[vm.sp-2] = r
@@ -5663,7 +5663,7 @@ func (_op_gte) exec(vm *vm) {
 	right := toPrimitiveNumber(vm.stack[vm.sp-1])
 
 	r := cmp(left, right)
-	if r == _undefined || r == valueTrue {
+	if isUndefinedValue(r) || identical(r, valueTrue) {
 		vm.stack[vm.sp-2] = valueFalse
 	} else {
 		vm.stack[vm.sp-2] = valueTrue
@@ -6183,7 +6183,7 @@ var enumerate _enumerate
 
 func (_enumerate) exec(vm *vm) {
 	v := vm.stack[vm.sp-1]
-	if v == _undefined || v == _null {
+	if isUndefinedValue(v) || isNullValue(v) {
 		vm.iterStack = append(vm.iterStack, iterStackItem{f: emptyIter})
 	} else {
 		vm.iterStack = append(vm.iterStack, iterStackItem{f: enumerateRecursive(v.ToObject(vm.r))})
@@ -6400,7 +6400,7 @@ func (_throwAssignToConst) exec(vm *vm) {
 
 func (r *Runtime) copyDataProperties(target, source Value) {
 	targetObj := r.toObject(target)
-	if source == _null || source == _undefined {
+	if isNullValue(source) || isUndefinedValue(source) {
 		return
 	}
 	sourceObj := source.ToObject(r)
@@ -6672,13 +6672,13 @@ func (c *newClass) exec(vm *vm) {
 func (c *newDerivedClass) exec(vm *vm) {
 	var protoParent *Object
 	var superClass *Object
-	if o := vm.stack[vm.sp-1]; o != _null {
+	if o := vm.stack[vm.sp-1]; !isNullValue(o) {
 		if sc, ok := o.(*Object); !ok || sc.self.assertConstructor() == nil {
 			vm.throw(vm.r.NewTypeError("Class extends value is not a constructor or null"))
 			return
 		} else {
 			v := sc.self.getStr("prototype", nil)
-			if v != _null {
+			if !isNullValue(v) {
 				if o, ok := v.(*Object); ok {
 					protoParent = o
 				} else {

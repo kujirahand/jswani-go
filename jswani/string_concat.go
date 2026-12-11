@@ -135,14 +135,14 @@ func (s *concatString) SameAs(other Value) bool {
 }
 
 func (s *concatString) Equals(other Value) bool {
-	if s == other {
+	if identical(s, other) {
 		return true
 	}
 	return s.flatten().Equals(other)
 }
 
 func (s *concatString) StrictEquals(other Value) bool {
-	if s == other {
+	if identical(s, other) {
 		return true
 	}
 	return s.flatten().StrictEquals(other)

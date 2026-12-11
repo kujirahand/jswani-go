@@ -1308,7 +1308,7 @@ repeat:
 	case valueInt:
 		intVal = int64(num)
 	case valueFloat:
-		if v != _negativeZero {
+		if !isFloatZeroValue(v) {
 			if i, ok := floatToInt(float64(num)); ok {
 				intVal = i
 			} else {
@@ -2679,7 +2679,7 @@ func IsNaN(v Value) bool {
 
 // IsInfinity returns true if the supplied is (+/-)Infinity
 func IsInfinity(v Value) bool {
-	return v == _positiveInf || v == _negativeInf
+	return identical(v, _positiveInf) || identical(v, _negativeInf)
 }
 
 func IsNumber(v Value) bool {
