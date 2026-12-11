@@ -574,3 +574,56 @@ main との比較（交互ラウンド、-benchtime=10x。この共有VMは
 複数 Runtime の並行 race テスト、ミューテーションチェック
 （リンクの shape 検査や辞書モード検査を落とすとテストが
 落ちる）。Test262 は PASS 39,243／FAIL 0 を維持。
+
+## 高速化 第11弾・その1: toPropertyKey の fast path（Issue #36、PR-1）
+
+`toPropertyKey` は従来、無条件に `key.ToString()` を呼んでいた。
+`ToString()` がレシーバ自身をそのまま返すプリミティブ型
+（`valueInt`、`valueFloat`、`valueBool`、`valueNull`、
+`valueUndefined`、`*valueBigInt`、`*Symbol`、`asciiString`、
+`unicodeString`、`*importedString`）では、その呼び出しが
+interface 化済みの `Value` を捨てて具体型から interface へ
+再変換するため、Go の interface キャッシュ範囲（-256..1023）
+外の整数のたびに新しいボックスを確保していた。プロファイル
+では NSieve のアロケーションの 51.4% がこの経路だった。
+現在はこれらの型では引数をそのまま返し、それ以外は従来
+どおり `ToString()` にフォールバックする。対象には
+`*Object`（toPrimitive を通る）と `*concatString`（その
+`ToString()` は自身ではなく左オペランドを返す場合がある
+ため意図的に除外）も含まれない。意味論は変わらない: 結果は
+従来と同じ値であり、プロパティアクセサ群（get/set/setOwn/
+getOwnProp/defineOwnProperty）はもともとその値を型で分岐
+している（`valueInt` は添字経路、`*Symbol` はシンボル経路、
+それ以外は `.string()` 経由）。全呼び出し元（VM 命令、
+`builtin_object.go`、`builtin_reflect.go`、`groupBy`）を
+監査し、返り値が従来の `ToString()` の結果と異なる値である
+ことに依存する箇所は無かった。
+
+main（fedadee）との比較、`-benchmem -benchtime=5x`、各2
+ラウンド（アロケーションは決定的でラウンド間で同一。
+壁時計はこの共有VMではノイズが大きい）:
+
+- NSieve: 2,060,459 → 1,139,453 allocs/op（-44.7%）、
+  49,184,976 → 41,783,936 B/op（-15.0%）。残りの
+  アロケーションは値の生成側（`intToValue`）が支配的で、
+  そちらは別の経路。
+- ArrayOps: 2,959,899 → 2,948,114 allocs/op（-0.4%）。
+  このスイートのキーは大半が別の経路を通るため PR-1 では
+  ほぼ動かない。ArrayOps を狙うのは append ガード（PR-2）
+  の方。
+
+正しさの担保: `jswani/tests/topropertykey_test.go` に
+意味論テスト11グループ（キャッシュ範囲外の大きい添字、
+2^32-1 の配列添字境界、1.0 / -0 / 1.5 の浮動小数キー、
+Symbol キーと BigInt キー、従来経路を通るオブジェクト
+キー、Reflect / defineProperty / 計算済みキー）。
+ミューテーションチェック: fast path を外すと NSieve の
+アロケーションが 2,060,472 に戻る（アロケーション計測で
+検出。意味論テストはどちらの状態でも合格する――意味論が
+本当に不変ならそうあるべき）、`valueInt` だけを落としても
+ベースライン全体が戻る、`*Object` を fast path に加える
+mutant はオブジェクトキーのテストで検出される。
+`*concatString` を加える mutant はテストを生き残ったが、
+その `ToString()` は無条件の自己返しではないため、除外は
+維持する（除外のコストは無視できる）。Test262 は
+PASS 39,243／FAIL 0 を維持。
