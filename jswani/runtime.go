@@ -2944,9 +2944,36 @@ func (r *Runtime) getAsyncIterator(obj Value) *iteratorRecord {
 	return r.createAsyncFromSyncIterator(r.getIterator(obj, nil))
 }
 
-// createAsyncFromSyncIterator implements CreateAsyncFromSyncIterator. The iterator object is only accessible
-// by for-await, so it only needs a 'return' method, 'next' is stored in the record.
+// createAsyncFromSyncIterator implements CreateAsyncFromSyncIterator. The iterator object has next, return and
+// throw methods (yield* uses them), the record additionally keeps 'next' for the for-await fast path.
 func (r *Runtime) createAsyncFromSyncIterator(syncIter *iteratorRecord) *iteratorRecord {
+	// The sync iterator is closed by calling its 'return' method directly rather than via syncIter.returnIter(),
+	// which would clear the record.
+	syncObj := syncIter.iterator
+	syncNext := syncIter.next
+
+	toIterResult := func(v Value) *Object {
+		if o, ok := v.(*Object); ok {
+			return o
+		}
+		panic(r.NewTypeError("iterator result is not an object"))
+	}
+	// the optional argument that is forwarded to the sync iterator
+	syncArgs := func(call FunctionCall) []Value {
+		if len(call.Arguments) > 0 {
+			return call.Arguments[:1]
+		}
+		return nil
+	}
+	// IteratorClose with a throw completion: any errors from return() are ignored.
+	closeSync := func() {
+		_ = r.vm.try(func() {
+			if method := toMethod(syncObj.self.getStr("return", nil)); method != nil {
+				method(FunctionCall{This: syncObj})
+			}
+		})
+	}
+
 	// AsyncFromSyncIteratorContinuation. Closing the sync iterator on rejection ignores any errors from return().
 	continuation := func(result *Object, pcap *promiseCapability, closeOnRejection bool) {
 		done := iteratorComplete(result)
@@ -2957,7 +2984,7 @@ func (r *Runtime) createAsyncFromSyncIterator(syncIter *iteratorRecord) *iterato
 			valueWrapper = r.promiseResolve(r.getPromise(), value)
 		}); ex != nil {
 			if closeOnRejection {
-				_ = r.vm.try(syncIter.returnIter)
+				closeSync()
 			}
 			panic(ex)
 		}
@@ -2967,36 +2994,54 @@ func (r *Runtime) createAsyncFromSyncIterator(syncIter *iteratorRecord) *iterato
 		var onRejected Value = _undefined
 		if closeOnRejection {
 			onRejected = r.newNativeFunc(func(call FunctionCall) Value {
-				_ = r.vm.try(syncIter.returnIter)
+				closeSync()
 				panic(call.Argument(0))
 			}, "", 1)
 		}
 		r.performPromiseThen(valueWrapper.self.(*Promise), onFulfilled, onRejected, pcap)
 	}
 
-	next := func(FunctionCall) Value {
+	next := func(call FunctionCall) Value {
 		pcap := r.newPromiseCapability(r.getPromise())
 		pcap.try(func() {
-			if syncIter.next == nil {
+			if syncNext == nil {
 				panic(r.NewTypeError("iterator.next is not a function"))
 			}
-			continuation(r.toObject(syncIter.next(FunctionCall{This: syncIter.iterator})), pcap, true)
+			continuation(toIterResult(syncNext(FunctionCall{This: syncObj, Arguments: syncArgs(call)})), pcap, true)
 		})
 		return pcap.promise
 	}
-	ret := func(FunctionCall) Value {
+	ret := func(call FunctionCall) Value {
 		pcap := r.newPromiseCapability(r.getPromise())
 		pcap.try(func() {
-			if method := toMethod(syncIter.iterator.self.getStr("return", nil)); method != nil {
-				continuation(r.toObject(method(FunctionCall{This: syncIter.iterator})), pcap, false)
+			if method := toMethod(syncObj.self.getStr("return", nil)); method != nil {
+				continuation(toIterResult(method(FunctionCall{This: syncObj, Arguments: syncArgs(call)})), pcap, false)
 			} else {
-				pcap.resolve(r.createIterResultObject(_undefined, true))
+				pcap.resolve(r.createIterResultObject(call.Argument(0), true))
 			}
+		})
+		return pcap.promise
+	}
+	throw := func(call FunctionCall) Value {
+		pcap := r.newPromiseCapability(r.getPromise())
+		pcap.try(func() {
+			if method := toMethod(syncObj.self.getStr("throw", nil)); method != nil {
+				continuation(toIterResult(method(FunctionCall{This: syncObj, Arguments: syncArgs(call)})), pcap, true)
+				return
+			}
+			// The caller is not going to close the sync iterator, so do it here. An error from return() takes
+			// precedence over the TypeError.
+			if method := toMethod(syncObj.self.getStr("return", nil)); method != nil {
+				toIterResult(method(FunctionCall{This: syncObj}))
+			}
+			panic(r.NewTypeError("The iterator does not provide a 'throw' method"))
 		})
 		return pcap.promise
 	}
 	iter := r.NewObject()
-	iter.self._putProp("return", r.newNativeFunc(ret, "return", 0), true, false, true)
+	iter.self._putProp("next", r.newNativeFunc(next, "next", 1), true, false, true)
+	iter.self._putProp("return", r.newNativeFunc(ret, "return", 1), true, false, true)
+	iter.self._putProp("throw", r.newNativeFunc(throw, "throw", 1), true, false, true)
 	return &iteratorRecord{iterator: iter, next: next}
 }
 

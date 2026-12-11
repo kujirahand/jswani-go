@@ -3638,16 +3638,13 @@ func (e *compiledAwaitExpression) emitGetter(putOnStack bool) {
 
 func (e *compiledYieldExpression) emitGetter(putOnStack bool) {
 	asyncGen := e.c.inAsyncGenerator()
-	if asyncGen && e.delegate {
-		e.c.throwSyntaxError(e.offset, "yield* in async generators is not supported yet")
-	}
 	if e.arg != nil {
 		e.arg.emitGetter(true)
 	} else {
 		e.c.emit(loadUndef)
 	}
-	if asyncGen {
-		// AsyncGeneratorYield(? Await(value))
+	if asyncGen && !e.delegate {
+		// AsyncGeneratorYield(? Await(value)). yield* does its awaits in asyncGeneratorObject.delegateStep.
 		e.c.emit(await)
 	}
 	if putOnStack {

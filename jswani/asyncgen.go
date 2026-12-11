@@ -32,8 +32,9 @@ type asyncGeneratorObject struct {
 	baseObject
 	gen        generator
 	state      asyncGenState
-	wantsValue bool              // suspended at yieldRes
+	wantsValue bool              // suspended at yieldRes / yieldDelegateRes
 	queue      []asyncGenRequest // head = queue[0]
+	delegated  *iteratorRecord   // async iterator of an active yield*
 }
 
 // awaitValue implements Await(v) for native code: it resolves v with %Promise% and calls onFulfilled or
@@ -124,25 +125,157 @@ func (g *asyncGeneratorObject) resumeNext() {
 	r := g.val.runtime
 	switch req.typ {
 	case completionNormal:
+		if g.delegated != nil {
+			g.delegateStep(completionNormal, req.value)
+			return
+		}
 		v := req.value
 		if !g.wantsValue {
 			v = nil
 		}
 		g.handleStep(g.gen.next(v))
 	case completionThrow:
+		if g.delegated != nil {
+			g.delegateStep(completionThrow, req.value)
+			return
+		}
 		g.handleStep(g.gen.nextThrow(req.value))
 	case completionReturn:
 		r.awaitValue(req.value, func(v Value) {
+			if g.delegated != nil {
+				g.delegateStep(completionReturn, v)
+				return
+			}
 			g.handleStep(g.gen.resumeReturn(v))
 		}, func(reason Value) {
+			if g.delegated != nil {
+				// the rejection is delivered to the inner iterator as a throw completion
+				g.delegateStep(completionThrow, reason)
+				return
+			}
 			g.handleStep(g.gen.nextThrow(reason))
 		})
 	}
 }
 
+// delegation modes of delegateStep
+const (
+	delegateAwaitResult   = iota // await the result of the inner next/throw/return call
+	delegateCloseForThrow        // the inner iterator has no 'throw': await the result of its return()
+	delegateAwaitReturn          // the inner iterator has no 'return': await the value
+	delegateNoThrowError         // the inner iterator has no 'throw' and no 'return'
+)
+
+// delegateStep performs one step of the async case of yield* (the inner iterator is g.delegated). It is called
+// in the executing state, with the request at the head of the queue still pending.
+func (g *asyncGeneratorObject) delegateStep(typ completionType, v Value) {
+	r := g.val.runtime
+	rec := g.delegated
+	iter := rec.iterator
+	mode := delegateAwaitResult
+	var inner Value
+	ex := r.vm.try(func() {
+		switch typ {
+		case completionNormal:
+			if rec.next == nil {
+				panic(r.NewTypeError("iterator.next is not a function"))
+			}
+			inner = rec.next(FunctionCall{This: iter, Arguments: []Value{v}})
+		case completionThrow:
+			if method := toMethod(iter.self.getStr("throw", nil)); method != nil {
+				inner = method(FunctionCall{This: iter, Arguments: []Value{v}})
+				return
+			}
+			// The generator is not going to call the iterator again, so close it.
+			g.delegated = nil
+			if method := toMethod(iter.self.getStr("return", nil)); method != nil {
+				mode = delegateCloseForThrow
+				inner = method(FunctionCall{This: iter})
+			} else {
+				mode = delegateNoThrowError
+			}
+		case completionReturn:
+			method := toMethod(iter.self.getStr("return", nil))
+			if method == nil {
+				g.delegated = nil
+				mode = delegateAwaitReturn
+				inner = v
+				return
+			}
+			inner = method(FunctionCall{This: iter, Arguments: []Value{v}})
+		}
+	})
+	if ex != nil {
+		g.delegated = nil
+		g.handleStep(g.gen.nextThrow(ex.val))
+		return
+	}
+
+	throwIntoGenerator := func(reason Value) {
+		g.delegated = nil
+		g.handleStep(g.gen.nextThrow(reason))
+	}
+	switch mode {
+	case delegateNoThrowError:
+		throwIntoGenerator(r.NewTypeError("The iterator does not provide a 'throw' method"))
+	case delegateAwaitReturn:
+		r.awaitValue(inner, func(v Value) {
+			g.handleStep(g.gen.resumeReturn(v))
+		}, throwIntoGenerator)
+	case delegateCloseForThrow:
+		r.awaitValue(inner, func(res Value) {
+			if _, ok := res.(*Object); !ok {
+				throwIntoGenerator(r.NewTypeError("iterator.return() did not return an object"))
+				return
+			}
+			throwIntoGenerator(r.NewTypeError("The iterator does not provide a 'throw' method"))
+		}, throwIntoGenerator)
+	default:
+		r.awaitValue(inner, func(res Value) {
+			g.delegateResult(typ, res)
+		}, throwIntoGenerator)
+	}
+}
+
+// delegateResult processes the awaited result of an inner next/throw/return call.
+func (g *asyncGeneratorObject) delegateResult(typ completionType, res Value) {
+	r := g.val.runtime
+	obj, ok := res.(*Object)
+	if !ok {
+		g.delegated = nil
+		g.handleStep(g.gen.nextThrow(r.NewTypeError("iterator result is not an object")))
+		return
+	}
+	var done bool
+	var value Value
+	if ex := r.vm.try(func() {
+		done = iteratorComplete(obj)
+		value = iteratorValue(obj)
+	}); ex != nil {
+		g.delegated = nil
+		g.handleStep(g.gen.nextThrow(ex.val))
+		return
+	}
+	if !done {
+		// AsyncGeneratorYield: the value is not awaited again
+		g.yieldValue(value)
+		return
+	}
+	g.delegated = nil
+	if typ == completionReturn {
+		g.handleStep(g.gen.resumeReturn(value))
+		return
+	}
+	if !g.wantsValue {
+		value = nil
+	}
+	g.handleStep(g.gen.next(value))
+}
+
 // handleStep processes the outcome of running the body until it yields, awaits or completes.
 func (g *asyncGeneratorObject) handleStep(res Value, rt resultType, ex *Exception) {
 	if ex != nil {
+		g.delegated = nil
 		g.state = asyncGenStateDrainingQueue
 		g.completeStep(completionThrow, ex.val, true)
 		g.drainQueue()
@@ -163,6 +296,17 @@ func (g *asyncGeneratorObject) handleStep(res Value, rt resultType, ex *Exceptio
 	case resultYield, resultYieldRes:
 		g.wantsValue = rt == resultYieldRes
 		g.yieldValue(res)
+	case resultYieldDelegate, resultYieldDelegateRes:
+		g.wantsValue = rt == resultYieldDelegateRes
+		var rec *iteratorRecord
+		if ex := g.val.runtime.vm.try(func() {
+			rec = g.val.runtime.getAsyncIterator(res)
+		}); ex != nil {
+			g.handleStep(g.gen.nextThrow(ex.val))
+			return
+		}
+		g.delegated = rec
+		g.delegateStep(completionNormal, _undefined)
 	default:
 		panic(g.val.runtime.NewTypeError("Runtime bug: unexpected result type in async generator: %v", rt))
 	}
