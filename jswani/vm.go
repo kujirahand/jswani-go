@@ -761,6 +761,9 @@ func (vm *vm) run() {
 		if pc < 0 || pc >= len(vm.prg.code) {
 			break
 		}
+		if opcountEnabled {
+			countOp(vm.prg.code[pc])
+		}
 		vm.prg.code[pc].exec(vm)
 	}
 
@@ -793,6 +796,9 @@ func (vm *vm) runWithProfiler() bool {
 		pc := vm.pc
 		if pc < 0 || pc >= len(vm.prg.code) {
 			break
+		}
+		if opcountEnabled {
+			countOp(vm.prg.code[pc])
 		}
 		vm.prg.code[pc].exec(vm)
 		req := atomic.LoadInt32(&pt.req)
