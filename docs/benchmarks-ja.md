@@ -1004,3 +1004,16 @@ Codex Sol が見つけて本PRで修正した実際の落とし穴が1件ある�
 - Test262: PASS 39,243 / FAIL 0
 - Codex Sol レビュー: 全カテゴリ（誤検出の流れ、評価順序・nil の意味論、二重変換、複合リテラル・可変長・map キーの同一性）で指摘なし
 - 実装メモ: Claude Code Sonnet は着手前にセッション上限に達したため、定石のフォールバックとして生成側のレビュー支援を Codex Terra に切り替え、機械的な適用は決定的書き換えツールで行い、監督側が監査再実行・ビルド・全テスト・Test262・ベンチで検証した
+
+## 値表現の段階4b: 暗黙変換の明示化、ビルトイン層その2＋モジュール層（Issue #37）
+
+段階4の2本目。builtin_promise/iterator/global/set/map/object/function/reflect/symbol/weakmap/weakset/proxy/asyncgenerator と modules/modules_namespace の監査383件（式としては381件）を、同じ監査駆動の決定的書き換えで段階1の構築子へ置き換え、監査の再実行で検証した（対象15ファイルの残件0。段階4c の残りは423件で、value.go の固定した実装本体4件を含む）。
+
+ミューテーションテスト: 包んだ箇所への mutant 4件（Promise の結果→undefined、Object のプロトタイプ→null、iterator の `This`→nil オブジェクト、グローバルの `Object` プロパティ→`Function` オブジェクト）。全てユニットテストのみで検出した。
+
+結果（`just bench`、全16本の合計。基準線は段階4a完了後）:
+
+- jswani の allocs/op: 14,360,555 → 14,360,575（合計 +20。ベンチ単体の変動は最大8で、ノイズの範囲。体系的な悪化なし）
+- 時間の goja 比は今回の実行で x1.26（共有VMのノイズ）
+- Test262: PASS 39,243 / FAIL 0
+- Codex Sol レビュー: 指摘なし。`valObj(nil)` が従来の暗黙変換と同じ型付き nil の interface 挙動を保つこと、数値の二重変換が符号付きゼロと NaN ペイロードを保つことを明示的に確認した

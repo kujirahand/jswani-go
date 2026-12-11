@@ -23,7 +23,7 @@ func (r *Runtime) builtin_symbol(call FunctionCall) Value {
 	if arg := call.Argument(0); !IsUndefined(arg) {
 		desc = arg.toString()
 	}
-	return newSymbol(desc)
+	return valSym(newSymbol(desc))
 }
 
 func (r *Runtime) symbolproto_tostring(call FunctionCall) Value {
@@ -40,7 +40,7 @@ func (r *Runtime) symbolproto_tostring(call FunctionCall) Value {
 	if sym == nil {
 		panic(r.NewTypeError("Method Symbol.prototype.toString is called on incompatible receiver"))
 	}
-	return sym.descriptiveString()
+	return valStr(sym.descriptiveString())
 }
 
 func (r *Runtime) symbolproto_valueOf(call FunctionCall) Value {
@@ -52,7 +52,7 @@ func (r *Runtime) symbolproto_valueOf(call FunctionCall) Value {
 	if obj, ok := asObject(call.This); ok {
 		if v, ok := obj.self.(*primitiveValueObject); ok {
 			if sym, ok := asSymbol(v.pValue); ok {
-				return sym
+				return valSym(sym)
 			}
 		}
 	}
@@ -64,14 +64,14 @@ func (r *Runtime) symbol_for(call FunctionCall) Value {
 	key := call.Argument(0).toString()
 	keyStr := key.string()
 	if v := r.symbolRegistry[keyStr]; v != nil {
-		return v
+		return valSym(v)
 	}
 	if r.symbolRegistry == nil {
 		r.symbolRegistry = make(map[unistring.String]*Symbol)
 	}
 	v := newSymbol(key)
 	r.symbolRegistry[keyStr] = v
-	return v
+	return valSym(v)
 }
 
 // isRegisteredSymbol reports whether s is in the GlobalSymbolRegistry, i.e. was created by Symbol.for().
@@ -88,7 +88,7 @@ func (r *Runtime) symbol_keyfor(call FunctionCall) Value {
 	}
 	for key, s := range r.symbolRegistry {
 		if s == sym {
-			return stringValueFromRaw(key)
+			return valStr(stringValueFromRaw(key))
 		}
 	}
 	return _undefined
@@ -117,18 +117,18 @@ func (r *Runtime) createSymbolProto(val *Object) objectImpl {
 	}
 	o.init()
 
-	o._putProp("constructor", r.getSymbol(), true, false, true)
-	o.setOwnStr("description", &valueProperty{
+	o._putProp("constructor", valObj(r.getSymbol()), true, false, true)
+	o.setOwnStr("description", valProp(&valueProperty{
 		configurable: true,
 		getterFunc: r.newNativeFunc(func(call FunctionCall) Value {
-			return r.thisSymbolValue(call.This).desc
+			return valStr(r.thisSymbolValue(call.This).desc)
 		}, "get description", 0),
 		accessor: true,
-	}, false)
-	o._putProp("toString", r.newNativeFunc(r.symbolproto_tostring, "toString", 0), true, false, true)
-	o._putProp("valueOf", r.newNativeFunc(r.symbolproto_valueOf, "valueOf", 0), true, false, true)
-	o._putSym(SymToPrimitive, valueProp(r.newNativeFunc(r.symbolproto_valueOf, "[Symbol.toPrimitive]", 1), false, false, true))
-	o._putSym(SymToStringTag, valueProp(newStringValue("Symbol"), false, false, true))
+	}), false)
+	o._putProp("toString", valObj(r.newNativeFunc(r.symbolproto_tostring, "toString", 0)), true, false, true)
+	o._putProp("valueOf", valObj(r.newNativeFunc(r.symbolproto_valueOf, "valueOf", 0)), true, false, true)
+	o._putSym(SymToPrimitive, valueProp(valObj(r.newNativeFunc(r.symbolproto_valueOf, "[Symbol.toPrimitive]", 1)), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(newStringValue("Symbol")), false, false, true))
 
 	return o
 }
@@ -138,8 +138,8 @@ func (r *Runtime) createSymbol(val *Object) objectImpl {
 		panic(r.NewTypeError("Symbol is not a constructor"))
 	}, r.getSymbolPrototype(), "Symbol", _positiveZero)
 
-	o._putProp("for", r.newNativeFunc(r.symbol_for, "for", 1), true, false, true)
-	o._putProp("keyFor", r.newNativeFunc(r.symbol_keyfor, "keyFor", 1), true, false, true)
+	o._putProp("for", valObj(r.newNativeFunc(r.symbol_for, "for", 1)), true, false, true)
+	o._putProp("keyFor", valObj(r.newNativeFunc(r.symbol_keyfor, "keyFor", 1)), true, false, true)
 
 	for _, s := range []*Symbol{
 		SymAsyncIterator,
@@ -158,7 +158,7 @@ func (r *Runtime) createSymbol(val *Object) objectImpl {
 	} {
 		n := s.desc.(asciiString)
 		n = n[len("Symbol."):]
-		o._putProp(unistring.String(n), s, false, false, false)
+		o._putProp(unistring.String(n), valSym(s), false, false, false)
 	}
 
 	return o

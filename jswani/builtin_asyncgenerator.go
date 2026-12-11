@@ -13,7 +13,7 @@ func (r *Runtime) asyncGeneratorFromThis(this Value, method string) (*asyncGener
 			return gen, pcap
 		}
 	}
-	pcap.reject(r.NewTypeError("Method [AsyncGenerator].prototype.%s called on incompatible receiver", method))
+	pcap.reject(valObj(r.NewTypeError("Method [AsyncGenerator].prototype.%s called on incompatible receiver", method)))
 	return nil, pcap
 }
 
@@ -22,7 +22,7 @@ func (r *Runtime) builtin_asyncgenproto_next(call FunctionCall) Value {
 	if gen != nil {
 		gen.next(call.Argument(0), pcap)
 	}
-	return pcap.promise
+	return valObj(pcap.promise)
 }
 
 func (r *Runtime) builtin_asyncgenproto_return(call FunctionCall) Value {
@@ -30,7 +30,7 @@ func (r *Runtime) builtin_asyncgenproto_return(call FunctionCall) Value {
 	if gen != nil {
 		gen._return(call.Argument(0), pcap)
 	}
-	return pcap.promise
+	return valObj(pcap.promise)
 }
 
 func (r *Runtime) builtin_asyncgenproto_throw(call FunctionCall) Value {
@@ -38,15 +38,15 @@ func (r *Runtime) builtin_asyncgenproto_throw(call FunctionCall) Value {
 	if gen != nil {
 		gen.throw(call.Argument(0), pcap)
 	}
-	return pcap.promise
+	return valObj(pcap.promise)
 }
 
 func (r *Runtime) createAsyncIteratorProto(val *Object) objectImpl {
 	o := newBaseObjectObj(val, r.global.ObjectPrototype, classObject)
 
-	o._putSym(SymAsyncIterator, valueProp(r.newNativeFunc(func(call FunctionCall) Value {
+	o._putSym(SymAsyncIterator, valueProp(valObj(r.newNativeFunc(func(call FunctionCall) Value {
 		return call.This
-	}, "[Symbol.asyncIterator]", 0), true, false, true))
+	}, "[Symbol.asyncIterator]", 0)), true, false, true))
 
 	return o
 }
@@ -64,12 +64,12 @@ func (r *Runtime) getAsyncIteratorPrototype() *Object {
 func (r *Runtime) createAsyncGeneratorProto(val *Object) objectImpl {
 	o := newBaseObjectObj(val, r.getAsyncIteratorPrototype(), classObject)
 
-	o._putProp("constructor", r.getAsyncGeneratorFunctionPrototype(), false, false, true)
-	o._putProp("next", r.newNativeFunc(r.builtin_asyncgenproto_next, "next", 1), true, false, true)
-	o._putProp("return", r.newNativeFunc(r.builtin_asyncgenproto_return, "return", 1), true, false, true)
-	o._putProp("throw", r.newNativeFunc(r.builtin_asyncgenproto_throw, "throw", 1), true, false, true)
+	o._putProp("constructor", valObj(r.getAsyncGeneratorFunctionPrototype()), false, false, true)
+	o._putProp("next", valObj(r.newNativeFunc(r.builtin_asyncgenproto_next, "next", 1)), true, false, true)
+	o._putProp("return", valObj(r.newNativeFunc(r.builtin_asyncgenproto_return, "return", 1)), true, false, true)
+	o._putProp("throw", valObj(r.newNativeFunc(r.builtin_asyncgenproto_throw, "throw", 1)), true, false, true)
 
-	o._putSym(SymToStringTag, valueProp(asciiString(classAsyncGenerator), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classAsyncGenerator)), false, false, true))
 
 	return o
 }
@@ -87,9 +87,9 @@ func (r *Runtime) getAsyncGeneratorPrototype() *Object {
 func (r *Runtime) createAsyncGeneratorFunctionProto(val *Object) objectImpl {
 	o := newBaseObjectObj(val, r.getFunctionPrototype(), classObject)
 
-	o._putProp("constructor", r.getAsyncGeneratorFunction(), false, false, true)
-	o._putProp("prototype", r.getAsyncGeneratorPrototype(), false, false, true)
-	o._putSym(SymToStringTag, valueProp(asciiString(classAsyncGeneratorFunction), false, false, true))
+	o._putProp("constructor", valObj(r.getAsyncGeneratorFunction()), false, false, true)
+	o._putProp("prototype", valObj(r.getAsyncGeneratorPrototype()), false, false, true)
+	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classAsyncGeneratorFunction)), false, false, true))
 
 	return o
 }

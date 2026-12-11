@@ -506,7 +506,7 @@ func (r *Runtime) continueDynamicImport(promiseCapability *promiseCapability, re
 				switch x1 := err.(type) {
 				case *CompilerSyntaxError:
 					err = &Exception{
-						val: r.builtin_new(r.getSyntaxError(), []Value{newStringValue(x1.Error())}),
+						val: valObj(r.builtin_new(r.getSyntaxError(), []Value{valStr(newStringValue(x1.Error()))})),
 					}
 				case *CompilerReferenceError:
 					err = &Exception{
@@ -520,7 +520,7 @@ func (r *Runtime) continueDynamicImport(promiseCapability *promiseCapability, re
 		evaluationPromise := module.Evaluate(r)
 		onFullfill := r.ToValue(func(call FunctionCall) Value {
 			namespace := r.NamespaceObjectFor(module)
-			promiseCapability.resolve(namespace)
+			promiseCapability.resolve(valObj(namespace))
 			return nil
 		})
 		r.performPromiseThen(evaluationPromise, onFullfill, rejectionClosure, nil)

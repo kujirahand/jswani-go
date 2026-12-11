@@ -13,7 +13,7 @@ func (r *Runtime) weakSetProto_add(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	wso, ok := thisObj.self.(*weakSetObject)
 	if !ok {
-		panic(r.NewTypeError("Method WeakSet.prototype.add called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method WeakSet.prototype.add called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	wso.s.set(r.weakSetValueRefs(call.Argument(0)), nil)
 	return call.This
@@ -23,7 +23,7 @@ func (r *Runtime) weakSetProto_delete(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	wso, ok := thisObj.self.(*weakSetObject)
 	if !ok {
-		panic(r.NewTypeError("Method WeakSet.prototype.delete called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method WeakSet.prototype.delete called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	if wso.s.remove(r.getWeakMapRefs(call.Argument(0), false)) {
 		return valueTrue
@@ -35,7 +35,7 @@ func (r *Runtime) weakSetProto_has(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	wso, ok := thisObj.self.(*weakSetObject)
 	if !ok {
-		panic(r.NewTypeError("Method WeakSet.prototype.has called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method WeakSet.prototype.has called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	if wso.s.has(r.getWeakMapRefs(call.Argument(0), false)) {
 		return valueTrue
@@ -68,7 +68,7 @@ func (r *Runtime) builtin_newWeakSet(args []Value, newTarget *Object) *Object {
 		if arg := args[0]; !isEmptyValue(arg) && !isUndefinedValue(arg) && !isNullValue(arg) {
 			adder := wso.getStr("add", nil)
 			stdArr := r.checkStdArray(arg)
-			if identical(adder, r.global.weakSetAdder) {
+			if identical(adder, valObj(r.global.weakSetAdder)) {
 				ir := r.getIterator(arg, nil)
 				if stdArr != nil && ir.nextRes != nil {
 					for _, v := range stdArr.values {
@@ -87,11 +87,11 @@ func (r *Runtime) builtin_newWeakSet(args []Value, newTarget *Object) *Object {
 				ir := r.getIterator(arg, nil)
 				if stdArr != nil && ir.nextRes != nil {
 					for _, item := range stdArr.values {
-						adderFn(FunctionCall{This: o, Arguments: []Value{item}})
+						adderFn(FunctionCall{This: valObj(o), Arguments: []Value{item}})
 					}
 				} else {
 					ir.iterate(func(item Value) {
-						adderFn(FunctionCall{This: o, Arguments: []Value{item}})
+						adderFn(FunctionCall{This: valObj(o), Arguments: []Value{item}})
 					})
 				}
 			}
@@ -103,13 +103,13 @@ func (r *Runtime) builtin_newWeakSet(args []Value, newTarget *Object) *Object {
 func (r *Runtime) createWeakSetProto(val *Object) objectImpl {
 	o := newBaseObjectObj(val, r.global.ObjectPrototype, classObject)
 
-	o._putProp("constructor", r.global.WeakSet, true, false, true)
+	o._putProp("constructor", valObj(r.global.WeakSet), true, false, true)
 	r.global.weakSetAdder = r.newNativeFunc(r.weakSetProto_add, "add", 1)
-	o._putProp("add", r.global.weakSetAdder, true, false, true)
-	o._putProp("delete", r.newNativeFunc(r.weakSetProto_delete, "delete", 1), true, false, true)
-	o._putProp("has", r.newNativeFunc(r.weakSetProto_has, "has", 1), true, false, true)
+	o._putProp("add", valObj(r.global.weakSetAdder), true, false, true)
+	o._putProp("delete", valObj(r.newNativeFunc(r.weakSetProto_delete, "delete", 1)), true, false, true)
+	o._putProp("has", valObj(r.newNativeFunc(r.weakSetProto_has, "has", 1)), true, false, true)
 
-	o._putSym(SymToStringTag, valueProp(asciiString(classWeakSet), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classWeakSet)), false, false, true))
 
 	return o
 }

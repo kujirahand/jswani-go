@@ -35,7 +35,7 @@ func (o *mapIterObject) nextResult(Value) (Value, bool) {
 	case iterationKindValue:
 		result = entry.value
 	default:
-		result = o.val.runtime.newArrayValues([]Value{entry.key, entry.value})
+		result = valObj(o.val.runtime.newArrayValues([]Value{entry.key, entry.value}))
 	}
 
 	return result, true
@@ -106,7 +106,7 @@ func (r *Runtime) mapProto_clear(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	mo, ok := thisObj.self.(*mapObject)
 	if !ok {
-		panic(r.NewTypeError("Method Map.prototype.clear called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method Map.prototype.clear called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 
 	mo.m.clear()
@@ -118,7 +118,7 @@ func (r *Runtime) mapProto_delete(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	mo, ok := thisObj.self.(*mapObject)
 	if !ok {
-		panic(r.NewTypeError("Method Map.prototype.delete called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method Map.prototype.delete called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 
 	return r.toBoolean(mo.m.remove(call.Argument(0)))
@@ -128,7 +128,7 @@ func (r *Runtime) mapProto_get(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	mo, ok := thisObj.self.(*mapObject)
 	if !ok {
-		panic(r.NewTypeError("Method Map.prototype.get called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method Map.prototype.get called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 
 	return nilSafe(mo.m.get(call.Argument(0)))
@@ -138,7 +138,7 @@ func (r *Runtime) mapProto_getOrInsert(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	mo, ok := thisObj.self.(*mapObject)
 	if !ok {
-		panic(r.NewTypeError("Method Map.prototype.getOrInsert called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method Map.prototype.getOrInsert called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	return mo.m.getOrInsert(call.Argument(0), call.Argument(1))
 }
@@ -147,7 +147,7 @@ func (r *Runtime) mapProto_getOrInsertComputed(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	mo, ok := thisObj.self.(*mapObject)
 	if !ok {
-		panic(r.NewTypeError("Method Map.prototype.getOrInsertComputed called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method Map.prototype.getOrInsertComputed called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	callbackFn := r.toCallable(call.Argument(1))
 	key := call.Argument(0)
@@ -167,7 +167,7 @@ func (r *Runtime) mapProto_has(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	mo, ok := thisObj.self.(*mapObject)
 	if !ok {
-		panic(r.NewTypeError("Method Map.prototype.has called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method Map.prototype.has called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	if mo.m.has(call.Argument(0)) {
 		return valueTrue
@@ -179,7 +179,7 @@ func (r *Runtime) mapProto_set(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	mo, ok := thisObj.self.(*mapObject)
 	if !ok {
-		panic(r.NewTypeError("Method Map.prototype.set called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method Map.prototype.set called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	mo.m.set(call.Argument(0), call.Argument(1))
 	return call.This
@@ -193,7 +193,7 @@ func (r *Runtime) mapProto_forEach(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	mo, ok := thisObj.self.(*mapObject)
 	if !ok {
-		panic(r.NewTypeError("Method Map.prototype.forEach called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method Map.prototype.forEach called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	callbackFn, ok := r.toObject(call.Argument(0)).self.assertCallable()
 	if !ok {
@@ -206,7 +206,7 @@ func (r *Runtime) mapProto_forEach(call FunctionCall) Value {
 		if entry == nil {
 			break
 		}
-		callbackFn(FunctionCall{This: t, Arguments: []Value{entry.value, entry.key, thisObj}})
+		callbackFn(FunctionCall{This: t, Arguments: []Value{entry.value, entry.key, valObj(thisObj)}})
 	}
 
 	return _undefined
@@ -224,7 +224,7 @@ func (r *Runtime) mapProto_getSize(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	mo, ok := thisObj.self.(*mapObject)
 	if !ok {
-		panic(r.NewTypeError("Method get Map.prototype.size called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method get Map.prototype.size called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	return intToValue(int64(mo.m.size))
 }
@@ -253,7 +253,7 @@ func (r *Runtime) builtin_newMap(args []Value, newTarget *Object) *Object {
 			iter := r.getIterator(arg, nil)
 			i0 := valueInt(0)
 			i1 := valueInt(1)
-			if identical(adder, r.global.mapAdder) {
+			if identical(adder, valObj(r.global.mapAdder)) {
 				iter.iterate(func(item Value) {
 					itemObj := r.toObject(item)
 					k := nilSafe(itemObj.self.getIdx(i0, nil))
@@ -265,7 +265,7 @@ func (r *Runtime) builtin_newMap(args []Value, newTarget *Object) *Object {
 					itemObj := r.toObject(item)
 					k := itemObj.self.getIdx(i0, nil)
 					v := itemObj.self.getIdx(i1, nil)
-					adderFn(FunctionCall{This: o, Arguments: []Value{k, v}})
+					adderFn(FunctionCall{This: valObj(o), Arguments: []Value{k, v}})
 				})
 			}
 		}
@@ -278,9 +278,9 @@ func (r *Runtime) map_groupBy(call FunctionCall) Value {
 	o := r.builtin_newMap(nil, r.getMap())
 	mo := o.self.(*mapObject)
 	for i, key := range keys {
-		mo.m.set(key, r.newArrayValues(groups[i]))
+		mo.m.set(key, valObj(r.newArrayValues(groups[i])))
 	}
-	return o
+	return valObj(o)
 }
 
 func (r *Runtime) createMapIterator(mapValue Value, kind iterationKind) Value {
@@ -303,7 +303,7 @@ func (r *Runtime) createMapIterator(mapValue Value, kind iterationKind) Value {
 	mi.prototype = r.getMapIteratorPrototype()
 	mi.init()
 
-	return o
+	return valObj(o)
 }
 
 func (r *Runtime) mapIterProto_next(call FunctionCall) Value {
@@ -311,42 +311,42 @@ func (r *Runtime) mapIterProto_next(call FunctionCall) Value {
 	if iter, ok := thisObj.self.(*mapIterObject); ok {
 		return iter.next()
 	}
-	panic(r.NewTypeError("Method Map Iterator.prototype.next called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+	panic(r.NewTypeError("Method Map Iterator.prototype.next called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 }
 
 func (r *Runtime) createMapProto(val *Object) objectImpl {
 	o := newBaseObjectObj(val, r.global.ObjectPrototype, classObject)
 
-	o._putProp("constructor", r.getMap(), true, false, true)
-	o._putProp("clear", r.newNativeFunc(r.mapProto_clear, "clear", 0), true, false, true)
+	o._putProp("constructor", valObj(r.getMap()), true, false, true)
+	o._putProp("clear", valObj(r.newNativeFunc(r.mapProto_clear, "clear", 0)), true, false, true)
 	r.global.mapAdder = r.newNativeFunc(r.mapProto_set, "set", 2)
-	o._putProp("set", r.global.mapAdder, true, false, true)
-	o._putProp("delete", r.newNativeFunc(r.mapProto_delete, "delete", 1), true, false, true)
-	o._putProp("forEach", r.newNativeFunc(r.mapProto_forEach, "forEach", 1), true, false, true)
-	o._putProp("has", r.newNativeFunc(r.mapProto_has, "has", 1), true, false, true)
-	o._putProp("get", r.newNativeFunc(r.mapProto_get, "get", 1), true, false, true)
-	o._putProp("getOrInsert", r.newNativeFunc(r.mapProto_getOrInsert, "getOrInsert", 2), true, false, true)
-	o._putProp("getOrInsertComputed", r.newNativeFunc(r.mapProto_getOrInsertComputed, "getOrInsertComputed", 2), true, false, true)
-	o.setOwnStr("size", &valueProperty{
+	o._putProp("set", valObj(r.global.mapAdder), true, false, true)
+	o._putProp("delete", valObj(r.newNativeFunc(r.mapProto_delete, "delete", 1)), true, false, true)
+	o._putProp("forEach", valObj(r.newNativeFunc(r.mapProto_forEach, "forEach", 1)), true, false, true)
+	o._putProp("has", valObj(r.newNativeFunc(r.mapProto_has, "has", 1)), true, false, true)
+	o._putProp("get", valObj(r.newNativeFunc(r.mapProto_get, "get", 1)), true, false, true)
+	o._putProp("getOrInsert", valObj(r.newNativeFunc(r.mapProto_getOrInsert, "getOrInsert", 2)), true, false, true)
+	o._putProp("getOrInsertComputed", valObj(r.newNativeFunc(r.mapProto_getOrInsertComputed, "getOrInsertComputed", 2)), true, false, true)
+	o.setOwnStr("size", valProp(&valueProperty{
 		getterFunc:   r.newNativeFunc(r.mapProto_getSize, "get size", 0),
 		accessor:     true,
 		writable:     true,
 		configurable: true,
-	}, true)
-	o._putProp("keys", r.newNativeFunc(r.mapProto_keys, "keys", 0), true, false, true)
-	o._putProp("values", r.newNativeFunc(r.mapProto_values, "values", 0), true, false, true)
+	}), true)
+	o._putProp("keys", valObj(r.newNativeFunc(r.mapProto_keys, "keys", 0)), true, false, true)
+	o._putProp("values", valObj(r.newNativeFunc(r.mapProto_values, "values", 0)), true, false, true)
 
 	entriesFunc := r.newNativeFunc(r.mapProto_entries, "entries", 0)
-	o._putProp("entries", entriesFunc, true, false, true)
-	o._putSym(SymIterator, valueProp(entriesFunc, true, false, true))
-	o._putSym(SymToStringTag, valueProp(asciiString(classMap), false, false, true))
+	o._putProp("entries", valObj(entriesFunc), true, false, true)
+	o._putSym(SymIterator, valueProp(valObj(entriesFunc), true, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classMap)), false, false, true))
 
 	return o
 }
 
 func (r *Runtime) createMap(val *Object) objectImpl {
 	o := r.newNativeConstructOnly(val, r.builtin_newMap, r.getMapPrototype(), "Map", 0)
-	o._putProp("groupBy", r.newNativeFunc(r.map_groupBy, "groupBy", 2), true, false, true)
+	o._putProp("groupBy", valObj(r.newNativeFunc(r.map_groupBy, "groupBy", 2)), true, false, true)
 	r.putSpeciesReturnThis(o)
 
 	return o
@@ -355,13 +355,13 @@ func (r *Runtime) createMap(val *Object) objectImpl {
 func (r *Runtime) createMapIterProto(val *Object) objectImpl {
 	o := newBaseObjectObj(val, r.getIteratorPrototype(), classObject)
 
-	o._putProp("next", r.newIteratorNextFunc(r.mapIterProto_next, 0, func(iterator *Object) func(Value) (Value, bool) {
+	o._putProp("next", valObj(r.newIteratorNextFunc(r.mapIterProto_next, 0, func(iterator *Object) func(Value) (Value, bool) {
 		if i, ok := iterator.self.(*mapIterObject); ok {
 			return i.nextResult
 		}
 		return nil
-	}), true, false, true)
-	o._putSym(SymToStringTag, valueProp(asciiString(classMapIterator), false, false, true))
+	})), true, false, true)
+	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classMapIterator)), false, false, true))
 
 	return o
 }

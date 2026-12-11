@@ -23,7 +23,7 @@ func (r *Runtime) builtin_reflect_construct(call FunctionCall) Value {
 	} else {
 		newTarget = target
 	}
-	return ctor(r.createListFromArrayLike(call.Argument(1)), r.toObject(newTarget))
+	return valObj(ctor(r.createListFromArrayLike(call.Argument(1)), r.toObject(newTarget)))
 }
 
 func (r *Runtime) builtin_reflect_defineProperty(call FunctionCall) Value {
@@ -60,7 +60,7 @@ func (r *Runtime) builtin_reflect_getOwnPropertyDescriptor(call FunctionCall) Va
 func (r *Runtime) builtin_reflect_getPrototypeOf(call FunctionCall) Value {
 	target := r.toObject(call.Argument(0))
 	if proto := target.self.proto(); proto != nil {
-		return proto
+		return valObj(proto)
 	}
 
 	return _null
@@ -79,7 +79,7 @@ func (r *Runtime) builtin_reflect_isExtensible(call FunctionCall) Value {
 
 func (r *Runtime) builtin_reflect_ownKeys(call FunctionCall) Value {
 	target := r.toObject(call.Argument(0))
-	return r.newArrayValues(target.self.keys(true, nil))
+	return valObj(r.newArrayValues(target.self.keys(true, nil)))
 }
 
 func (r *Runtime) builtin_reflect_preventExtensions(call FunctionCall) Value {
@@ -93,7 +93,7 @@ func (r *Runtime) builtin_reflect_set(call FunctionCall) Value {
 	if len(call.Arguments) >= 4 {
 		receiver = call.Argument(3)
 	} else {
-		receiver = target
+		receiver = valObj(target)
 	}
 	return r.toBoolean(target.set(call.Argument(1), call.Argument(2), receiver, false))
 }
@@ -110,21 +110,21 @@ func (r *Runtime) builtin_reflect_setPrototypeOf(call FunctionCall) Value {
 func (r *Runtime) createReflect(val *Object) objectImpl {
 	o := newBaseObjectObj(val, r.global.ObjectPrototype, classObject)
 
-	o._putProp("apply", r.newNativeFunc(r.builtin_reflect_apply, "apply", 3), true, false, true)
-	o._putProp("construct", r.newNativeFunc(r.builtin_reflect_construct, "construct", 2), true, false, true)
-	o._putProp("defineProperty", r.newNativeFunc(r.builtin_reflect_defineProperty, "defineProperty", 3), true, false, true)
-	o._putProp("deleteProperty", r.newNativeFunc(r.builtin_reflect_deleteProperty, "deleteProperty", 2), true, false, true)
-	o._putProp("get", r.newNativeFunc(r.builtin_reflect_get, "get", 2), true, false, true)
-	o._putProp("getOwnPropertyDescriptor", r.newNativeFunc(r.builtin_reflect_getOwnPropertyDescriptor, "getOwnPropertyDescriptor", 2), true, false, true)
-	o._putProp("getPrototypeOf", r.newNativeFunc(r.builtin_reflect_getPrototypeOf, "getPrototypeOf", 1), true, false, true)
-	o._putProp("has", r.newNativeFunc(r.builtin_reflect_has, "has", 2), true, false, true)
-	o._putProp("isExtensible", r.newNativeFunc(r.builtin_reflect_isExtensible, "isExtensible", 1), true, false, true)
-	o._putProp("ownKeys", r.newNativeFunc(r.builtin_reflect_ownKeys, "ownKeys", 1), true, false, true)
-	o._putProp("preventExtensions", r.newNativeFunc(r.builtin_reflect_preventExtensions, "preventExtensions", 1), true, false, true)
-	o._putProp("set", r.newNativeFunc(r.builtin_reflect_set, "set", 3), true, false, true)
-	o._putProp("setPrototypeOf", r.newNativeFunc(r.builtin_reflect_setPrototypeOf, "setPrototypeOf", 2), true, false, true)
+	o._putProp("apply", valObj(r.newNativeFunc(r.builtin_reflect_apply, "apply", 3)), true, false, true)
+	o._putProp("construct", valObj(r.newNativeFunc(r.builtin_reflect_construct, "construct", 2)), true, false, true)
+	o._putProp("defineProperty", valObj(r.newNativeFunc(r.builtin_reflect_defineProperty, "defineProperty", 3)), true, false, true)
+	o._putProp("deleteProperty", valObj(r.newNativeFunc(r.builtin_reflect_deleteProperty, "deleteProperty", 2)), true, false, true)
+	o._putProp("get", valObj(r.newNativeFunc(r.builtin_reflect_get, "get", 2)), true, false, true)
+	o._putProp("getOwnPropertyDescriptor", valObj(r.newNativeFunc(r.builtin_reflect_getOwnPropertyDescriptor, "getOwnPropertyDescriptor", 2)), true, false, true)
+	o._putProp("getPrototypeOf", valObj(r.newNativeFunc(r.builtin_reflect_getPrototypeOf, "getPrototypeOf", 1)), true, false, true)
+	o._putProp("has", valObj(r.newNativeFunc(r.builtin_reflect_has, "has", 2)), true, false, true)
+	o._putProp("isExtensible", valObj(r.newNativeFunc(r.builtin_reflect_isExtensible, "isExtensible", 1)), true, false, true)
+	o._putProp("ownKeys", valObj(r.newNativeFunc(r.builtin_reflect_ownKeys, "ownKeys", 1)), true, false, true)
+	o._putProp("preventExtensions", valObj(r.newNativeFunc(r.builtin_reflect_preventExtensions, "preventExtensions", 1)), true, false, true)
+	o._putProp("set", valObj(r.newNativeFunc(r.builtin_reflect_set, "set", 3)), true, false, true)
+	o._putProp("setPrototypeOf", valObj(r.newNativeFunc(r.builtin_reflect_setPrototypeOf, "setPrototypeOf", 2)), true, false, true)
 
-	o._putSym(SymToStringTag, valueProp(asciiString("Reflect"), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(asciiString("Reflect")), false, false, true))
 
 	return o
 }
