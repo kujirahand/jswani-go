@@ -348,8 +348,10 @@ func createBigIntProtoTemplate() *objectTemplate {
 		return r.global.ObjectPrototype
 	}
 
-	t.putStr("length", func(r *Runtime) Value { return valueProp(intToValue(0), false, false, true) })
-	t.putStr("name", func(r *Runtime) Value { return valueProp(asciiString("BigInt"), false, false, true) })
+	// Note: BigInt.prototype has no own "length" or "name" properties in the
+	// spec (those belong to the BigInt constructor function). Defining them
+	// here as non-writable would also shadow user assignments such as
+	// BigInt.prototype.length = 2 (see Test262 Array/fromAsync BigInt test).
 	t.putStr("constructor", func(r *Runtime) Value { return valueProp(r.getBigInt(), true, false, true) })
 
 	t.putStr("toLocaleString", func(r *Runtime) Value { return r.methodProp(r.bigintproto_toString, "toLocaleString", 0) })

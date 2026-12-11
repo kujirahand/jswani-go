@@ -40,6 +40,9 @@ const (
 
 	classGenerator         = "Generator"
 	classGeneratorFunction = "GeneratorFunction"
+
+	classAsyncGenerator         = "AsyncGenerator"
+	classAsyncGeneratorFunction = "AsyncGeneratorFunction"
 )
 
 var (

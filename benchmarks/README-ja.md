@@ -1,0 +1,56 @@
+# ベンチマーク
+
+このフォルダは、Issue #5 の高速化作業のためのベンチマークスイート（Issue #6 で作成）です。
+よく知られた古典的なベンチマークアルゴリズムを、単体で動く決定的な JavaScript プログラムとして収録し、
+それらを Go のベンチマークとして実行するハーネス（`benchmark_test.go`）を備えています。
+
+## プログラム一覧
+
+| ファイル | アルゴリズム | 出典 |
+| --- | --- | --- |
+| `binary-trees.js` | 多数の二分木の生成と走査 | Computer Language Benchmarks Game |
+| `fannkuch-redux.js` | 順列に対するパンケーキ反転 (n = 8) | Computer Language Benchmarks Game |
+| `mandelbrot.js` | マンデルブロ集合（PBM 出力の代わりにバイトのチェックサム） | Computer Language Benchmarks Game |
+| `n-body.js` | 木星型惑星の N 体シミュレーション | Computer Language Benchmarks Game |
+| `nsieve.js` | エラトステネスの篩 | SunSpider (`access-nsieve`) |
+| `partial-sums.js` | 9 種類の部分和級数 | SunSpider (`math-partial-sums`) |
+| `recursive.js` | アッカーマン関数・フィボナッチ・竹内関数 | SunSpider (`controlflow-recursive`) |
+| `spectral-norm.js` | 無限行列のスペクトルノルム (n = 100) | Computer Language Benchmarks Game |
+
+どのプログラムも IIFE で囲まれており、同じランタイム内で繰り返し実行できます。
+結果は `globalThis.__result` に代入され、`console` が定義されていれば `console.log` で出力されます。
+期待値が分かっている場合は、各ファイル先頭のコメントに記載しています。
+
+## 実行方法
+
+リポジトリのルートからすべてのベンチマークを実行します。
+
+```sh
+go test -bench . -benchmem -run '^$' ./benchmarks
+# justfile を使う場合:
+just bench .
+```
+
+スモークテスト（全プログラムをエラーなく 1 回実行）:
+
+```sh
+go test ./benchmarks
+```
+
+CLI で 1 つのプログラムだけを実行する場合:
+
+```sh
+go run ./cmd/jswani benchmarks/n-body.js
+```
+
+## goja との比較
+
+`compare/` サブディレクトリは独立した Go モジュールで、同じプログラムを
+jswani と goja（github.com/dop251/goja）の両方で実行して比較できます。
+
+```sh
+cd benchmarks/compare
+go test -bench . -benchmem -run '^$' .
+```
+
+本体のモジュールが goja に依存しないよう、別モジュールにしています。

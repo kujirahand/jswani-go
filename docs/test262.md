@@ -16,7 +16,9 @@ just test-short      # unit tests only (skips Test262)
 `just test` no longer passes `-short`, and depends on `test262-fetch`, so the
 Test262 suite is fetched automatically when missing and always exercised.
 
-## Results (first measurement)
+## Results
+
+First measurement (2026-12-11):
 
 | Result | Count |
 | ------ | ----- |
@@ -25,7 +27,20 @@ Test262 suite is fetched automatically when missing and always exercised.
 | SKIP   | 12,713 |
 | Total  | 47,210 |
 
-- Pass rate over all enumerated tests: **73.1%**
+After implementing `Array.fromAsync` (Issue #2, 2026-12-11):
+
+| Result | Count |
+| ------ | ----- |
+| PASS   | 34,586 |
+| FAIL   | 0 |
+| SKIP   | 12,624 |
+| Total  | 47,210 |
+
+- Pass rate over all enumerated tests: **73.3%** (was 73.1%)
+- `Array.fromAsync` was removed from the feature blacklist: 89 of its 95
+  Test262 tests now pass. The remaining 6 are skipped individually because
+  the test bodies themselves use async generators, which are not supported
+  yet (Issue #3).
 - Every test that actually ran passed (100% of executed tests). The remaining
   26.9% are skipped before execution, mainly because of the feature blacklist
   in `jswani/tc39_test.go` (about 11,300 skips, e.g. `Array.fromAsync`,

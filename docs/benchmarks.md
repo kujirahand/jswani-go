@@ -1,0 +1,127 @@
+# Benchmarks
+
+The `benchmarks/` directory contains a suite of well-known benchmark
+algorithms implemented as standalone JavaScript programs, plus a Go harness
+that runs them as Go benchmarks. The suite exists to give the speed work in
+Issue #5 a stable before/after yardstick (Issue #6).
+
+## Programs
+
+| Program | Origin | What it stresses |
+| --- | --- | --- |
+| `binary-trees.js` | Benchmarks Game | allocation, object churn, GC pressure |
+| `fannkuch-redux.js` | Benchmarks Game | array indexing, integer loops |
+| `mandelbrot.js` | Benchmarks Game | floating-point loops |
+| `n-body.js` | Benchmarks Game | floating-point math, property access |
+| `nsieve.js` | SunSpider | array allocation and scanning |
+| `partial-sums.js` | SunSpider | `Math.*` functions in loops |
+| `recursive.js` | SunSpider | function-call overhead (ackermann / fib / tak) |
+| `spectral-norm.js` | Benchmarks Game | floating-point loops, function calls |
+
+Every program is deterministic and self-contained. Each one stores its
+result in `globalThis.__result` and prints it when `console` is available,
+so a program can also be run directly:
+
+```
+go run ./cmd/jswani benchmarks/n-body.js
+```
+
+All eight programs were verified to produce output identical to Node.js
+v24 (2026-12-11), including the published n-body energies and the
+spectral-norm value 1.274219991 for n = 100.
+
+## Running
+
+```
+go test -bench . -benchmem -run '^$' ./benchmarks
+# or, from the repository root:
+just bench .
+```
+
+The harness (`benchmarks/benchmark_test.go`) compiles each program once,
+creates one runtime with a no-op `console.log`, and loops `RunProgram`.
+`TestBenchmarkProgramsRun` runs every program once as a smoke test and is
+part of the normal test suite.
+
+## Baseline (2026-12-11)
+
+Measured on the development VM (AMD EPYC 9D25, linux/amd64, GOMAXPROCS=4),
+Go 1.27.3, before any Issue #5 optimization:
+
+| Benchmark | ns/op | B/op | allocs/op |
+| --- | ---: | ---: | ---: |
+| BinaryTrees | 198,679,352 | 73,937,833 | 953,658 |
+| FannkuchRedux | 316,688,953 | 695,246 | 86,050 |
+| Mandelbrot | 264,964,104 | 45,673,852 | 5,708,880 |
+| NBody | 272,217,146 | 32,460,032 | 4,055,790 |
+| NSieve | 224,871,760 | 49,466,897 | 2,095,425 |
+| PartialSums | 95,578,613 | 10,566,538 | 1,319,750 |
+| Recursive | 62,090,954 | 470,018 | 32,571 |
+| SpectralNorm | 272,360,842 | 28,549,406 | 3,554,171 |
+
+Absolute numbers depend on the machine; what matters for Issue #5 is the
+relative change on the same machine. Save the output before a change
+(`go test -bench . -benchmem -run '^$' ./benchmarks > before.txt`) and
+compare afterwards, e.g. with `benchstat before.txt after.txt`.
+
+## goja comparison (2026-12-11)
+
+The `benchmarks/compare/` module runs the same programs on goja
+(github.com/dop251/goja, the engine this fork ultimately derives from).
+Both engines were measured in the same run, as paired sub-benchmarks:
+
+| Benchmark | jswani (ms) | goja (ms) |
+| --- | ---: | ---: |
+| BinaryTrees | 234 | 253 |
+| FannkuchRedux | 309 | 296 |
+| Mandelbrot | 351 | 440 |
+| NBody | 361 | 348 |
+| NSieve | 314 | 319 |
+| PartialSums | 98 | 104 |
+| Recursive | 65 | 67 |
+| SpectralNorm | 276 | 270 |
+
+The two engines are currently at near parity: allocation counts are
+virtually identical (same lineage), and the timings differ by only a few
+percent in either direction — within this VM's run-to-run variance,
+except possibly Mandelbrot. In other words, the fork has not diverged
+from goja performance-wise yet; Issue #5 starts from here.
+## Node.js comparison (2026-12-11)
+
+The same eight programs run under Node.js v24.22.1 (V8), measured with a
+`vm`-context runner: 3 warmup runs, median of 10 runs, fresh context per
+run. jswani figures are the baseline above.
+
+| Benchmark | jswani (ms) | Node.js (ms) | Node is faster by |
+| --- | ---: | ---: | ---: |
+| BinaryTrees | 199 | 4.7 | ~42x |
+| FannkuchRedux | 317 | 8.5 | ~37x |
+| Mandelbrot | 265 | 4.3 | ~62x |
+| NBody | 272 | 15.8 | ~17x |
+| NSieve | 225 | 8.2 | ~27x |
+| PartialSums | 96 | 34.1 | ~2.8x |
+| Recursive | 62 | 4.3 | ~14x |
+| SpectralNorm | 272 | 5.3 | ~51x |
+
+V8 is a JIT engine, so a large gap is expected; the table shows where it
+is largest (tight floating-point and allocation loops) and smallest
+(`Math.*`-heavy partial-sums, where both engines spend most of the time
+in the same libm routines).
+
+Raw output of the baseline run:
+
+```
+goos: linux
+goarch: amd64
+pkg: github.com/kujirahand/jswani-go/benchmarks
+cpu: AMD EPYC 9D25 126-Core Processor
+BenchmarkBinaryTrees-4           6   198679352 ns/op   73937833 B/op    953658 allocs/op
+BenchmarkFannkuchRedux-4         4   316688953 ns/op     695246 B/op     86050 allocs/op
+BenchmarkMandelbrot-4            4   264964104 ns/op   45673852 B/op   5708880 allocs/op
+BenchmarkNBody-4                 4   272217146 ns/op   32460032 B/op   4055790 allocs/op
+BenchmarkNSieve-4                5   224871760 ns/op   49466897 B/op   2095425 allocs/op
+BenchmarkPartialSums-4          12    95578613 ns/op   10566538 B/op   1319750 allocs/op
+BenchmarkRecursive-4            18    62090954 ns/op     470018 B/op     32571 allocs/op
+BenchmarkSpectralNorm-4          4   272360842 ns/op   28549406 B/op   3554171 allocs/op
+PASS
+```
