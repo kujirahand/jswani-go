@@ -2800,6 +2800,8 @@ func (ic *setIC) recordStore(v Value) {
 	case nil, *valueProperty:
 		return
 	}
+	// Only depth 0 entries are ever created here; store uses just e.shape and e.slot and must never see a
+	// prototype side entry (depth >= 1), whose slot lives in another object.
 	ic.cache.Store(&icEntry{shape: b.shape, slot: i})
 }
 
@@ -3197,11 +3199,20 @@ func (s *defineSetter) exec(vm *vm) {
 // icMaxMisses is the number of cache registrations a property read site makes before it stops (megamorphic site).
 const icMaxMisses = 8
 
+// icMaxProtoDepth is the longest prototype chain walk a read site caches.
+const icMaxProtoDepth = 4
+
 // icEntry is an immutable inline cache entry: objects in shape mode with exactly this shape keep the
-// property in the given slot.
+// property in the given slot (depth 0), or, for depth >= 1, the property is found in the slot of the holder
+// reached by following the prototype pointer depth times. The entry holds no object identity, only the shape
+// of the receiver and of every link of the chain up to and including the holder (protos[i] is the shape of the
+// object reached after i+1 steps, so the holder is protos[depth-1]). Each link must be in shape mode and have
+// exactly the recorded shape, which also proves that the name is absent from every link before the holder.
 type icEntry struct {
-	shape *shape
-	slot  int
+	shape  *shape
+	slot   int
+	depth  int
+	protos [icMaxProtoDepth]*shape
 }
 
 // propIC is the inline cache of a named property read instruction. A Program may be shared between Runtimes and
@@ -3213,21 +3224,13 @@ type propIC struct {
 	misses atomic.Int32
 }
 
-// load returns the cached own data property of v. ok is false if the slow path has to be taken.
-func (ic *propIC) load(v Value) (res Value, ok bool) {
-	e := ic.cache.Load()
-	if e == nil {
+// icDataValue returns the value of the data property stored in the given slot of b. ok is false if the slot is
+// out of range, empty or holds an accessor (or a property that has to go through the slow path).
+func icDataValue(b *baseObject, slot int) (Value, bool) {
+	if slot >= len(b.slots) {
 		return nil, false
 	}
-	o, isObj := v.(*Object)
-	if !isObj {
-		return nil, false
-	}
-	b, isBase := o.self.(*baseObject)
-	if !isBase || b.values != nil || b.shape != e.shape || e.slot >= len(b.slots) {
-		return nil, false
-	}
-	switch p := b.slots[e.slot].(type) {
+	switch p := b.slots[slot].(type) {
 	case nil:
 		return nil, false
 	case *valueProperty:
@@ -3240,34 +3243,79 @@ func (ic *propIC) load(v Value) (res Value, ok bool) {
 	}
 }
 
+// load returns the cached data property of v, own or found on the prototype chain. ok is false if the slow path
+// has to be taken.
+func (ic *propIC) load(v Value) (res Value, ok bool) {
+	e := ic.cache.Load()
+	if e == nil {
+		return nil, false
+	}
+	o, isObj := v.(*Object)
+	if !isObj {
+		return nil, false
+	}
+	b, isBase := o.self.(*baseObject)
+	if !isBase || b.values != nil || b.shape != e.shape {
+		return nil, false
+	}
+	for i := 0; i < e.depth; i++ {
+		p := b.prototype
+		if p == nil {
+			return nil, false
+		}
+		// A link in dictionary mode has shape == nil and values != nil, so the values check is essential;
+		// a nil shape with values == nil is the legitimate empty shape.
+		b, isBase = p.self.(*baseObject)
+		if !isBase || b.values != nil || b.shape != e.protos[i] {
+			return nil, false
+		}
+	}
+	return icDataValue(b, e.slot)
+}
+
 // record registers the shape of v after a miss, if v is a plain shape mode object that has name as an own data
-// property.
+// property, or inherits it as a data property from a shape mode chain of at most icMaxProtoDepth prototypes.
 func (ic *propIC) record(v Value) {
 	o, isObj := v.(*Object)
 	if !isObj {
 		return
 	}
 	b, isBase := o.self.(*baseObject)
-	if !isBase || b.values != nil || b.shape == nil {
+	if !isBase || b.values != nil {
 		return
 	}
 	if ic.misses.Load() >= icMaxMisses {
 		return
 	}
 	ic.misses.Add(1)
-	i := b.shape.lookup(ic.name)
-	if i < 0 || i >= len(b.slots) {
+	if i := b.shape.lookup(ic.name); i >= 0 {
+		if _, ok := icDataValue(b, i); !ok {
+			return
+		}
+		ic.cache.Store(&icEntry{shape: b.shape, slot: i})
 		return
 	}
-	switch p := b.slots[i].(type) {
-	case nil:
-		return
-	case *valueProperty:
-		if p.accessor || p.getterFunc != nil || p.value == nil {
+	e := &icEntry{shape: b.shape}
+	for d := 0; d < icMaxProtoDepth; d++ {
+		p := b.prototype
+		if p == nil {
+			return
+		}
+		b, isBase = p.self.(*baseObject)
+		if !isBase || b.values != nil {
+			return
+		}
+		e.protos[d] = b.shape
+		if i := b.shape.lookup(ic.name); i >= 0 {
+			if _, ok := icDataValue(b, i); !ok {
+				return
+			}
+			e.slot = i
+			e.depth = d + 1
+			ic.cache.Store(e)
 			return
 		}
 	}
-	ic.cache.Store(&icEntry{shape: b.shape, slot: i})
 }
 
 type getProp struct {

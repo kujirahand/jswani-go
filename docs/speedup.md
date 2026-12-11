@@ -329,3 +329,17 @@ themselves (inline caches, Pass 8; call paths), not changing
 the dispatch mechanism. PRs #45/#47/#48 were reverted; the
 PR-0 counter remains as infrastructure. Numbers also in
 docs/benchmarks.md, "Ninth speedup pass (reverted)".
+
+## Pass 10: prototype-side inline cache (Issue #42)
+
+- Extended the Pass 8 read IC to properties found on the
+  prototype chain: the entry stores the receiver shape and
+  the shape of every link up to the holder (depth <= 4), no
+  object identities and no validity cells. A hit re-walks the
+  live prototype pointers and re-checks each link's shape, so
+  invalidation needs no bookkeeping at all.
+- ObjectAccess improves by roughly 3.5-8% (median vs quiet
+  batch; the shared VM is noisy), a method-call micro-benchmark
+  by about 4% in the quiet batch. Dictionary-mode links such
+  as Object.prototype are deliberately not cached.
+- Full record: docs/benchmarks.md, "Tenth speedup pass".

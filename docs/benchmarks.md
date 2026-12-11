@@ -542,3 +542,44 @@ instructions executed (more fusion) and the cost of the heavy
 instructions themselves (calls, property access), not the
 dispatch mechanism. The build-tagged instruction counter from
 PR-0 (`jswani_opcount`) remains for that work.
+
+## Tenth speedup pass: prototype-side inline cache (Issue #42)
+
+The read inline cache from the eighth pass now also caches
+properties found on the prototype chain. The entry holds no
+object identity: it records the receiver's shape plus the shape
+of every chain link up to and including the holder
+(`protos [4]*shape`, depth capped at 4). A hit re-walks the live
+prototype pointers, checking each link is a shape-mode
+baseObject with exactly the recorded shape — which proves the
+name is still absent from every earlier link — and then reads
+the holder's slot live with the usual accessor checks. There is
+no invalidation bookkeeping: shadowing, deletion, accessor
+conversion, dictionary-mode demotion and setPrototypeOf all
+surface as a shape or mode mismatch at hit time. A same-shape
+prototype swap stays correct because the current holder's slot
+is read. Dictionary-mode links (including Object.prototype) are
+never cached, so `hasOwnProperty` and friends stay on the slow
+path by design.
+
+Measured against main (interleaved rounds, -benchtime=10x;
+this shared VM's wall clock is noisy, so medians of longer runs
+are given too):
+
+- ObjectAccess: about -8% in the quietest batch (branch faster
+  in 3/3 rounds, 133.8ms vs 146.1ms on average); medians of
+  -benchtime=2s runs put it at about -3.5%. Allocations are
+  unchanged.
+- A method-call micro-benchmark (two prototype method calls
+  per iteration over 100 instances): about -4% in the quiet
+  batch, level medians under load — the call itself dominates
+  this one, the load is a small share.
+- No other benchmark regressed beyond noise.
+
+Correctness work: about 40 warm-mutate-reread semantic cases
+plus internal tests that pin the registered depth (0/1/2/4
+registered, 5 not; accessors, dictionary links and Proxy links
+not registered; nil-shape links register and later miss when
+they demote), a concurrent-Runtimes race test, and mutation
+checks (dropping the link shape check or the dictionary-mode
+check is caught). Test262 stays at PASS 39,243 / FAIL 0.
