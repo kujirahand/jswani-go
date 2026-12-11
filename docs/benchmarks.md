@@ -64,6 +64,45 @@ relative change on the same machine. Save the output before a change
 (`go test -bench . -benchmem -run '^$' ./benchmarks > before.txt`) and
 compare afterwards, e.g. with `benchstat before.txt after.txt`.
 
+## First speedup pass (2026-12-11, Issue #5)
+
+The first optimisation pass targeted the conversion overhead that CPU
+profiles of Mandelbrot and N-Body pointed at (`floatToValue` ≈ 32% and
+`toNumeric` ≈ 22% cumulative):
+
+1. The small-integer cache in `intToValue` only covered -256..-1, so the
+   most common values (0 and positive integers) allocated on every use
+   (`runtime.convT64` ≈ 17% cumulative). The cache now covers -256..1023.
+2. `floatToInt` used `math.Trunc` to test integrality. It now range-checks
+   first and verifies with an `int64` round-trip, which rejects NaN and
+   ±Inf through the range check and keeps the -0 exclusion.
+
+Allocation counts (`-benchtime=1x`, same VM, before → after) are the
+deterministic part of the result; wall-clock times on this shared VM vary
+too much between runs to quote:
+
+| Benchmark | allocs/op before | allocs/op after |
+| --- | ---: | ---: |
+| BinaryTrees | 953,732 | 952,561 |
+| FannkuchRedux | 86,108 | 67,353 |
+| Mandelbrot | 5,708,888 | 5,708,883 |
+| NBody | 4,055,854 | 4,055,079 |
+| NSieve | 2,095,496 | 2,060,555 |
+| PartialSums | 1,319,896 | 1,304,357 |
+| Recursive | 32,582 | 162 |
+| SpectralNorm | 3,554,252 | 3,446,771 |
+
+Recursive (small-integer function calls) benefits most, as expected.
+Mandelbrot's allocations are float-dominated and barely move; its gain
+is in CPU time only.
+
+One idea was tried and dropped: checking `vm.interrupted` every ~100
+instructions instead of every instruction breaks the established
+interrupt semantics — a `Runtime.Interrupt` raised inside a Go callback
+must take effect on the next instruction (four existing interrupt tests
+fail, and the captured stack position changes). The per-instruction
+check stays.
+
 ## goja comparison (2026-12-11)
 
 The `benchmarks/compare/` module runs the same programs on goja
