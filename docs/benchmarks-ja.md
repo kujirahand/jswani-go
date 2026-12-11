@@ -47,18 +47,19 @@ just bench .
 ## ベースライン（2026-12-11）
 
 開発 VM（AMD EPYC 9D25、linux/amd64、GOMAXPROCS=4）、Go 1.27.3、
+ベンチマークスイートが main にマージされた後（PR #7）、
 Issue #5 の最適化を行う前の測定値です。
 
 | ベンチマーク | ns/op | B/op | allocs/op |
 | --- | ---: | ---: | ---: |
-| BinaryTrees | 176,379,216 | 73,937,660 | 953,656 |
-| FannkuchRedux | 300,955,741 | 695,246 | 86,050 |
-| Mandelbrot | 259,053,356 | 45,673,836 | 5,708,880 |
-| NBody | 278,167,738 | 32,460,040 | 4,055,790 |
-| NSieve | 220,351,991 | 49,466,865 | 2,095,425 |
-| PartialSums | 92,521,490 | 10,566,524 | 1,319,750 |
-| Recursive | 71,313,341 | 469,739 | 32,571 |
-| SpectralNorm | 273,783,342 | 28,549,414 | 3,554,171 |
+| BinaryTrees | 198,679,352 | 73,937,833 | 953,658 |
+| FannkuchRedux | 316,688,953 | 695,246 | 86,050 |
+| Mandelbrot | 264,964,104 | 45,673,852 | 5,708,880 |
+| NBody | 272,217,146 | 32,460,032 | 4,055,790 |
+| NSieve | 224,871,760 | 49,466,897 | 2,095,425 |
+| PartialSums | 95,578,613 | 10,566,538 | 1,319,750 |
+| Recursive | 62,090,954 | 470,018 | 32,571 |
+| SpectralNorm | 272,360,842 | 28,549,406 | 3,554,171 |
 
 絶対値はマシンに依存します。Issue #5 で大事なのは、同じマシンでの
 相対変化です。変更前に出力を保存し
@@ -87,3 +88,42 @@ Issue #5 の最適化を行う前の測定値です。
 これはこの VM の実行ごとのばらつきの範囲内で、例外は Mandelbrot
 くらいです。つまり、フォークはまだ goja から性能面で分岐しておらず、
 Issue #5 はここが出発点になります。
+## Node.js との比較（2026-12-11）
+
+同じ8本のプログラムを Node.js v24.22.1（V8）で実行した結果です。
+`vm` コンテキストで毎回新しいコンテキストを作り、ウォームアップ3回＋
+10回の中央値で測定しました。jswani の数値は上記のベースラインです。
+
+| ベンチマーク | jswani (ms) | Node.js (ms) | Node の速さ |
+| --- | ---: | ---: | ---: |
+| BinaryTrees | 199 | 4.7 | 約42倍 |
+| FannkuchRedux | 317 | 8.5 | 約37倍 |
+| Mandelbrot | 265 | 4.3 | 約62倍 |
+| NBody | 272 | 15.8 | 約17倍 |
+| NSieve | 225 | 8.2 | 約27倍 |
+| PartialSums | 96 | 34.1 | 約2.8倍 |
+| Recursive | 62 | 4.3 | 約14倍 |
+| SpectralNorm | 272 | 5.3 | 約51倍 |
+
+V8 は JIT エンジンなので大きな差がつくのは想定内です。表からは、差が
+最も大きい場所（タイトな浮動小数点ループとアロケーションのループ）と、
+最も小さい場所（`Math.*` 中心の partial-sums。両エンジンとも時間の
+大半を同じ libm ルーチンで過ごす）が読み取れます。
+
+ベースライン測定の生出力:
+
+```
+goos: linux
+goarch: amd64
+pkg: github.com/kujirahand/jswani-go/benchmarks
+cpu: AMD EPYC 9D25 126-Core Processor
+BenchmarkBinaryTrees-4           6   198679352 ns/op   73937833 B/op    953658 allocs/op
+BenchmarkFannkuchRedux-4         4   316688953 ns/op     695246 B/op     86050 allocs/op
+BenchmarkMandelbrot-4            4   264964104 ns/op   45673852 B/op   5708880 allocs/op
+BenchmarkNBody-4                 4   272217146 ns/op   32460032 B/op   4055790 allocs/op
+BenchmarkNSieve-4                5   224871760 ns/op   49466897 B/op   2095425 allocs/op
+BenchmarkPartialSums-4          12    95578613 ns/op   10566538 B/op   1319750 allocs/op
+BenchmarkRecursive-4            18    62090954 ns/op     470018 B/op     32571 allocs/op
+BenchmarkSpectralNorm-4          4   272360842 ns/op   28549406 B/op   3554171 allocs/op
+PASS
+```
