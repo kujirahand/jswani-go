@@ -8,7 +8,7 @@ import (
 var perfSinkValue Value
 
 func TestIntToValueCachedNoAlloc(t *testing.T) {
-	for _, n := range []int64{0, 42, 1023, -256} {
+	for _, n := range []int64{0, 42, 1023, -256, -1, 255, 256} {
 		n := n
 		allocs := testing.AllocsPerRun(100, func() {
 			perfSinkValue = intToValue(n)
@@ -37,6 +37,10 @@ func TestFloatToInt(t *testing.T) {
 		{"+Inf", math.Inf(1), false, 0},
 		{"-Inf", math.Inf(-1), false, 0},
 		{"maxInt", float64(maxInt), true, int64(maxInt)},
+		{"-maxInt", float64(-maxInt), true, int64(-maxInt)},
+		{"above maxInt", math.Nextafter(float64(maxInt), math.Inf(1)), false, 0},
+		{"below -maxInt", math.Nextafter(float64(-maxInt), math.Inf(-1)), false, 0},
+		{"-1.5", -1.5, false, 0},
 		{"maxInt*2", float64(maxInt) * 2, false, 0},
 		{"2^53", 9007199254740992, true, 9007199254740992},
 	}
