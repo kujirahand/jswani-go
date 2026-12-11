@@ -469,3 +469,25 @@ benchmark moving:
 
 A review note: the epoch-wraparound handler now also clears the
 pooled generation slices.
+
+## Eighth speedup pass: shapes, slots and a read inline cache (Issue #33)
+
+Property storage moved from a per-object map to a shared immutable
+name layout (a *shape*) plus a per-object slot array, and the four
+named property read instructions gained a monomorphic inline cache
+keyed on (shape, slot):
+
+- Storage alone (PR-1): BinaryTrees 951,254 → 679,532 allocs/op
+  (-28.6%, per-object maps are gone), JSON -11.2%, ObjectAccess
+  -3.8% allocs and -9.4% time. Objects demote to the previous
+  dictionary storage on mid-list deletes, integer-like keys, more
+  than 64 properties, template objects and a few other cases, so
+  semantics are unchanged.
+- Read cache (PR-2): NBody 155.0 ms → 135.8 ms (-12.4%, 3-run
+  medians). A pure dot-read micro benchmark improves -4.1%.
+  ObjectAccess is unchanged overall: most of its time is dynamic
+  keys, prototype method calls, add/delete and enumeration of a
+  500-key dictionary object, all outside the cache's v1 scope
+  (own data properties of plain objects).
+- Allocs are unchanged by the cache itself; it removes lookup work,
+  not allocations. Full test suite and Test262 pass throughout.

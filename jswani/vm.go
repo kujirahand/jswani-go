@@ -3042,62 +3042,194 @@ func (s *defineSetter) exec(vm *vm) {
 	vm.pc++
 }
 
-type getProp unistring.String
+// icMaxMisses is the number of cache registrations a property read site makes before it stops (megamorphic site).
+const icMaxMisses = 8
 
-func (g getProp) exec(vm *vm) {
-	v := vm.stack[vm.sp-1]
-	obj := v.baseObject(vm.r)
-	if obj == nil {
-		vm.throw(vm.r.NewTypeError("Cannot read property '%s' of undefined", g))
+// icEntry is an immutable inline cache entry: objects in shape mode with exactly this shape keep the
+// property in the given slot.
+type icEntry struct {
+	shape *shape
+	slot  int
+}
+
+// propIC is the inline cache of a named property read instruction. A Program may be shared between Runtimes and
+// goroutines, so the cache is only accessed atomically and an icEntry is never modified after publication.
+// A shape of another Runtime never matches (shapes are per Runtime), it just causes a miss.
+type propIC struct {
+	name   unistring.String
+	cache  atomic.Pointer[icEntry]
+	misses atomic.Int32
+}
+
+// load returns the cached own data property of v. ok is false if the slow path has to be taken.
+func (ic *propIC) load(v Value) (res Value, ok bool) {
+	e := ic.cache.Load()
+	if e == nil {
+		return nil, false
+	}
+	o, isObj := v.(*Object)
+	if !isObj {
+		return nil, false
+	}
+	b, isBase := o.self.(*baseObject)
+	if !isBase || b.values != nil || b.shape != e.shape || e.slot >= len(b.slots) {
+		return nil, false
+	}
+	switch p := b.slots[e.slot].(type) {
+	case nil:
+		return nil, false
+	case *valueProperty:
+		if p.accessor || p.getterFunc != nil || p.value == nil {
+			return nil, false
+		}
+		return p.value, true
+	default:
+		return p, true
+	}
+}
+
+// record registers the shape of v after a miss, if v is a plain shape mode object that has name as an own data
+// property.
+func (ic *propIC) record(v Value) {
+	o, isObj := v.(*Object)
+	if !isObj {
 		return
 	}
-	vm.stack[vm.sp-1] = nilSafe(obj.self.getStr(unistring.String(g), v))
+	b, isBase := o.self.(*baseObject)
+	if !isBase || b.values != nil || b.shape == nil {
+		return
+	}
+	if ic.misses.Load() >= icMaxMisses {
+		return
+	}
+	ic.misses.Add(1)
+	i := b.shape.lookup(ic.name)
+	if i < 0 || i >= len(b.slots) {
+		return
+	}
+	switch p := b.slots[i].(type) {
+	case nil:
+		return
+	case *valueProperty:
+		if p.accessor || p.getterFunc != nil || p.value == nil {
+			return
+		}
+	}
+	ic.cache.Store(&icEntry{shape: b.shape, slot: i})
+}
+
+type getProp struct {
+	propIC
+}
+
+func newGetProp(name unistring.String) *getProp {
+	g := &getProp{}
+	g.name = name
+	return g
+}
+
+func (g *getProp) exec(vm *vm) {
+	v := vm.stack[vm.sp-1]
+	if res, ok := g.load(v); ok {
+		vm.stack[vm.sp-1] = res
+		vm.pc++
+		return
+	}
+	obj := v.baseObject(vm.r)
+	if obj == nil {
+		vm.throw(vm.r.NewTypeError("Cannot read property '%s' of undefined", g.name))
+		return
+	}
+	vm.stack[vm.sp-1] = nilSafe(obj.self.getStr(g.name, v))
+	g.record(v)
 
 	vm.pc++
 }
 
-type getPropRecv unistring.String
+type getPropRecv struct {
+	propIC
+}
 
-func (g getPropRecv) exec(vm *vm) {
+func newGetPropRecv(name unistring.String) *getPropRecv {
+	g := &getPropRecv{}
+	g.name = name
+	return g
+}
+
+func (g *getPropRecv) exec(vm *vm) {
 	recv := vm.stack[vm.sp-2]
 	v := vm.stack[vm.sp-1]
-	obj := v.baseObject(vm.r)
-	if obj == nil {
-		vm.throw(vm.r.NewTypeError("Cannot read property '%s' of undefined", g))
+	if res, ok := g.load(v); ok {
+		vm.stack[vm.sp-2] = res
+		vm.sp--
+		vm.pc++
 		return
 	}
-	vm.stack[vm.sp-2] = nilSafe(obj.self.getStr(unistring.String(g), recv))
+	obj := v.baseObject(vm.r)
+	if obj == nil {
+		vm.throw(vm.r.NewTypeError("Cannot read property '%s' of undefined", g.name))
+		return
+	}
+	vm.stack[vm.sp-2] = nilSafe(obj.self.getStr(g.name, recv))
+	g.record(v)
 	vm.sp--
 	vm.pc++
 }
 
-type getPropRecvCallee unistring.String
+type getPropRecvCallee struct {
+	propIC
+}
 
-func (g getPropRecvCallee) exec(vm *vm) {
+func newGetPropRecvCallee(name unistring.String) *getPropRecvCallee {
+	g := &getPropRecvCallee{}
+	g.name = name
+	return g
+}
+
+func (g *getPropRecvCallee) exec(vm *vm) {
 	recv := vm.stack[vm.sp-2]
 	v := vm.stack[vm.sp-1]
+	if res, ok := g.load(v); ok {
+		vm.stack[vm.sp-1] = res
+		vm.pc++
+		return
+	}
 	obj := v.baseObject(vm.r)
 	if obj == nil {
-		vm.throw(vm.r.NewTypeError("Cannot read property '%s' of undefined", g))
+		vm.throw(vm.r.NewTypeError("Cannot read property '%s' of undefined", g.name))
 		return
 	}
 
-	n := unistring.String(g)
+	n := g.name
 	prop := obj.self.getStr(n, recv)
 	if prop == nil {
 		prop = memberUnresolved{valueUnresolved{r: vm.r, ref: n}}
 	}
+	g.record(v)
 
 	vm.stack[vm.sp-1] = prop
 	vm.pc++
 }
 
-type getPropCallee unistring.String
+type getPropCallee struct {
+	propIC
+}
 
-func (g getPropCallee) exec(vm *vm) {
+func newGetPropCallee(name unistring.String) *getPropCallee {
+	g := &getPropCallee{}
+	g.name = name
+	return g
+}
+
+func (g *getPropCallee) exec(vm *vm) {
 	v := vm.stack[vm.sp-1]
+	if res, ok := g.load(v); ok {
+		vm.push(res)
+		vm.pc++
+		return
+	}
 	obj := v.baseObject(vm.r)
-	n := unistring.String(g)
+	n := g.name
 	if obj == nil {
 		vm.throw(vm.r.NewTypeError("Cannot read property '%s' of undefined or null", n))
 		return
@@ -3106,6 +3238,7 @@ func (g getPropCallee) exec(vm *vm) {
 	if prop == nil {
 		prop = memberUnresolved{valueUnresolved{r: vm.r, ref: n}}
 	}
+	g.record(v)
 	vm.push(prop)
 
 	vm.pc++

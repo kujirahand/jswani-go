@@ -525,7 +525,7 @@ func (e *compiledSuperDotExpr) emitGetter(putOnStack bool) {
 	e.c.emitLoadThis()
 	e.c.emit(loadSuper)
 	e.addSrcMap()
-	e.c.emit(getPropRecv(e.name))
+	e.c.emit(newGetPropRecv(e.name))
 	if !putOnStack {
 		e.c.emit(pop)
 	}
@@ -554,7 +554,7 @@ func (e *compiledSuperDotExpr) emitSetter(valueExpr compiledExpr, putOnStack boo
 func (e *compiledSuperDotExpr) emitUnary(prepare, body func(), postfix, putOnStack bool) {
 	if !putOnStack {
 		e.c.emitLoadThis()
-		e.c.emit(loadSuper, dupLast(2), getPropRecv(e.name))
+		e.c.emit(loadSuper, dupLast(2), newGetPropRecv(e.name))
 		body()
 		e.addSrcMap()
 		if e.c.scope.strict {
@@ -565,7 +565,7 @@ func (e *compiledSuperDotExpr) emitUnary(prepare, body func(), postfix, putOnSta
 	} else {
 		if !postfix {
 			e.c.emitLoadThis()
-			e.c.emit(loadSuper, dupLast(2), getPropRecv(e.name))
+			e.c.emit(loadSuper, dupLast(2), newGetPropRecv(e.name))
 			if prepare != nil {
 				prepare()
 			}
@@ -579,7 +579,7 @@ func (e *compiledSuperDotExpr) emitUnary(prepare, body func(), postfix, putOnSta
 		} else {
 			e.c.emit(loadUndef)
 			e.c.emitLoadThis()
-			e.c.emit(loadSuper, dupLast(2), getPropRecv(e.name))
+			e.c.emit(loadSuper, dupLast(2), newGetPropRecv(e.name))
 			if prepare != nil {
 				prepare()
 			}
@@ -922,7 +922,7 @@ func (c *compiler) compileBracketExpression(v *ast.BracketExpression) compiledEx
 func (e *compiledDotExpr) emitGetter(putOnStack bool) {
 	e.left.emitGetter(true)
 	e.addSrcMap()
-	e.c.emit(getProp(e.name))
+	e.c.emit(newGetProp(e.name))
 	if !putOnStack {
 		e.c.emit(pop)
 	}
@@ -960,7 +960,7 @@ func (e *compiledDotExpr) emitUnary(prepare, body func(), postfix, putOnStack bo
 	if !putOnStack {
 		e.left.emitGetter(true)
 		e.c.emit(dup)
-		e.c.emit(getProp(e.name))
+		e.c.emit(newGetProp(e.name))
 		body()
 		e.addSrcMap()
 		if e.c.scope.strict {
@@ -972,7 +972,7 @@ func (e *compiledDotExpr) emitUnary(prepare, body func(), postfix, putOnStack bo
 		if !postfix {
 			e.left.emitGetter(true)
 			e.c.emit(dup)
-			e.c.emit(getProp(e.name))
+			e.c.emit(newGetProp(e.name))
 			if prepare != nil {
 				prepare()
 			}
@@ -987,7 +987,7 @@ func (e *compiledDotExpr) emitUnary(prepare, body func(), postfix, putOnStack bo
 			e.c.emit(loadUndef)
 			e.left.emitGetter(true)
 			e.c.emit(dup)
-			e.c.emit(getProp(e.name))
+			e.c.emit(newGetProp(e.name))
 			if prepare != nil {
 				prepare()
 			}
@@ -3377,7 +3377,7 @@ func (c *compiler) emitCallee(callee compiledExpr) (calleeName unistring.String)
 	switch callee := callee.(type) {
 	case *compiledDotExpr:
 		callee.left.emitGetter(true)
-		c.emit(getPropCallee(callee.name))
+		c.emit(newGetPropCallee(callee.name))
 	case *compiledPrivateDotExpr:
 		callee.left.emitGetter(true)
 		rn, id := c.resolvePrivateName(callee.name, callee.offset)
@@ -3389,7 +3389,7 @@ func (c *compiler) emitCallee(callee compiledExpr) (calleeName unistring.String)
 	case *compiledSuperDotExpr:
 		c.emitLoadThis()
 		c.emit(loadSuper)
-		c.emit(getPropRecvCallee(callee.name))
+		c.emit(newGetPropRecvCallee(callee.name))
 	case *compiledBracketExpr:
 		callee.left.emitGetter(true)
 		callee.member.emitGetter(true)
@@ -3746,7 +3746,7 @@ func (c *compiler) emitObjectPattern(pattern *ast.ObjectPattern, emitAssign func
 		case *ast.PropertyShort:
 			c.emit(dup)
 			emitAssign(c.compileIdentifierExpression(&prop.Name), c.compilePatternInitExpr(func() {
-				c.emit(getProp(prop.Name.Name))
+				c.emit(newGetProp(prop.Name.Name))
 			}, prop.Initializer, prop.Idx0()))
 		case *ast.PropertyKeyed:
 			c.emit(dup)
