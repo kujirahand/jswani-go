@@ -359,7 +359,7 @@ type asyncGeneratorObject struct {
 
 ---
 
-## 5. テスト計画(新規 `jswani/asyncgen_test.go`)
+## 5. テスト計画(新規 `jswani/tests/asyncgen_test.go`)
 スクリプトは `RunScript` で実行します。これは `for_await_test.go` や `compiler_test.go:247` と同様に、`leave()` でジョブキューを空にします。順序は `log` 配列に記録します。
 
 **PR 1**

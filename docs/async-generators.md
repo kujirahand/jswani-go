@@ -359,7 +359,7 @@ type asyncGeneratorObject struct {
 
 ---
 
-## 5. Test plan (new `jswani/asyncgen_test.go`)
+## 5. Test plan (new `jswani/tests/asyncgen_test.go`)
 Run scripts with `RunScript`, which drains the job queue in `leave()`, as in `for_await_test.go` and `compiler_test.go:247`. Record ordering with a `log` array.
 
 **PR 1**
