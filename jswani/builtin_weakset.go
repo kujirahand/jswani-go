@@ -65,7 +65,7 @@ func (r *Runtime) builtin_newWeakSet(args []Value, newTarget *Object) *Object {
 	wso.prototype = proto
 	wso.init()
 	if len(args) > 0 {
-		if arg := args[0]; arg != nil && arg != _undefined && arg != _null {
+		if arg := args[0]; !isEmptyValue(arg) && !isUndefinedValue(arg) && !isNullValue(arg) {
 			adder := wso.getStr("add", nil)
 			stdArr := r.checkStdArray(arg)
 			if identical(adder, r.global.weakSetAdder) {

@@ -864,3 +864,60 @@ SetMaxCallStackSize での StackOverflow）。ミューテー
 ことを確認したうえで、防御として条件を残した。Codex Sol
 レビューで正確性の指摘なし。Test262 は PASS 39,243／
 FAIL 0 を維持。
+
+## 値表現の移行・段階2（Issue #37）: == と nil 番兵の置換
+
+#37 移行の段階2では、3つの PR（2a: PR #60、2b1: PR #61、2b2: 本
+PR）で、テスト以外のコードにある「Value と番兵定数または nil との
+比較」をすべて、段階1の述語（isUndefinedValue、isNullValue、
+isFloatZeroValue、isEmptyValue、identical、および仕様が SameValue
+を要求する箇所では SameAs）に置き換えた。型情報を使った
+（go/types）監査での件数は、番兵比較が述語本体の外で 176 -> 0、
+Value の nil 比較が value_kind.go（述語の実装）の外で 333 -> 0。
+
+述語の本体は現在の == の意味そのものなので、この段階で観測できる
+挙動は変わらない。目的は、段階6で Value を比較不能にし、取りこぼし
+をコンパイラに見つけさせることである。`repr_guard_test.go` が
+ラチェットで、番兵と nil が混在する行の上限は 0、nil 比較の総数の
+上限は 1350 になった。
+
+新しい安全網テスト（`jswani/tests/value_semantics_test.go`）で、
+2つの意味論上の罠を固定した。
+
+- `== _negativeZero` は IEEE の比較で、浮動小数点のゼロの両方の
+  符号に一致する（正規化されていない valueFloat(+0) が
+  _inc/_dec や parseFloat から生成される）。そのため置換先は
+  ビット単位で厳密な isNegZeroValue ではなく、新設した
+  isFloatZeroValue である。
+- SpeciesConstructor の「コンストラクタが undefined の場合の
+  フォールバック」（両方の変種）は、既存のテストでは
+  カバーされていなかった。
+
+意図的に置換しなかったもの:
+
+- valueInt.SameAs は直接比較のまま残した。これは SameValue の
+  末端の定義であり、identical() 経由にすると ArrayOps で
+  +2.0M allocs/op のコストがかかった（実測）。
+- 2か所の yieldEmpty のポインタ比較も残した。yieldMarker は
+  valueNull を埋め込んでいるため、種別ベースの identical では
+  任意の null がそれと等しくなってしまう。
+
+`modules_namespace.go` は、仕様のアルゴリズムが要求するとおり、
+ディスクリプタの値に SameAs（SameValue）を使うようになった。
+従来のインターフェース比較は unicodeString の値でパニックする
+可能性があった。
+
+結果（`just bench`、16 プログラムの合計。基準 = 段階2より前の
+main 5a6087c）:
+
+- jswani の allocs/op: 基準 14,390,488、各 PR 後は 14,390,443
+  （2a）/ 14,390,467（2b1）/ 14,390,498（2b2）で、変化なし。
+- 実時間の合計は、毎回、共有 VM のノイズの範囲内で動いた
+  （goja との時間比は4回の計測で x1.24〜x1.29）。
+- Test262 は終始 PASS 39,243／FAIL 0 を維持。
+- ミューテーションテスト: 3つの PR で合計8個のミュータを作り、
+  すべて検出した（2個は最初は生存したが、上記の新しい安全網
+  テストで検出できるようになった）。
+- Codex Sol が3つの差分をすべてレビューした。指摘は Medium が
+  1件（modules_namespace の SameValue の件、2a で対応済み）で、
+  それ以外の指摘はなかった。

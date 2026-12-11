@@ -488,7 +488,7 @@ func (c *compiler) emitLiteralString(s String) {
 		c.stringCache = make(map[unistring.String]Value)
 	}
 	internVal := c.stringCache[key]
-	if internVal == nil {
+	if isEmptyValue(internVal) {
 		c.stringCache[key] = s
 		internVal = s
 	}

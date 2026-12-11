@@ -129,7 +129,7 @@ func (iter *orderedMapIter) next() *mapEntry {
 
 	cur := iter.cur
 	// if the current item was deleted, track back to find the latest that wasn't
-	for cur != nil && cur.key == nil {
+	for cur != nil && isEmptyValue(cur.key) {
 		cur = cur.iterPrev
 	}
 

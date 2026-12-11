@@ -526,7 +526,7 @@ func (p *valueProperty) isWritable() bool {
 
 func (p *valueProperty) get(this Value) Value {
 	if p.getterFunc == nil {
-		if p.value != nil {
+		if !isEmptyValue(p.value) {
 			return p.value
 		}
 		return _undefined

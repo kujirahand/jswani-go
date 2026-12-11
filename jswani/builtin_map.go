@@ -154,7 +154,7 @@ func (r *Runtime) mapProto_getOrInsertComputed(call FunctionCall) Value {
 	if isFloatZeroValue(key) {
 		key = intToValue(0)
 	}
-	if v := mo.m.get(key); v != nil {
+	if v := mo.m.get(key); !isEmptyValue(v) {
 		return v
 	}
 	value := callbackFn(FunctionCall{This: _undefined, Arguments: []Value{key}})
@@ -244,7 +244,7 @@ func (r *Runtime) builtin_newMap(args []Value, newTarget *Object) *Object {
 	mo.prototype = proto
 	mo.init()
 	if len(args) > 0 {
-		if arg := args[0]; arg != nil && arg != _undefined && arg != _null {
+		if arg := args[0]; !isEmptyValue(arg) && !isUndefinedValue(arg) && !isNullValue(arg) {
 			adder := mo.getStr("set", nil)
 			adderFn := toMethod(adder)
 			if adderFn == nil {

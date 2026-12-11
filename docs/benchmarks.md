@@ -887,3 +887,60 @@ itself compiled as dynamic, so the guarded path appears
 unreachable; the condition stays as defence in depth. Codex
 Sol review raised no correctness findings. Test262 stays at
 PASS 39,243 / FAIL 0.
+
+## Value-representation migration, stage 2 (Issue #37): replacing == and the nil sentinel
+
+Stage 2 of the #37 migration replaced, in three PRs (2a PR #60,
+2b1 PR #61, 2b2 this PR), every comparison of a Value against a
+sentinel constant or nil in non-test code with the stage-1
+predicates (isUndefinedValue, isNullValue, isFloatZeroValue,
+isEmptyValue, identical, and SameAs where the spec requires
+SameValue). Counts from a type-aware (go/types) audit: sentinel
+comparisons 176 -> 0 outside the predicate bodies, and Value nil
+comparisons 333 -> 0 outside value_kind.go (the predicate
+implementations).
+
+The predicates' bodies are the current == semantics, so this
+stage changes no observable behavior. Its purpose is that stage 6
+can make Value incomparable and let the compiler find any
+leftovers. `repr_guard_test.go` is the ratchet: mixed
+sentinel+nil lines are now capped at 0, and total nil
+comparisons are capped at 1350.
+
+Two semantics traps were found and pinned by new safety-net
+tests in `jswani/tests/value_semantics_test.go`:
+
+- `== _negativeZero` is an IEEE check that catches both signs of
+  float zero (an unnormalized valueFloat(+0) is produced by
+  _inc/_dec and parseFloat), so the replacement is the new
+  isFloatZeroValue, not the bit-exact isNegZeroValue.
+- SpeciesConstructor's undefined-constructor fallback (both
+  variants) was not covered by any existing test.
+
+Deliberate non-replacements:
+
+- valueInt.SameAs keeps its direct comparison. It is the leaf
+  SameValue definition, and routing it through identical() cost
+  +2.0M allocs/op in ArrayOps (measured).
+- The two yieldEmpty pointer comparisons also stay: yieldMarker
+  embeds valueNull, so a kind-based identical would equate any
+  null with it.
+
+`modules_namespace.go` now uses SameAs (SameValue) for descriptor
+values, as its spec algorithm requires; the old interface
+comparison could panic on unicodeString values.
+
+Results (`just bench`, 16 programs, totals; baseline = main
+5a6087c before stage 2):
+
+- jswani allocs/op: 14,390,488 at baseline, and 14,390,443 (2a) /
+  14,390,467 (2b1) / 14,390,498 (2b2) after each PR — no change.
+- Wall-clock totals moved within shared-VM noise each time (the
+  goja time ratio was x1.24-x1.29 across the four runs).
+- Test262 stayed at PASS 39,243 / FAIL 0 throughout.
+- Mutation testing: 8 mutants across the three PRs, all killed
+  (two initially survived and are now covered by the new
+  safety-net tests above).
+- Codex Sol reviewed all three diffs: one Medium (the
+  modules_namespace SameValue point, addressed in 2a), otherwise
+  no findings.

@@ -183,7 +183,7 @@ type thisRef struct {
 
 func (r *thisRef) get() Value {
 	v := (*r.v)[r.idx]
-	if v == nil {
+	if isEmptyValue(v) {
 		panic(referenceError("Must call super constructor in derived class before accessing 'this'"))
 	}
 
@@ -192,7 +192,7 @@ func (r *thisRef) get() Value {
 
 func (r *thisRef) set(v Value) {
 	ptr := &(*r.v)[r.idx]
-	if *ptr != nil {
+	if !isEmptyValue(*ptr) {
 		panic(referenceError("Super constructor may only be called once"))
 	}
 	*ptr = v
@@ -212,7 +212,7 @@ type stashRefLex struct {
 
 func (r *stashRefLex) get() Value {
 	v := (*r.v)[r.idx]
-	if v == nil {
+	if isEmptyValue(v) {
 		panic(errAccessBeforeInit)
 	}
 	return v
@@ -220,7 +220,7 @@ func (r *stashRefLex) get() Value {
 
 func (r *stashRefLex) set(v Value) {
 	p := &(*r.v)[r.idx]
-	if *p == nil {
+	if isEmptyValue(*p) {
 		panic(errAccessBeforeInit)
 	}
 	*p = v
@@ -264,7 +264,7 @@ func (r *objRef) get() Value {
 
 func (r *objRef) set(v Value) {
 	key := r.getKey()
-	if r.this != nil {
+	if !isEmptyValue(r.this) {
 		r.base.set(key, v, r.this, r.strict)
 	} else {
 		r.base.setOwn(key, v, r.strict)
@@ -272,7 +272,7 @@ func (r *objRef) set(v Value) {
 }
 
 func (r *objRef) init(v Value) {
-	if r.this != nil {
+	if !isEmptyValue(r.this) {
 		r.base.set(r.getKey(), v, r.this, r.strict)
 	} else {
 		r.base.setOwn(r.getKey(), v, r.strict)
@@ -302,7 +302,7 @@ func (r *objStrRef) get() Value {
 		}
 		return v
 	}
-	if v := r.base.self.getStr(r.name, r.this); v != nil {
+	if v := r.base.self.getStr(r.name, r.this); !isEmptyValue(v) {
 		return v
 	}
 	return _undefined
@@ -312,7 +312,7 @@ func (r *objStrRef) set(v Value) {
 	if r.strict && r.binding && !r.base.self.hasOwnPropertyStr(r.name) {
 		panic(r.base.runtime.newReferenceError(r.name))
 	}
-	if r.this != nil {
+	if !isEmptyValue(r.this) {
 		r.base.setStr(r.name, v, r.this, r.strict)
 	} else {
 		r.base.self.setOwnStr(r.name, v, r.strict)
@@ -320,7 +320,7 @@ func (r *objStrRef) set(v Value) {
 }
 
 func (r *objStrRef) init(v Value) {
-	if r.this != nil {
+	if !isEmptyValue(r.this) {
 		r.base.setStr(r.name, v, r.this, r.strict)
 	} else {
 		r.base.self.setOwnStr(r.name, v, r.strict)
@@ -574,7 +574,7 @@ func (s *valueStack) expand(idx int) {
 func stashObjHas(obj *Object, name unistring.String) bool {
 	if obj.self.hasPropertyStr(name) {
 		if unscopables, ok := obj.self.getSym(SymUnscopables, nil).(*Object); ok {
-			if b := unscopables.self.getStr(name, nil); b != nil {
+			if b := unscopables.self.getStr(name, nil); !isEmptyValue(b) {
 				return !b.ToBoolean()
 			}
 		}
@@ -626,7 +626,7 @@ func (s *stash) getByName(name unistring.String, strict bool) (v Value, exists b
 	}
 	if idx, exists := s.names[name]; exists {
 		v := s.values[idx&^maskTyp]
-		if v == nil {
+		if isEmptyValue(v) {
 			if idx&maskVar == 0 {
 				panic(errAccessBeforeInit)
 			} else {
@@ -1284,7 +1284,7 @@ func (l loadStackLex) exec(vm *vm) {
 	} else {
 		p = &vm.stack[vm.sb+vm.args+int(l)]
 	}
-	if *p == nil {
+	if isEmptyValue(*p) {
 		vm.throw(errAccessBeforeInit)
 		return
 	}
@@ -1296,7 +1296,7 @@ type loadStack1Lex int
 
 func (l loadStack1Lex) exec(vm *vm) {
 	p := &vm.stack[vm.sb+int(l)]
-	if *p == nil {
+	if isEmptyValue(*p) {
 		vm.throw(errAccessBeforeInit)
 		return
 	}
@@ -1346,7 +1346,7 @@ func (vm *vm) storeStackLex(s int) {
 		p = &vm.stack[vm.sb+vm.args+s]
 	}
 
-	if *p != nil {
+	if !isEmptyValue(*p) {
 		*p = vm.stack[vm.sp-1]
 	} else {
 		panic(errAccessBeforeInit)
@@ -1361,7 +1361,7 @@ func (vm *vm) storeStack1Lex(s int) {
 		panic("Illegal stack var index")
 	}
 	p := &vm.stack[vm.sb+s]
-	if *p != nil {
+	if !isEmptyValue(*p) {
 		*p = vm.stack[vm.sp-1]
 	} else {
 		panic(errAccessBeforeInit)
@@ -1479,7 +1479,7 @@ func (e exportLex) exec(vm *vm) {
 	}
 	e.callback(vm, func() Value {
 		v := stash.getByIdx(idx)
-		if v == nil {
+		if isEmptyValue(v) {
 			panic(errAccessBeforeInit)
 		}
 		return v
@@ -2795,7 +2795,7 @@ type setIC struct {
 // the slow path has to be taken.
 func (ic *setIC) store(v, val Value) (ok bool) {
 	e := ic.cache.Load()
-	if e == nil || val == nil {
+	if e == nil || isEmptyValue(val) {
 		return false
 	}
 	o, isObj := v.(*Object)
@@ -3271,7 +3271,7 @@ func icDataValue(b *baseObject, slot int) (Value, bool) {
 	case nil:
 		return nil, false
 	case *valueProperty:
-		if p.accessor || p.getterFunc != nil || p.value == nil {
+		if p.accessor || p.getterFunc != nil || isEmptyValue(p.value) {
 			return nil, false
 		}
 		return p.value, true
@@ -3439,7 +3439,7 @@ func (g *getPropRecvCallee) exec(vm *vm) {
 
 	n := g.name
 	prop := obj.self.getStr(n, recv)
-	if prop == nil {
+	if isEmptyValue(prop) {
 		prop = memberUnresolved{valueUnresolved{r: vm.r, ref: n}}
 	}
 	g.record(v)
@@ -3472,7 +3472,7 @@ func (g *getPropCallee) exec(vm *vm) {
 		return
 	}
 	prop := obj.self.getStr(n, v)
-	if prop == nil {
+	if isEmptyValue(prop) {
 		prop = memberUnresolved{valueUnresolved{r: vm.r, ref: n}}
 	}
 	g.record(v)
@@ -3553,7 +3553,7 @@ func (_getElemCallee) exec(vm *vm) {
 
 	propName := toPropertyKey(vm.stack[vm.sp-1])
 	prop := obj.get(propName, v)
-	if prop == nil {
+	if isEmptyValue(prop) {
 		prop = memberUnresolved{valueUnresolved{r: vm.r, ref: propName.string()}}
 	}
 	vm.stack[vm.sp-1] = prop
@@ -3576,7 +3576,7 @@ func (_getElemRecvCallee) exec(vm *vm) {
 
 	propName := toPropertyKey(vm.stack[vm.sp-1])
 	prop := obj.get(propName, recv)
-	if prop == nil {
+	if isEmptyValue(prop) {
 		prop = memberUnresolved{valueUnresolved{r: vm.r, ref: propName.string()}}
 	}
 	vm.stack[vm.sp-2] = prop
@@ -3649,7 +3649,7 @@ func (_pushArrayItem) exec(vm *vm) {
 	}
 	val := vm.stack[vm.sp-1]
 	arr.values = append(arr.values, val)
-	if val != nil {
+	if !isEmptyValue(val) {
 		arr.objCount++
 	}
 	vm.sp--
@@ -3727,7 +3727,7 @@ func (vm *vm) setLocalLex(s int) {
 		stash = stash.outer
 	}
 	p := &stash.values[idx]
-	if *p == nil {
+	if isEmptyValue(*p) {
 		panic(errAccessBeforeInit)
 	}
 	*p = v
@@ -3977,7 +3977,7 @@ func (g loadStashLex) exec(vm *vm) {
 	}
 
 	v := stash.getByIdx(idx)
-	if v == nil {
+	if isEmptyValue(v) {
 		vm.throw(errAccessBeforeInit)
 		return
 	}
@@ -4051,7 +4051,7 @@ func (g *loadMixedLex) exec(vm *vm) {
 	}
 	if stash != nil {
 		v := stash.getByIdx(idx)
-		if v == nil {
+		if isEmptyValue(v) {
 			vm.throw(errAccessBeforeInit)
 			return
 		}
@@ -4400,9 +4400,9 @@ func (n loadDynamic) exec(vm *vm) {
 			break
 		}
 	}
-	if val == nil {
+	if isEmptyValue(val) {
 		val = vm.getGlobalBinding(name)
-		if val == nil {
+		if isEmptyValue(val) {
 			vm.throw(vm.r.newReferenceError(name))
 			return
 		}
@@ -4422,9 +4422,9 @@ func (n loadDynamicRef) exec(vm *vm) {
 			break
 		}
 	}
-	if val == nil {
+	if isEmptyValue(val) {
 		val = vm.getGlobalBinding(name)
-		if val == nil {
+		if isEmptyValue(val) {
 			val = valueUnresolved{r: vm.r, ref: name}
 		}
 	}
@@ -4445,9 +4445,9 @@ func (n loadDynamicCallee) exec(vm *vm) {
 			break
 		}
 	}
-	if val == nil {
+	if isEmptyValue(val) {
 		val = vm.getGlobalBinding(name)
-		if val == nil {
+		if isEmptyValue(val) {
 			val = valueUnresolved{r: vm.r, ref: name}
 		}
 	}
@@ -5194,7 +5194,7 @@ func (vm *vm) createGlobalFuncBindings(names []unistring.String, d bool) {
 		var desc PropertyDescriptor
 		prop := o.getOwnPropStr(name)
 		desc.Value = vm.stack[b+i]
-		if shortcutObj != nil && prop == nil && shortcutObj.extensible {
+		if shortcutObj != nil && isEmptyValue(prop) && shortcutObj.extensible {
 			shortcutObj._putProp(name, desc.Value, true, true, d)
 		} else {
 			if prop, ok := prop.(*valueProperty); ok && !prop.configurable {
@@ -5990,7 +5990,7 @@ type _loadNewTarget struct{}
 var loadNewTarget _loadNewTarget
 
 func (_loadNewTarget) exec(vm *vm) {
-	if t := vm.newTarget; t != nil {
+	if t := vm.newTarget; !isEmptyValue(t) {
 		vm.push(t)
 	} else {
 		vm.push(_undefined)
@@ -6340,7 +6340,7 @@ func (jmp iterNext) exec(vm *vm) {
 	iter := vm.iterStack[l].iter
 	value, ex := iter.step()
 	if ex == nil {
-		if value == nil {
+		if isEmptyValue(value) {
 			vm.pc += int(jmp)
 		} else {
 			vm.iterStack[l].val = value
@@ -6717,7 +6717,7 @@ func (c *newStaticFieldInit) exec(vm *vm) {
 }
 
 func (vm *vm) loadThis(v Value) {
-	if v != nil {
+	if !isEmptyValue(v) {
 		vm.push(v)
 	} else {
 		vm.throw(vm.r.newError(vm.r.getReferenceError(), "Must call super constructor in derived class before accessing 'this'"))
@@ -6977,7 +6977,7 @@ type getPrivatePropIdCallee privateId
 
 func (g *getPrivatePropIdCallee) exec(vm *vm) {
 	prop := vm.getPrivateProp(vm.stack[vm.sp-1], g.name, g.typ, g.idx, g.isMethod)
-	if prop == nil {
+	if isEmptyValue(prop) {
 		prop = memberUnresolved{valueUnresolved{r: vm.r, ref: (*privateId)(g).string()}}
 	}
 	vm.push(prop)
@@ -6994,7 +6994,7 @@ func (vm *vm) getPrivateProp(base Value, name unistring.String, typ *privateEnvT
 			v = penv.methods[idx]
 		} else {
 			v = penv.fields[idx]
-			if v == nil {
+			if isEmptyValue(v) {
 				panic(vm.r.NewTypeError("Private member #%s is accessed before it is initialized", name))
 			}
 		}
@@ -7014,7 +7014,7 @@ type getPrivatePropResCallee getPrivatePropRes
 
 func (g *getPrivatePropResCallee) exec(vm *vm) {
 	prop := (*getPrivatePropRes)(g)._get(vm.stack[vm.sp-1], vm)
-	if prop == nil {
+	if isEmptyValue(prop) {
 		prop = memberUnresolved{valueUnresolved{r: vm.r, ref: (*resolvedPrivateName)(g).string()}}
 	}
 	vm.push(prop)
@@ -7039,7 +7039,7 @@ func (vm *vm) setPrivateProp(base Value, name unistring.String, typ *privateEnvT
 			}
 		} else {
 			ptr := &penv.fields[idx]
-			if *ptr == nil {
+			if isEmptyValue(*ptr) {
 				panic(vm.r.NewTypeError("Private member #%s is accessed before it is initialized", name))
 			}
 			*ptr = val
@@ -7160,7 +7160,7 @@ type privateInRes resolvedPrivateName
 func (i *privateInRes) exec(vm *vm) {
 	obj := vm.r.toObject(vm.stack[vm.sp-1])
 	pe := obj.self.getPrivateEnv(vm.getPrivateType(i.level, i.isStatic), false)
-	if pe != nil && (i.isMethod && pe.methods[i.idx] != nil || !i.isMethod && pe.fields[i.idx] != nil) {
+	if pe != nil && (i.isMethod && !isEmptyValue(pe.methods[i.idx]) || !i.isMethod && !isEmptyValue(pe.fields[i.idx])) {
 		vm.stack[vm.sp-1] = valueTrue
 	} else {
 		vm.stack[vm.sp-1] = valueFalse
@@ -7173,7 +7173,7 @@ type privateInId privateId
 func (i *privateInId) exec(vm *vm) {
 	obj := vm.r.toObject(vm.stack[vm.sp-1])
 	pe := obj.self.getPrivateEnv(i.typ, false)
-	if pe != nil && (i.isMethod && pe.methods[i.idx] != nil || !i.isMethod && pe.fields[i.idx] != nil) {
+	if pe != nil && (i.isMethod && !isEmptyValue(pe.methods[i.idx]) || !i.isMethod && !isEmptyValue(pe.fields[i.idx])) {
 		vm.stack[vm.sp-1] = valueTrue
 	} else {
 		vm.stack[vm.sp-1] = valueFalse

@@ -2586,7 +2586,7 @@ func (c *compiler) emitThrow(v Value) {
 		case "TypeError", "RangeError":
 			c.emit(loadDynamic{name: t})
 			msg := o.self.getStr("message", nil)
-			if msg != nil {
+			if !isEmptyValue(msg) {
 				c.emitLiteralValue(msg)
 				c.emit(_new(1))
 			} else {
