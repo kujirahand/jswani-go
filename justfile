@@ -7,28 +7,36 @@ build:
     go build ./...
     go build -o bin/jswani ./cmd/jswani
 
-# ユニットテストを実行（Test262 を除く）
-test *args:
+# 全テストを実行（Test262 を含む。スイートが無ければ取得する）
+test *args: test262-fetch
+    go test ./... {{args}}
+
+# ユニットテストだけを素早く実行（Test262 を除く）
+test-short *args:
     go test -short ./... {{args}}
 
-# 全テストを実行（Test262 を含む）
-test-all *args:
+# 全テストを実行（Test262 を含む、`test` と同じ）
+test-all *args: test262-fetch
     go test ./... {{args}}
 
 # レース検出付きでユニットテストを実行
 test-race *args:
     go test -short -race ./... {{args}}
 
+# ECMAScript Test262 テストスイートを取得（ピン留めしたコミット、取得済みなら何もしない）
+test262-fetch:
+    sh jswani/.tc39_test262_checkout.sh
+
 # ECMAScript Test262 テストを実行
-test-tc39 *args:
+test-tc39 *args: test262-fetch
     go test -v -run TestTC39 ./jswani {{args}}
 
 # ECMAScript Test262 で PASS したテスト一覧を抽出
-test-tc39-passed *args:
+test-tc39-passed *args: test262-fetch
     go test -v -run TestTC39 ./jswani {{args}} | sed -En 's/^.*PASS: TestTC39\/tc39\/(test\/.*.js).*$/\1/p' | sort -u
 
 # ECMAScript Test262 で FAIL したテストを skipList 形式で抽出
-test-tc39-failed *args:
+test-tc39-failed *args: test262-fetch
     go test -v -run TestTC39 ./jswani {{args}} | sed -En 's/^.*FAIL: TestTC39\/tc39\/(test\/.*.js).*$/"\1": true,/p'
 
 # ベンチマークを実行
@@ -52,8 +60,8 @@ fmt:
 tidy:
     go mod tidy
 
-# ビルド・vet・テストを一括実行
-check: build vet test
+# ビルド・vet・ユニットテストを一括実行（Test262 は含まない）
+check: build vet test-short
 
 # ビルド成果物とテストキャッシュをクリア
 clean:
