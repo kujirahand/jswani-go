@@ -232,7 +232,7 @@ func (o *objectGoReflect) elemToValue(ev reflect.Value) (Value, reflectValueWrap
 			ev = ev.Addr()
 		}
 		ret := o.val.runtime.toValue(ev.Interface(), ev)
-		if obj, ok := ret.(*Object); ok {
+		if obj, ok := asObject(ret); ok {
 			if w, ok := obj.self.(reflectValueWrapper); ok {
 				return ret, w
 			}

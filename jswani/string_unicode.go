@@ -454,7 +454,7 @@ func (s unicodeString) Equals(other Value) bool {
 		return true
 	}
 
-	if o, ok := other.(valueInt); ok {
+	if o, ok := asInt(other); ok {
 		ss := s.toTrimmedUTF8()
 		if o1, e := stringToInt(ss); e == nil {
 			return o1 == int64(o)
@@ -465,18 +465,18 @@ func (s unicodeString) Equals(other Value) bool {
 		return false
 	}
 
-	if o, ok := other.(valueFloat); ok {
-		return s.ToFloat() == float64(o)
+	if o, ok := asFloat(other); ok {
+		return s.ToFloat() == o
 	}
 
-	if o, ok := other.(valueBool); ok {
+	if b, ok := asBool(other); ok {
 		if o1, e := stringToFloat(s.toTrimmedUTF8()); e == nil {
-			return o1 == o.ToFloat()
+			return o1 == valueBool(b).ToFloat()
 		}
 		return false
 	}
 
-	if o, ok := other.(*valueBigInt); ok {
+	if o, ok := asBigInt(other); ok {
 		bigInt, err := stringToBigInt(s.toTrimmedUTF8())
 		if err != nil {
 			return false
@@ -484,13 +484,16 @@ func (s unicodeString) Equals(other Value) bool {
 		return bigInt.Cmp((*big.Int)(o)) == 0
 	}
 
-	if o, ok := other.(*Object); ok {
+	if o, ok := asObject(other); ok {
 		return s.Equals(o.toPrimitive())
 	}
 	return false
 }
 
 func (s unicodeString) StrictEquals(other Value) bool {
+	// Stage 3 (issue #37) residual: see string_ascii.go StrictEquals.
+	// This switch is the string type's own representation dispatch and
+	// uses concrete internals the stage-1 accessors do not expose.
 	switch o := other.(type) {
 	case unicodeString:
 		return s.equals(o)

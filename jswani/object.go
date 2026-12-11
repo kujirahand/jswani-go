@@ -497,7 +497,7 @@ func (o *baseObject) getWithOwnProp(prop, p, receiver Value) Value {
 		}
 		return o.prototype.get(p, receiver)
 	}
-	if prop, ok := prop.(*valueProperty); ok {
+	if prop, ok := asProp(prop); ok {
 		if isEmptyValue(receiver) {
 			return prop.get(o.val)
 		}
@@ -513,7 +513,7 @@ func (o *baseObject) getStrWithOwnProp(prop Value, name unistring.String, receiv
 		}
 		return o.prototype.self.getStr(name, receiver)
 	}
-	if prop, ok := prop.(*valueProperty); ok {
+	if prop, ok := asProp(prop); ok {
 		if isEmptyValue(receiver) {
 			return prop.get(o.val)
 		}
@@ -540,7 +540,7 @@ func (o *baseObject) getStr(name unistring.String, receiver Value) Value {
 			return o.prototype.self.getStr(name, receiver)
 		}
 	}
-	if prop, ok := prop.(*valueProperty); ok {
+	if prop, ok := asProp(prop); ok {
 		if isEmptyValue(receiver) {
 			return prop.get(o.val)
 		}
@@ -552,7 +552,7 @@ func (o *baseObject) getStr(name unistring.String, receiver Value) Value {
 func (o *baseObject) hasAndGetStr(name unistring.String, receiver Value) (Value, bool) {
 	prop := o.ownProp(name)
 	if !isEmptyValue(prop) {
-		if vp, ok := prop.(*valueProperty); ok {
+		if vp, ok := asProp(prop); ok {
 			if vp.getterFunc == nil {
 				// own data property: reading it is not observable and implies HasProperty.
 				return nilSafe(vp.value), true
@@ -584,7 +584,7 @@ func (o *baseObject) hasAndGetStr(name unistring.String, receiver Value) (Value,
 // own must be the result of o.getOwnPropStr(name).
 func (o *baseObject) hasAndGetOwnStr(name unistring.String, own Value, receiver Value) (Value, bool) {
 	if !isEmptyValue(own) {
-		if vp, ok := own.(*valueProperty); ok {
+		if vp, ok := asProp(own); ok {
 			if vp.getterFunc == nil {
 				return nilSafe(vp.value), true
 			}
@@ -631,7 +631,7 @@ func (o *baseObject) checkDeleteProp(name unistring.String, prop *valueProperty,
 }
 
 func (o *baseObject) checkDelete(name unistring.String, val Value, throw bool) bool {
-	if val, ok := val.(*valueProperty); ok {
+	if val, ok := asProp(val); ok {
 		return o.checkDeleteProp(name, val, throw)
 	}
 	return true
@@ -750,7 +750,7 @@ func (o *baseObject) setOwnStr(name unistring.String, val Value, throw bool) boo
 		}
 		return true
 	}
-	if prop, ok := ownDesc.(*valueProperty); ok {
+	if prop, ok := asProp(ownDesc); ok {
 		if !prop.isWritable() {
 			o.val.runtime.typeErrorResult(throw, "Cannot assign to read only property '%s'", name)
 			return false
@@ -791,7 +791,7 @@ func (o *baseObject) setOwnSym(name *Symbol, val Value, throw bool) bool {
 		}
 		return true
 	}
-	if prop, ok := ownDesc.(*valueProperty); ok {
+	if prop, ok := asProp(ownDesc); ok {
 		if !prop.isWritable() {
 			o.val.runtime.typeErrorResult(throw, "Cannot assign to read only property '%s'", name)
 			return false
@@ -806,7 +806,7 @@ func (o *baseObject) setOwnSym(name *Symbol, val Value, throw bool) bool {
 
 func (o *baseObject) _setForeignStr(name unistring.String, prop, val, receiver Value, throw bool) (bool, bool) {
 	if !isEmptyValue(prop) {
-		if prop, ok := prop.(*valueProperty); ok {
+		if prop, ok := asProp(prop); ok {
 			if !prop.isWritable() {
 				o.val.runtime.typeErrorResult(throw, "Cannot assign to read only property '%s'", name)
 				return false, true
@@ -829,7 +829,7 @@ func (o *baseObject) _setForeignStr(name unistring.String, prop, val, receiver V
 
 func (o *baseObject) _setForeignIdx(idx valueInt, prop, val, receiver Value, throw bool) (bool, bool) {
 	if !isEmptyValue(prop) {
-		if prop, ok := prop.(*valueProperty); ok {
+		if prop, ok := asProp(prop); ok {
 			if !prop.isWritable() {
 				o.val.runtime.typeErrorResult(throw, "Cannot assign to read only property '%d'", idx)
 				return false, true
@@ -870,7 +870,7 @@ func (o *baseObject) setForeignSym(name *Symbol, val, receiver Value, throw bool
 		prop = o.symValues.get(name)
 	}
 	if !isEmptyValue(prop) {
-		if prop, ok := prop.(*valueProperty); ok {
+		if prop, ok := asProp(prop); ok {
 			if !prop.isWritable() {
 				o.val.runtime.typeErrorResult(throw, "Cannot assign to read only property '%s'", name)
 				return false, true
@@ -1106,12 +1106,12 @@ func (o *baseObject) getPrivateEnv(typ *privateEnvType, create bool) *privateEle
 }
 
 func (o *Object) tryPrimitive(methodName unistring.String) Value {
-	if method, ok := o.self.getStr(methodName, nil).(*Object); ok {
+	if method, ok := asObject(o.self.getStr(methodName, nil)); ok {
 		if call, ok := method.self.assertCallable(); ok {
 			v := call(FunctionCall{
 				This: o,
 			})
-			if _, fail := v.(*Object); !fail {
+			if _, fail := asObject(v); !fail {
 				return v
 			}
 		}
@@ -1150,7 +1150,7 @@ func (o *Object) tryExoticToPrimitive(hint Value) Value {
 			This:      o,
 			Arguments: []Value{hint},
 		})
-		if _, fail := ret.(*Object); !fail {
+		if _, fail := asObject(ret); !fail {
 			return ret
 		}
 		panic(o.runtime.NewTypeError("Cannot convert object to primitive value"))
@@ -1414,7 +1414,7 @@ func (i *enumerableIter) next() (propIterItem, iterNextFunc) {
 			if isEmptyValue(prop) {
 				continue
 			}
-			if prop, ok := prop.(*valueProperty); ok {
+			if prop, ok := asProp(prop); ok {
 				if !prop.enumerable {
 					continue
 				}
@@ -1635,7 +1635,7 @@ func (o *baseObject) stringKeys(all bool, keys []Value) []Value {
 	} else {
 		for _, k := range o.ownNames() {
 			prop := o.ownProp(k)
-			if prop, ok := prop.(*valueProperty); ok && !prop.enumerable {
+			if prop, ok := asProp(prop); ok && !prop.enumerable {
 				continue
 			}
 			keys = append(keys, stringValueFromRaw(k))
@@ -1661,7 +1661,7 @@ func (o *baseObject) symbols(all bool, accum []Value) []Value {
 				if entry == nil {
 					break
 				}
-				if prop, ok := entry.value.(*valueProperty); ok {
+				if prop, ok := asProp(entry.value); ok {
 					if !prop.enumerable {
 						continue
 					}
@@ -1686,7 +1686,7 @@ func toMethod(v Value) func(FunctionCall) Value {
 	if isEmptyValue(v) || IsUndefined(v) || IsNull(v) {
 		return nil
 	}
-	if obj, ok := v.(*Object); ok {
+	if obj, ok := asObject(v); ok {
 		if call, ok := obj.self.assertCallable(); ok {
 			return call
 		}
@@ -1706,22 +1706,26 @@ func instanceOfOperator(o Value, c *Object) bool {
 }
 
 func (o *Object) get(p Value, receiver Value) Value {
-	switch p := p.(type) {
-	case valueInt:
-		return o.self.getIdx(p, receiver)
-	case *Symbol:
-		return o.self.getSym(p, receiver)
+	switch kindOf(p) {
+	case kindInt:
+		i, _ := asInt(p)
+		return o.self.getIdx(valueInt(i), receiver)
+	case kindSymbol:
+		sym, _ := asSymbol(p)
+		return o.self.getSym(sym, receiver)
 	default:
 		return o.self.getStr(p.string(), receiver)
 	}
 }
 
 func (o *Object) getOwnProp(p Value) Value {
-	switch p := p.(type) {
-	case valueInt:
-		return o.self.getOwnPropIdx(p)
-	case *Symbol:
-		return o.self.getOwnPropSym(p)
+	switch kindOf(p) {
+	case kindInt:
+		i, _ := asInt(p)
+		return o.self.getOwnPropIdx(valueInt(i))
+	case kindSymbol:
+		sym, _ := asSymbol(p)
+		return o.self.getOwnPropSym(sym)
 	default:
 		return o.self.getOwnPropStr(p.string())
 	}
@@ -1733,11 +1737,13 @@ func (o *Object) hasOwnProperty(p Value) bool {
 }
 
 func (o *Object) hasProperty(p Value) bool {
-	switch p := p.(type) {
-	case valueInt:
-		return o.self.hasPropertyIdx(p)
-	case *Symbol:
-		return o.self.hasPropertySym(p)
+	switch kindOf(p) {
+	case kindInt:
+		i, _ := asInt(p)
+		return o.self.hasPropertyIdx(valueInt(i))
+	case kindSymbol:
+		sym, _ := asSymbol(p)
+		return o.self.hasPropertySym(sym)
 	default:
 		return o.self.hasPropertyStr(p.string())
 	}
@@ -1749,9 +1755,9 @@ func (o *Object) setStr(name unistring.String, val, receiver Value, throw bool) 
 	}
 
 	if res, ok := o.self.setForeignStr(name, val, receiver, throw); !ok {
-		if robj, ok := receiver.(*Object); ok {
+		if robj, ok := asObject(receiver); ok {
 			if prop := robj.self.getOwnPropStr(name); !isEmptyValue(prop) {
-				if desc, ok := prop.(*valueProperty); ok {
+				if desc, ok := asProp(prop); ok {
 					if desc.accessor {
 						o.runtime.typeErrorResult(throw, "Receiver property %s is an accessor", name)
 						return false
@@ -1780,22 +1786,26 @@ func (o *Object) setStr(name unistring.String, val, receiver Value, throw bool) 
 }
 
 func (o *Object) set(name Value, val, receiver Value, throw bool) bool {
-	switch name := name.(type) {
-	case valueInt:
-		return o.setIdx(name, val, receiver, throw)
-	case *Symbol:
-		return o.setSym(name, val, receiver, throw)
+	switch kindOf(name) {
+	case kindInt:
+		i, _ := asInt(name)
+		return o.setIdx(valueInt(i), val, receiver, throw)
+	case kindSymbol:
+		sym, _ := asSymbol(name)
+		return o.setSym(sym, val, receiver, throw)
 	default:
 		return o.setStr(name.string(), val, receiver, throw)
 	}
 }
 
 func (o *Object) setOwn(name Value, val Value, throw bool) bool {
-	switch name := name.(type) {
-	case valueInt:
-		return o.self.setOwnIdx(name, val, throw)
-	case *Symbol:
-		return o.self.setOwnSym(name, val, throw)
+	switch kindOf(name) {
+	case kindInt:
+		i, _ := asInt(name)
+		return o.self.setOwnIdx(valueInt(i), val, throw)
+	case kindSymbol:
+		sym, _ := asSymbol(name)
+		return o.self.setOwnSym(sym, val, throw)
 	default:
 		return o.self.setOwnStr(name.string(), val, throw)
 	}
@@ -1807,9 +1817,9 @@ func (o *Object) setIdx(name valueInt, val, receiver Value, throw bool) bool {
 	}
 
 	if res, ok := o.self.setForeignIdx(name, val, receiver, throw); !ok {
-		if robj, ok := receiver.(*Object); ok {
+		if robj, ok := asObject(receiver); ok {
 			if prop := robj.self.getOwnPropIdx(name); !isEmptyValue(prop) {
-				if desc, ok := prop.(*valueProperty); ok {
+				if desc, ok := asProp(prop); ok {
 					if desc.accessor {
 						o.runtime.typeErrorResult(throw, "Receiver property %s is an accessor", name)
 						return false
@@ -1843,9 +1853,9 @@ func (o *Object) setSym(name *Symbol, val, receiver Value, throw bool) bool {
 	}
 
 	if res, ok := o.self.setForeignSym(name, val, receiver, throw); !ok {
-		if robj, ok := receiver.(*Object); ok {
+		if robj, ok := asObject(receiver); ok {
 			if prop := robj.self.getOwnPropSym(name); !isEmptyValue(prop) {
-				if desc, ok := prop.(*valueProperty); ok {
+				if desc, ok := asProp(prop); ok {
 					if desc.accessor {
 						o.runtime.typeErrorResult(throw, "Receiver property %s is an accessor", name)
 						return false
@@ -1874,22 +1884,26 @@ func (o *Object) setSym(name *Symbol, val, receiver Value, throw bool) bool {
 }
 
 func (o *Object) delete(n Value, throw bool) bool {
-	switch n := n.(type) {
-	case valueInt:
-		return o.self.deleteIdx(n, throw)
-	case *Symbol:
-		return o.self.deleteSym(n, throw)
+	switch kindOf(n) {
+	case kindInt:
+		i, _ := asInt(n)
+		return o.self.deleteIdx(valueInt(i), throw)
+	case kindSymbol:
+		sym, _ := asSymbol(n)
+		return o.self.deleteSym(sym, throw)
 	default:
 		return o.self.deleteStr(n.string(), throw)
 	}
 }
 
 func (o *Object) defineOwnProperty(n Value, desc PropertyDescriptor, throw bool) bool {
-	switch n := n.(type) {
-	case valueInt:
-		return o.self.defineOwnPropertyIdx(n, desc, throw)
-	case *Symbol:
-		return o.self.defineOwnPropertySym(n, desc, throw)
+	switch kindOf(n) {
+	case kindInt:
+		i, _ := asInt(n)
+		return o.self.defineOwnPropertyIdx(valueInt(i), desc, throw)
+	case kindSymbol:
+		sym, _ := asSymbol(n)
+		return o.self.defineOwnPropertySym(sym, desc, throw)
 	default:
 		return o.self.defineOwnPropertyStr(n.string(), desc, throw)
 	}
@@ -2017,7 +2031,7 @@ func (i *enumPropertiesIter) next() (propIterItem, iterNextFunc) {
 				continue
 			}
 		} else {
-			if prop, ok := item.value.(*valueProperty); ok {
+			if prop, ok := asProp(item.value); ok {
 				item.value = prop.get(i.o)
 			}
 		}
@@ -2086,7 +2100,7 @@ type propNameSet struct {
 }
 
 func (s *propNameSet) add(prop Value) {
-	if sym, ok := prop.(*Symbol); ok {
+	if sym, ok := asSymbol(prop); ok {
 		if s.symbolProps == nil {
 			s.symbolProps = make(map[*Symbol]struct{})
 		}
@@ -2100,7 +2114,7 @@ func (s *propNameSet) add(prop Value) {
 }
 
 func (s *propNameSet) has(prop Value) bool {
-	if sym, ok := prop.(*Symbol); ok {
+	if sym, ok := asSymbol(prop); ok {
 		_, exists := s.symbolProps[sym]
 		return exists
 	}
@@ -2109,7 +2123,7 @@ func (s *propNameSet) has(prop Value) bool {
 }
 
 func (s *propNameSet) delete(prop Value) {
-	if sym, ok := prop.(*Symbol); ok {
+	if sym, ok := asSymbol(prop); ok {
 		delete(s.symbolProps, sym)
 	} else {
 		delete(s.stringProps, prop.string())

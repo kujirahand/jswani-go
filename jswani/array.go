@@ -89,7 +89,7 @@ func (a *arrayObject) _setLengthInt(l uint32, throw bool) bool {
 		if a.propValueCount > 0 {
 			// Slow path
 			for i := len(a.values) - 1; i >= int(l); i-- {
-				if prop, ok := a.values[i].(*valueProperty); ok {
+				if prop, ok := asProp(a.values[i]); ok {
 					if !prop.configurable {
 						l = uint32(i) + 1
 						ret = false
@@ -149,7 +149,7 @@ func (a *arrayObject) getIdx(idx valueInt, receiver Value) Value {
 			return a.prototype.self.getIdx(idx, receiver)
 		}
 	}
-	if prop, ok := prop.(*valueProperty); ok {
+	if prop, ok := asProp(prop); ok {
 		if isEmptyValue(receiver) {
 			return prop.get(a.val)
 		}
@@ -189,7 +189,7 @@ func (a *arrayObject) sortLen() int {
 
 func (a *arrayObject) sortGet(i int) Value {
 	v := a.values[i]
-	if p, ok := v.(*valueProperty); ok {
+	if p, ok := asProp(v); ok {
 		v = p.get(a.val)
 	}
 	return v
@@ -254,7 +254,7 @@ func (a *arrayObject) _setOwnIdx(idx uint32, val Value, throw bool) bool {
 			a.objCount++
 		}
 	} else {
-		if prop, ok := prop.(*valueProperty); ok {
+		if prop, ok := asProp(prop); ok {
 			if !prop.isWritable() {
 				a.val.runtime.typeErrorResult(throw)
 				return false
@@ -318,7 +318,7 @@ func (a *arrayObject) stringKeys(all bool, accum []Value) []Value {
 		name := strconv.Itoa(i)
 		if !isEmptyValue(prop) {
 			if !all {
-				if prop, ok := prop.(*valueProperty); ok && !prop.enumerable {
+				if prop, ok := asProp(prop); ok && !prop.enumerable {
 					continue
 				}
 			}
@@ -458,7 +458,7 @@ func (a *arrayObject) _defineIdxProperty(idx uint32, desc PropertyDescriptor, th
 		if a.expand(idx) {
 			a.values[idx] = prop
 			a.objCount++
-			if _, ok := prop.(*valueProperty); ok {
+			if _, ok := asProp(prop); ok {
 				a.propValueCount++
 			}
 		} else {
@@ -488,7 +488,7 @@ func (a *arrayObject) defineOwnPropertyIdx(idx valueInt, descr PropertyDescripto
 func (a *arrayObject) _deleteIdxProp(idx uint32, throw bool) bool {
 	if idx < uint32(len(a.values)) {
 		if v := a.values[idx]; !isEmptyValue(v) {
-			if p, ok := v.(*valueProperty); ok {
+			if p, ok := asProp(v); ok {
 				if !p.configurable {
 					a.val.runtime.typeErrorResult(throw, "Cannot delete property '%d' of %s", idx, a.val.toString())
 					return false
@@ -565,7 +565,7 @@ func (a *arrayObject) exportToArrayOrSlice(dst reflect.Value, typ reflect.Type, 
 				break
 			}
 			val := a.values[i]
-			if p, ok := val.(*valueProperty); ok {
+			if p, ok := asProp(val); ok {
 				val = p.get(a.val)
 			}
 			err := r.toReflectValue(val, dst.Index(i), ctx)

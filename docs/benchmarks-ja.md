@@ -954,3 +954,22 @@ main 5a6087c）:
 - 時間の goja 比はこの実行で x1.28（共有VMノイズ）
 - Test262: PASS 39,243 / FAIL 0
 - ミューテーションテスト: 3件全て検出（BigInt Equals の int ケース、Symbol.keyFor の ok 反転、Date の primitive-to-time の int ずれ。いずれも全スイートが検出）
+
+## 値表現の段階3b: オブジェクト層（Issue #37）
+
+オブジェクト層（`object.go`、`object_args.go`、`object_template.go`、`object_goreflect.go`、`array.go`、`array_sparse.go`、`proxy.go`、`func.go`、`typedarrays.go`、`asyncgen.go`、および `string_ascii.go` / `string_unicode.go` / `string_imported.go` の Value 向けヘルパー）。監査済み110件のうち107件を置換した。アサーション表記のラチェットは 449 → 344 に下がる。
+
+`kindOf` では区別できない表現上の区別が2つあり、元の アサーションそのものを本体として `value_kind.go` に集約したアクセサにした。
+
+- `asMappedProperty`: `mappedProperty` は `valueProperty` を埋め込むため、kind はどちらも kindProperty になる
+- `asYieldMarker`: `yieldMarker` は `valueNull` を埋め込むため、kind はどちらも kindNull になる（段階2で yieldEmpty のポインタ比較を残したのと同じ理由）
+
+意図的な残置が3件ある。3つの文字列実装ファイルの `StrictEquals` スイッチは文字列型自身の表現ディスパッチで、ケースが具体型の内部（importedString の未スキャンの生文字列、concatString の flatten）を使うため、段階1のアクセサでは公開されていない。`value.go` と同様に表現の実装自体に属するもので、コメントを付けた。
+
+ミューテーションテストで実際のカバレッジ不足が見つかった。`toUint8Exact` の範囲を <= 255 から < 255 に狭める mutant が、Test262 を含む全スイートを生存した。新しい `jswani/tests/stage3_safety_test.go` が、整数 TypedArray 6種全ての厳密変換の境界を indexOf/includes 経由で固定し、この mutant は検出可能になった。他の2件の mutant（Object.get の int ルーティング、asMappedProperty）は既存スイートが検出した。Codex Sol のレビューは指摘なしだった。
+
+結果（`just bench`、全16本の合計。基準線 = 段階3a2後）:
+
+- jswani の allocs/op: 14,390,509 → 14,390,472（-37、ノイズ。proxy の asString 箇所も ObjectAccess を悪化させなかった）
+- 時間の goja 比はこの実行で x1.26（共有VMノイズ）
+- Test262: PASS 39,243 / FAIL 0

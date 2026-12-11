@@ -133,6 +133,22 @@ func asProp(v Value) (*valueProperty, bool) {
 	return p, ok
 }
 
+// asMappedProperty succeeds only for a *mappedProperty. mappedProperty embeds
+// valueProperty, so its kind is kindProperty and kindOf cannot tell it apart
+// from a plain valueProperty; the dynamic type assertion is still required.
+func asMappedProperty(v Value) (*mappedProperty, bool) {
+	p, ok := v.(*mappedProperty)
+	return p, ok
+}
+
+// asYieldMarker succeeds only for a *yieldMarker. yieldMarker embeds valueNull,
+// so its kind is kindNull and kindOf cannot tell it apart from a plain null;
+// the dynamic type assertion is still required.
+func asYieldMarker(v Value) (*yieldMarker, bool) {
+	m, ok := v.(*yieldMarker)
+	return m, ok
+}
+
 // asBigInt succeeds only for a BigInt value.
 func asBigInt(v Value) (*valueBigInt, bool) {
 	b, ok := v.(*valueBigInt)
