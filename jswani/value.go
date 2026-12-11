@@ -58,7 +58,12 @@ var (
 	reflectTypeError    = reflect.TypeOf((*error)(nil)).Elem()
 )
 
-var intCache [256]Value
+const (
+	intCacheLow  = -256
+	intCacheSize = 1280 // caches intCacheLow..intCacheLow+intCacheSize-1 (-256..1023)
+)
+
+var intCache [intCacheSize]Value
 
 // Value represents an ECMAScript value.
 //
@@ -1213,7 +1218,7 @@ func typeErrorResult(throw bool, args ...interface{}) {
 }
 
 func init() {
-	for i := 0; i < 256; i++ {
-		intCache[i] = valueInt(i - 256)
+	for i := 0; i < intCacheSize; i++ {
+		intCache[i] = valueInt(i + intCacheLow)
 	}
 }

@@ -442,7 +442,7 @@ type instruction interface {
 }
 
 func intToValue(i int64) Value {
-	if idx := 256 + i; idx >= 0 && idx < 256 {
+	if idx := i - intCacheLow; idx >= 0 && idx < intCacheSize {
 		return intCache[idx]
 	}
 	if i >= -maxInt && i <= maxInt {
