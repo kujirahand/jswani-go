@@ -407,7 +407,7 @@ func (s unicodeString) toString() String {
 }
 
 func (s unicodeString) ToString() Value {
-	return s
+	return valStr(s)
 }
 
 func (s unicodeString) ToFloat() float64 {
@@ -503,7 +503,7 @@ func (s unicodeString) StrictEquals(other Value) bool {
 			return s.equals(o.u)
 		}
 	case *concatString:
-		return s.StrictEquals(o.flatten())
+		return s.StrictEquals(valStr(o.flatten()))
 	}
 
 	return false
@@ -592,7 +592,7 @@ func (s unicodeString) Concat(other String) String {
 	case *concatString:
 		return &concatString{left: s, right: o, length: s.Length() + o.length}
 	default:
-		panic(unknownStringTypeErr(other))
+		panic(unknownStringTypeErr(valStr(other)))
 	}
 }
 

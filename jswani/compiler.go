@@ -489,8 +489,8 @@ func (c *compiler) emitLiteralString(s String) {
 	}
 	internVal := c.stringCache[key]
 	if isEmptyValue(internVal) {
-		c.stringCache[key] = s
-		internVal = s
+		c.stringCache[key] = valStr(s)
+		internVal = valStr(s)
 	}
 
 	c.emit(loadVal{internVal})

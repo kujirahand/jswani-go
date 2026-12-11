@@ -103,14 +103,14 @@ func (a *sparseArrayObject) getIdx(idx valueInt, receiver Value) Value {
 	if isEmptyValue(prop) {
 		if a.prototype != nil {
 			if isEmptyValue(receiver) {
-				return a.prototype.self.getIdx(idx, a.val)
+				return a.prototype.self.getIdx(idx, valObj(a.val))
 			}
 			return a.prototype.self.getIdx(idx, receiver)
 		}
 	}
 	if prop, ok := asProp(prop); ok {
 		if isEmptyValue(receiver) {
-			return prop.get(a.val)
+			return prop.get(valObj(a.val))
 		}
 		return prop.get(receiver)
 	}
@@ -133,7 +133,7 @@ func (a *sparseArrayObject) getOwnPropStr(name unistring.String) Value {
 		return a._getIdx(idx)
 	}
 	if name == "length" {
-		return a.getLengthProp()
+		return valProp(a.getLengthProp())
 	}
 	return a.baseObject.getOwnPropStr(name)
 }
@@ -165,7 +165,7 @@ func (a *sparseArrayObject) _setOwnIdx(idx uint32, val Value, throw bool) bool {
 	if isEmptyValue(prop) {
 		if proto := a.prototype; proto != nil {
 			// we know it's foreign because prototype loops are not allowed
-			if res, ok := proto.self.setForeignIdx(valueInt(idx), val, a.val, throw); ok {
+			if res, ok := proto.self.setForeignIdx(valueInt(idx), val, valObj(a.val), throw); ok {
 				return res
 			}
 		}
@@ -201,7 +201,7 @@ func (a *sparseArrayObject) _setOwnIdx(idx uint32, val Value, throw bool) bool {
 				a.val.runtime.typeErrorResult(throw)
 				return false
 			}
-			prop.set(a.val, val)
+			prop.set(valObj(a.val), val)
 		} else {
 			a.items[i].value = val
 		}
@@ -248,7 +248,7 @@ func (i *sparseArrayPropIter) next() (propIterItem, iterNextFunc) {
 		prop := i.a.items[i.idx].value
 		i.idx++
 		if !isEmptyValue(prop) {
-			return propIterItem{name: name, value: prop}, i.next
+			return propIterItem{name: valStr(name), value: prop}, i.next
 		}
 	}
 
@@ -264,14 +264,14 @@ func (a *sparseArrayObject) iterateStringKeys() iterNextFunc {
 func (a *sparseArrayObject) stringKeys(all bool, accum []Value) []Value {
 	if all {
 		for _, item := range a.items {
-			accum = append(accum, asciiString(strconv.FormatUint(uint64(item.idx), 10)))
+			accum = append(accum, valStr(asciiString(strconv.FormatUint(uint64(item.idx), 10))))
 		}
 	} else {
 		for _, item := range a.items {
 			if prop, ok := asProp(item.value); ok && !prop.enumerable {
 				continue
 			}
-			accum = append(accum, asciiString(strconv.FormatUint(uint64(item.idx), 10)))
+			accum = append(accum, valStr(asciiString(strconv.FormatUint(uint64(item.idx), 10))))
 		}
 	}
 
@@ -335,7 +335,7 @@ func (a *sparseArrayObject) expand(idx uint32) bool {
 			ar.setValuesFromSparse(a.items, int(idx))
 			ar.val.self = ar
 			ar.lengthProp.writable = a.lengthProp.writable
-			a._put("length", &ar.lengthProp)
+			a._put("length", valProp(&ar.lengthProp))
 			return false
 		}
 	}
@@ -454,7 +454,7 @@ func (a *sparseArrayObject) export(ctx *objectExportCtx) interface{} {
 		v := item.value
 		if !isEmptyValue(v) {
 			if prop, ok := asProp(v); ok {
-				v = prop.get(a.val)
+				v = prop.get(valObj(a.val))
 			}
 			arr[idx] = exportValue(v, ctx)
 		}
@@ -503,7 +503,7 @@ func protoChainHasIdxProps(proto *Object) bool {
 
 func (a *sparseArrayObject) exportToArrayOrSlice(dst reflect.Value, typ reflect.Type, ctx *objectExportCtx) error {
 	r := a.val.runtime
-	ir, err := r.getOptionalIterator(a.val, nil)
+	ir, err := r.getOptionalIterator(valObj(a.val), nil)
 	if err != nil {
 		return err
 	}
@@ -526,7 +526,7 @@ func (a *sparseArrayObject) exportToArrayOrSlice(dst reflect.Value, typ reflect.
 			}
 			val := item.value
 			if p, ok := asProp(val); ok {
-				val = p.get(a.val)
+				val = p.get(valObj(a.val))
 			}
 			if err := r.toReflectValue(val, dst.Index(i), ctx); err != nil {
 				return fmt.Errorf("could not convert array element %v to %v at %d: %w", item.value, typ, idx, err)

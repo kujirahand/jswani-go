@@ -231,8 +231,8 @@ func (f *funcObject) deleteStr(name unistring.String, throw bool) bool {
 
 func (f *funcObject) addPrototype() Value {
 	proto := f.val.runtime.NewObject()
-	proto.self._putProp("constructor", f.val, true, false, true)
-	return f._putProp("prototype", proto, true, false, false)
+	proto.self._putProp("constructor", valObj(f.val), true, false, true)
+	return f._putProp("prototype", valObj(proto), true, false, false)
 }
 
 func (f *funcObject) hasOwnPropertyStr(name unistring.String) bool {
@@ -249,7 +249,7 @@ func (f *funcObject) hasOwnPropertyStr(name unistring.String) bool {
 func (f *funcObject) stringKeys(all bool, accum []Value) []Value {
 	if all {
 		if _, exists := f.ownGet("prototype"); !exists {
-			accum = append(accum, asciiString("prototype"))
+			accum = append(accum, valStr(asciiString("prototype")))
 		}
 	}
 	return f.baseFuncObject.stringKeys(all, accum)
@@ -285,9 +285,9 @@ func (f *baseJsFuncObject) construct(args []Value, newTarget *Object) *Object {
 
 	obj := r.newBaseObject(proto, classObject).val
 	ret := f.call(FunctionCall{
-		This:      obj,
+		This:      valObj(obj),
 		Arguments: args,
-	}, newTarget)
+	}, valObj(newTarget))
 
 	if ret, ok := asObject(ret); ok {
 		return ret
@@ -352,10 +352,10 @@ func (f *classFuncObject) _initFields(instance *Object) {
 		vm.args = 0
 
 		// so that 'super' base could be correctly resolved (including from direct eval())
-		vm.push(f.val)
+		vm.push(valObj(f.val))
 
 		vm.sb = vm.sp
-		vm.push(instance)
+		vm.push(valObj(instance))
 		vm.pc = 0
 		ex := vm.runTry()
 		vm.popCtx()
@@ -380,9 +380,9 @@ func (f *classFuncObject) construct(args []Value, newTarget *Object) *Object {
 		if !f.derived {
 			instance = f.createInstance(args, newTarget)
 			f._initFields(instance)
-			thisVal = instance
+			thisVal = valObj(instance)
 		}
-		ret := f._call(args, newTarget, thisVal)
+		ret := f._call(args, valObj(newTarget), thisVal)
 
 		if ret, ok := asObject(ret); ok {
 			return ret
@@ -418,7 +418,7 @@ func (f *baseJsFuncObject) __call(args []Value, newTarget, this Value) (Value, *
 	vm := f.val.runtime.vm
 
 	vm.stack.expand(vm.sp + len(args) + 1)
-	vm.stack[vm.sp] = f.val
+	vm.stack[vm.sp] = valObj(f.val)
 	vm.sp++
 	vm.stack[vm.sp] = this
 	vm.sp++
@@ -552,9 +552,9 @@ func (f *baseFuncObject) init(name unistring.String, length Value) {
 
 	f.lenProp.configurable = true
 	f.lenProp.value = length
-	f._put("length", &f.lenProp)
+	f._put("length", valProp(&f.lenProp))
 
-	f._putProp("name", stringValueFromRaw(name), false, false, true)
+	f._putProp("name", valStr(stringValueFromRaw(name)), false, false, true)
 }
 
 func hasInstance(val *Object, v Value) bool {
@@ -638,7 +638,7 @@ func (f *baseJsFuncObject) prepareForVmCall(call FunctionCall) {
 	vm.stack.expand(vm.sp + len(args) + 1)
 	vm.stack[vm.sp] = call.This
 	vm.sp++
-	vm.stack[vm.sp] = f.val
+	vm.stack[vm.sp] = valObj(f.val)
 	vm.sp++
 	for _, arg := range args {
 		if !isEmptyValue(arg) {
@@ -657,7 +657,7 @@ func (f *baseJsFuncObject) asyncCall(call FunctionCall, vmCall func(*vm, int)) V
 		vmCall: vmCall,
 	}
 	ar.start(len(call.Arguments))
-	return ar.promiseCap.promise
+	return valObj(ar.promiseCap.promise)
 }
 
 func (f *asyncFuncObject) Call(call FunctionCall) Value {
@@ -710,7 +710,7 @@ func (f *baseJsFuncObject) asyncVmCall(vm *vm, n int, vmCall func(*vm, int)) {
 		vmCall: vmCall,
 	}
 	ar.start(n)
-	vm.push(ar.promiseCap.promise)
+	vm.push(valObj(ar.promiseCap.promise))
 	vm.pc++
 }
 
@@ -1114,12 +1114,12 @@ func (g *generatorObject) tryCallDelegated(fn func() (Value, bool)) (ret Value, 
 }
 
 func (g *generatorObject) callDelegated(method func(FunctionCall) Value, v Value) (Value, bool) {
-	res := g.val.runtime.toObject(method(FunctionCall{This: g.delegated.iterator, Arguments: []Value{v}}))
+	res := g.val.runtime.toObject(method(FunctionCall{This: valObj(g.delegated.iterator), Arguments: []Value{v}}))
 	if iteratorComplete(res) {
 		g.delegated = nil
 		return iteratorValue(res), true
 	}
-	return res, false
+	return valObj(res), false
 }
 
 func (g *generatorObject) nextResult(v Value) (Value, bool) {
@@ -1134,7 +1134,7 @@ func (g *generatorObject) nextResult(v Value) (Value, bool) {
 			if g.delegated.nextRes != nil {
 				value, valid = g.delegated.nextRes(v)
 			} else {
-				res := g.val.runtime.toObject(g.delegated.next(FunctionCall{This: g.delegated.iterator, Arguments: []Value{v}}))
+				res := g.val.runtime.toObject(g.delegated.next(FunctionCall{This: valObj(g.delegated.iterator), Arguments: []Value{v}}))
 				value = iteratorValue(res)
 				valid = !iteratorComplete(res)
 			}
@@ -1255,7 +1255,7 @@ func (f *baseJsFuncObject) generatorCall(vmCall func(*vm, int), nArgs int) Value
 	o.self = genObj
 	genObj.init(vmCall, nArgs)
 	genObj.prototype = o.runtime.getPrototypeFromCtor(f.val, nil, o.runtime.getGeneratorPrototype())
-	return o
+	return valObj(o)
 }
 
 func (f *baseJsFuncObject) generatorVmCall(vmCall func(*vm, int), nArgs int) {
@@ -1316,7 +1316,7 @@ func (f *baseJsFuncObject) asyncGeneratorCall(vmCall func(*vm, int), nArgs int) 
 	o.self = genObj
 	genObj.init(vmCall, nArgs)
 	genObj.prototype = r.getPrototypeFromCtor(f.val, nil, r.getAsyncGeneratorPrototype())
-	return o
+	return valObj(o)
 }
 
 func (f *baseJsFuncObject) asyncGeneratorVmCall(vmCall func(*vm, int), nArgs int) {

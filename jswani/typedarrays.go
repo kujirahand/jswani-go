@@ -95,7 +95,7 @@ func (a ArrayBuffer) toValue(r *Runtime) Value {
 	if v.runtime != r {
 		panic(r.NewTypeError("Illegal runtime transition of an ArrayBuffer"))
 	}
-	return v
+	return valObj(v)
 }
 
 // Bytes returns the underlying []byte for this ArrayBuffer.
@@ -1006,7 +1006,7 @@ func (a *bigInt64Array) slice(start, length int) []int64 {
 }
 
 func (a *bigInt64Array) get(idx int) Value {
-	return (*valueBigInt)(big.NewInt(*a.ptr(idx)))
+	return valBig((*valueBigInt)(big.NewInt(*a.ptr(idx))))
 }
 
 func toBigInt64(v Value) *big.Int {
@@ -1081,7 +1081,7 @@ func (a *bigUint64Array) slice(start, length int) []uint64 {
 }
 
 func (a *bigUint64Array) get(idx int) Value {
-	return (*valueBigInt)(new(big.Int).SetUint64(*a.ptr(idx)))
+	return valBig((*valueBigInt)(new(big.Int).SetUint64(*a.ptr(idx))))
 }
 
 func toBigUint64(v Value) *big.Int {
@@ -1157,12 +1157,12 @@ func (a *typedArrayObject) getOwnPropStr(name unistring.String) Value {
 	if ok {
 		v := a._getIdx(idx)
 		if !isEmptyValue(v) {
-			return &valueProperty{
+			return valProp(&valueProperty{
 				value:        v,
 				writable:     true,
 				enumerable:   true,
 				configurable: true,
-			}
+			})
 		}
 		return nil
 	}
@@ -1175,12 +1175,12 @@ func (a *typedArrayObject) getOwnPropStr(name unistring.String) Value {
 func (a *typedArrayObject) getOwnPropIdx(idx valueInt) Value {
 	v := a._getIdx(toIntClamp(int64(idx)))
 	if !isEmptyValue(v) {
-		return &valueProperty{
+		return valProp(&valueProperty{
 			value:        v,
 			writable:     true,
 			enumerable:   true,
 			configurable: true,
-		}
+		})
 	}
 	return nil
 }
@@ -1226,7 +1226,7 @@ func (a *typedArrayObject) isValidIntegerIndex(idx int) bool {
 func (a *typedArrayObject) _putIdx(idx int, v Value) {
 	switch a.typedArray.(type) {
 	case *bigInt64Array, *bigUint64Array:
-		v = toBigInt(v)
+		v = valBig(toBigInt(v))
 	default:
 		v = v.ToNumber()
 	}
@@ -1370,7 +1370,7 @@ func (a *typedArrayObject) stringKeys(all bool, accum []Value) []Value {
 		accum = make([]Value, 0, a.length)
 	}
 	for i := 0; i < a.length; i++ {
-		accum = append(accum, asciiString(strconv.Itoa(i)))
+		accum = append(accum, valStr(asciiString(strconv.Itoa(i))))
 	}
 	return a.baseObject.stringKeys(all, accum)
 }
@@ -1385,7 +1385,7 @@ func (i *typedArrayPropIter) next() (propIterItem, iterNextFunc) {
 		name := strconv.Itoa(i.idx)
 		prop := i.a._getIdx(i.idx)
 		i.idx++
-		return propIterItem{name: asciiString(name), value: prop}, i.next
+		return propIterItem{name: valStr(asciiString(name)), value: prop}, i.next
 	}
 
 	return i.a.baseObject.iterateStringKeys()()

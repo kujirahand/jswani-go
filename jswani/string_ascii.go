@@ -217,7 +217,7 @@ func (s asciiString) toString() String {
 }
 
 func (s asciiString) ToString() Value {
-	return s
+	return valStr(s)
 }
 
 func (s asciiString) String() string {
@@ -346,7 +346,7 @@ func (s asciiString) StrictEquals(other Value) bool {
 			return string(s) == o.s
 		}
 	case *concatString:
-		return s.StrictEquals(o.flatten())
+		return s.StrictEquals(valStr(o.flatten()))
 	}
 	return false
 }
@@ -416,7 +416,7 @@ func (s asciiString) Concat(other String) String {
 	case *concatString:
 		return &concatString{left: s, right: o, length: len(s) + o.length}
 	default:
-		panic(unknownStringTypeErr(other))
+		panic(unknownStringTypeErr(valStr(other)))
 	}
 }
 

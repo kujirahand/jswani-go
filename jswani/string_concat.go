@@ -105,9 +105,9 @@ func (s *concatString) string() unistring.String {
 
 func (s *concatString) ToString() Value {
 	if left, right := s.load(); right == nil {
-		return left
+		return valStr(left)
 	}
-	return s
+	return valStr(s)
 }
 
 func (s *concatString) String() string {
@@ -135,14 +135,14 @@ func (s *concatString) SameAs(other Value) bool {
 }
 
 func (s *concatString) Equals(other Value) bool {
-	if identical(s, other) {
+	if identical(valStr(s), other) {
 		return true
 	}
 	return s.flatten().Equals(other)
 }
 
 func (s *concatString) StrictEquals(other Value) bool {
-	if identical(s, other) {
+	if identical(valStr(s), other) {
 		return true
 	}
 	return s.flatten().StrictEquals(other)

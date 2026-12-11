@@ -84,7 +84,7 @@ func (p Proxy) toValue(r *Runtime) Value {
 	if proxy.runtime != r {
 		panic(r.NewTypeError("Illegal runtime transition of a Proxy"))
 	}
-	return proxy
+	return valObj(proxy)
 }
 
 type proxyTrap string
@@ -162,9 +162,9 @@ func (h *jsProxyHandler) toObject(*Runtime) *Object {
 func (h *jsProxyHandler) proxyCall(trap proxyTrap, args ...Value) (Value, bool) {
 	r := h.handler.runtime
 
-	if m := toMethod(r.getVStr(h.handler, unistring.String(trap.String()))); m != nil {
+	if m := toMethod(r.getVStr(valObj(h.handler), unistring.String(trap.String()))); m != nil {
 		return m(FunctionCall{
-			This:      h.handler,
+			This:      valObj(h.handler),
 			Arguments: args,
 		}), true
 	}
@@ -180,73 +180,73 @@ func (h *jsProxyHandler) boolProxyCall(trap proxyTrap, args ...Value) (bool, boo
 }
 
 func (h *jsProxyHandler) getPrototypeOf(target *Object) (Value, bool) {
-	return h.proxyCall(proxy_trap_getPrototypeOf, target)
+	return h.proxyCall(proxy_trap_getPrototypeOf, valObj(target))
 }
 
 func (h *jsProxyHandler) setPrototypeOf(target *Object, proto *Object) (bool, bool) {
 	var protoVal Value
 	if proto != nil {
-		protoVal = proto
+		protoVal = valObj(proto)
 	} else {
 		protoVal = _null
 	}
-	return h.boolProxyCall(proxy_trap_setPrototypeOf, target, protoVal)
+	return h.boolProxyCall(proxy_trap_setPrototypeOf, valObj(target), protoVal)
 }
 
 func (h *jsProxyHandler) isExtensible(target *Object) (bool, bool) {
-	return h.boolProxyCall(proxy_trap_isExtensible, target)
+	return h.boolProxyCall(proxy_trap_isExtensible, valObj(target))
 }
 
 func (h *jsProxyHandler) preventExtensions(target *Object) (bool, bool) {
-	return h.boolProxyCall(proxy_trap_preventExtensions, target)
+	return h.boolProxyCall(proxy_trap_preventExtensions, valObj(target))
 }
 
 func (h *jsProxyHandler) getOwnPropertyDescriptorStr(target *Object, prop unistring.String) (Value, bool) {
-	return h.proxyCall(proxy_trap_getOwnPropertyDescriptor, target, stringValueFromRaw(prop))
+	return h.proxyCall(proxy_trap_getOwnPropertyDescriptor, valObj(target), valStr(stringValueFromRaw(prop)))
 }
 
 func (h *jsProxyHandler) getOwnPropertyDescriptorIdx(target *Object, prop valueInt) (Value, bool) {
-	return h.proxyCall(proxy_trap_getOwnPropertyDescriptor, target, prop.toString())
+	return h.proxyCall(proxy_trap_getOwnPropertyDescriptor, valObj(target), valStr(prop.toString()))
 }
 
 func (h *jsProxyHandler) getOwnPropertyDescriptorSym(target *Object, prop *Symbol) (Value, bool) {
-	return h.proxyCall(proxy_trap_getOwnPropertyDescriptor, target, prop)
+	return h.proxyCall(proxy_trap_getOwnPropertyDescriptor, valObj(target), valSym(prop))
 }
 
 func (h *jsProxyHandler) definePropertyStr(target *Object, prop unistring.String, desc PropertyDescriptor) (bool, bool) {
-	return h.boolProxyCall(proxy_trap_defineProperty, target, stringValueFromRaw(prop), desc.toValue(h.handler.runtime))
+	return h.boolProxyCall(proxy_trap_defineProperty, valObj(target), valStr(stringValueFromRaw(prop)), desc.toValue(h.handler.runtime))
 }
 
 func (h *jsProxyHandler) definePropertyIdx(target *Object, prop valueInt, desc PropertyDescriptor) (bool, bool) {
-	return h.boolProxyCall(proxy_trap_defineProperty, target, prop.toString(), desc.toValue(h.handler.runtime))
+	return h.boolProxyCall(proxy_trap_defineProperty, valObj(target), valStr(prop.toString()), desc.toValue(h.handler.runtime))
 }
 
 func (h *jsProxyHandler) definePropertySym(target *Object, prop *Symbol, desc PropertyDescriptor) (bool, bool) {
-	return h.boolProxyCall(proxy_trap_defineProperty, target, prop, desc.toValue(h.handler.runtime))
+	return h.boolProxyCall(proxy_trap_defineProperty, valObj(target), valSym(prop), desc.toValue(h.handler.runtime))
 }
 
 func (h *jsProxyHandler) hasStr(target *Object, prop unistring.String) (bool, bool) {
-	return h.boolProxyCall(proxy_trap_has, target, stringValueFromRaw(prop))
+	return h.boolProxyCall(proxy_trap_has, valObj(target), valStr(stringValueFromRaw(prop)))
 }
 
 func (h *jsProxyHandler) hasIdx(target *Object, prop valueInt) (bool, bool) {
-	return h.boolProxyCall(proxy_trap_has, target, prop.toString())
+	return h.boolProxyCall(proxy_trap_has, valObj(target), valStr(prop.toString()))
 }
 
 func (h *jsProxyHandler) hasSym(target *Object, prop *Symbol) (bool, bool) {
-	return h.boolProxyCall(proxy_trap_has, target, prop)
+	return h.boolProxyCall(proxy_trap_has, valObj(target), valSym(prop))
 }
 
 func (h *jsProxyHandler) getStr(target *Object, prop unistring.String, receiver Value) (Value, bool) {
-	return h.proxyCall(proxy_trap_get, target, stringValueFromRaw(prop), receiver)
+	return h.proxyCall(proxy_trap_get, valObj(target), valStr(stringValueFromRaw(prop)), receiver)
 }
 
 func (h *jsProxyHandler) getIdx(target *Object, prop valueInt, receiver Value) (Value, bool) {
-	return h.proxyCall(proxy_trap_get, target, prop.toString(), receiver)
+	return h.proxyCall(proxy_trap_get, valObj(target), valStr(prop.toString()), receiver)
 }
 
 func (h *jsProxyHandler) getSym(target *Object, prop *Symbol, receiver Value) (Value, bool) {
-	return h.proxyCall(proxy_trap_get, target, prop, receiver)
+	return h.proxyCall(proxy_trap_get, valObj(target), valSym(prop), receiver)
 }
 
 func (h *jsProxyHandler) hasAndGetStr(*Object, unistring.String, Value) (Value, bool, bool) {
@@ -256,42 +256,42 @@ func (h *jsProxyHandler) hasAndGetStr(*Object, unistring.String, Value) (Value, 
 }
 
 func (h *jsProxyHandler) setStr(target *Object, prop unistring.String, value Value, receiver Value) (bool, bool) {
-	return h.boolProxyCall(proxy_trap_set, target, stringValueFromRaw(prop), value, receiver)
+	return h.boolProxyCall(proxy_trap_set, valObj(target), valStr(stringValueFromRaw(prop)), value, receiver)
 }
 
 func (h *jsProxyHandler) setIdx(target *Object, prop valueInt, value Value, receiver Value) (bool, bool) {
-	return h.boolProxyCall(proxy_trap_set, target, prop.toString(), value, receiver)
+	return h.boolProxyCall(proxy_trap_set, valObj(target), valStr(prop.toString()), value, receiver)
 }
 
 func (h *jsProxyHandler) setSym(target *Object, prop *Symbol, value Value, receiver Value) (bool, bool) {
-	return h.boolProxyCall(proxy_trap_set, target, prop, value, receiver)
+	return h.boolProxyCall(proxy_trap_set, valObj(target), valSym(prop), value, receiver)
 }
 
 func (h *jsProxyHandler) deleteStr(target *Object, prop unistring.String) (bool, bool) {
-	return h.boolProxyCall(proxy_trap_deleteProperty, target, stringValueFromRaw(prop))
+	return h.boolProxyCall(proxy_trap_deleteProperty, valObj(target), valStr(stringValueFromRaw(prop)))
 }
 
 func (h *jsProxyHandler) deleteIdx(target *Object, prop valueInt) (bool, bool) {
-	return h.boolProxyCall(proxy_trap_deleteProperty, target, prop.toString())
+	return h.boolProxyCall(proxy_trap_deleteProperty, valObj(target), valStr(prop.toString()))
 }
 
 func (h *jsProxyHandler) deleteSym(target *Object, prop *Symbol) (bool, bool) {
-	return h.boolProxyCall(proxy_trap_deleteProperty, target, prop)
+	return h.boolProxyCall(proxy_trap_deleteProperty, valObj(target), valSym(prop))
 }
 
 func (h *jsProxyHandler) ownKeys(target *Object) (*Object, bool) {
-	if v, ok := h.proxyCall(proxy_trap_ownKeys, target); ok {
+	if v, ok := h.proxyCall(proxy_trap_ownKeys, valObj(target)); ok {
 		return h.handler.runtime.toObject(v), true
 	}
 	return nil, false
 }
 
 func (h *jsProxyHandler) apply(target *Object, this Value, args []Value) (Value, bool) {
-	return h.proxyCall(proxy_trap_apply, target, this, h.handler.runtime.newArrayValues(args))
+	return h.proxyCall(proxy_trap_apply, valObj(target), this, valObj(h.handler.runtime.newArrayValues(args)))
 }
 
 func (h *jsProxyHandler) construct(target *Object, args []Value, newTarget *Object) (Value, bool) {
-	return h.proxyCall(proxy_trap_construct, target, h.handler.runtime.newArrayValues(args), newTarget)
+	return h.proxyCall(proxy_trap_construct, valObj(target), valObj(h.handler.runtime.newArrayValues(args)), valObj(newTarget))
 }
 
 type proxyObject struct {
@@ -317,7 +317,7 @@ func (p *proxyObject) proto() *Object {
 		if !isNullValue(v) {
 			handlerProto = p.val.runtime.toObject(v)
 		}
-		if !target.self.isExtensible() && !p.__sameValue(handlerProto, target.self.proto()) {
+		if !target.self.isExtensible() && !p.__sameValue(valObj(handlerProto), valObj(target.self.proto())) {
 			panic(p.val.runtime.NewTypeError("'getPrototypeOf' on proxy: proxy target is non-extensible but the trap did not return its actual prototype"))
 		}
 		return handlerProto
@@ -330,7 +330,7 @@ func (p *proxyObject) setProto(proto *Object, throw bool) bool {
 	target := p.target
 	if v, ok := p.checkHandler().setPrototypeOf(target, proto); ok {
 		if v {
-			if !target.self.isExtensible() && !p.__sameValue(proto, target.self.proto()) {
+			if !target.self.isExtensible() && !p.__sameValue(valObj(proto), valObj(target.self.proto())) {
 				panic(p.val.runtime.NewTypeError("'setPrototypeOf' on proxy: trap returned truish for setting a new prototype on the non-extensible proxy target"))
 			}
 			return true
@@ -473,7 +473,7 @@ func (p *proxyObject) proxyHasChecks(targetProp Value, target *Object, name fmt.
 func (p *proxyObject) hasAndGetStr(name unistring.String, receiver Value) (Value, bool) {
 	target := p.target
 	if isEmptyValue(receiver) {
-		receiver = p.val
+		receiver = valObj(p.val)
 	}
 	if v, exists, ok := p.checkHandler().hasAndGetStr(target, name, receiver); ok {
 		targetProp := target.self.getOwnPropStr(name)
@@ -565,7 +565,7 @@ func (p *proxyObject) proxyGetOwnPropertyDescriptor(name unistring.String, getNa
 		return nil
 	}
 	extensibleTarget := target.self.isExtensible()
-	resultDesc := r.toPropertyDescriptor(trapResultObj)
+	resultDesc := r.toPropertyDescriptor(valObj(trapResultObj))
 	resultDesc.complete()
 	if !p.val.runtime.isCompatiblePropertyDescriptor(name, getName, extensibleTarget, &resultDesc, targetDesc, false) {
 		panic(r.NewTypeError("'getOwnPropertyDescriptor' on proxy: trap returned descriptor for property '%s' that is incompatible with the existing property in the proxy target", name.String()))
@@ -589,7 +589,7 @@ func (p *proxyObject) proxyGetOwnPropertyDescriptor(name unistring.String, getNa
 		resultDesc.Enumerable == FLAG_TRUE {
 		return resultDesc.Value
 	}
-	return r.toValueProp(trapResultObj)
+	return valProp(r.toValueProp(valObj(trapResultObj)))
 }
 
 func (p *proxyObject) getOwnPropStr(name unistring.String) Value {
@@ -636,7 +636,7 @@ func (p *proxyObject) proxyGetChecks(targetProp, trapResult Value, name fmt.Stri
 func (p *proxyObject) getStr(name unistring.String, receiver Value) Value {
 	target := p.target
 	if isEmptyValue(receiver) {
-		receiver = p.val
+		receiver = valObj(p.val)
 	}
 	if v, ok := p.checkHandler().getStr(target, name, receiver); ok {
 		p.proxyGetChecks(target.self.getOwnPropStr(name), v, name)
@@ -648,7 +648,7 @@ func (p *proxyObject) getStr(name unistring.String, receiver Value) Value {
 func (p *proxyObject) getIdx(idx valueInt, receiver Value) Value {
 	target := p.target
 	if isEmptyValue(receiver) {
-		receiver = p.val
+		receiver = valObj(p.val)
 	}
 	if v, ok := p.checkHandler().getIdx(target, idx, receiver); ok {
 		p.proxyGetChecks(target.self.getOwnPropIdx(idx), v, idx)
@@ -660,7 +660,7 @@ func (p *proxyObject) getIdx(idx valueInt, receiver Value) Value {
 func (p *proxyObject) getSym(s *Symbol, receiver Value) Value {
 	target := p.target
 	if isEmptyValue(receiver) {
-		receiver = p.val
+		receiver = valObj(p.val)
 	}
 	if v, ok := p.checkHandler().getSym(target, s, receiver); ok {
 		p.proxyGetChecks(target.self.getOwnPropSym(s), v, s)
@@ -726,15 +726,15 @@ func (p *proxyObject) proxySetSym(s *Symbol, value, receiver Value, throw bool) 
 }
 
 func (p *proxyObject) setOwnStr(name unistring.String, v Value, throw bool) bool {
-	return p.proxySetStr(name, v, p.val, throw)
+	return p.proxySetStr(name, v, valObj(p.val), throw)
 }
 
 func (p *proxyObject) setOwnIdx(idx valueInt, v Value, throw bool) bool {
-	return p.proxySetIdx(idx, v, p.val, throw)
+	return p.proxySetIdx(idx, v, valObj(p.val), throw)
 }
 
 func (p *proxyObject) setOwnSym(s *Symbol, v Value, throw bool) bool {
-	return p.proxySetSym(s, v, p.val, throw)
+	return p.proxySetSym(s, v, valObj(p.val), throw)
 }
 
 func (p *proxyObject) setForeignStr(name unistring.String, v, receiver Value, throw bool) (bool, bool) {
@@ -824,7 +824,7 @@ func (p *proxyObject) keys(all bool, _ []Value) []Value {
 func (p *proxyObject) proxyOwnKeys() ([]Value, bool) {
 	target := p.target
 	if v, ok := p.checkHandler().ownKeys(target); ok {
-		keys := p.val.runtime.toObject(v)
+		keys := p.val.runtime.toObject(valObj(v))
 		var keyList []Value
 		var keySet propNameSet
 		l := toLength(keys.self.getStr("length", nil))

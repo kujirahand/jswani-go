@@ -106,7 +106,7 @@ func (r *regexp2Wrapper) findSubmatchIndex(s String, start int, fullUnicode, doC
 
 func (r *regexp2Wrapper) findSubmatchIndexUTF16(s String, start int, doCache bool) regexpResult {
 	var runes []rune
-	if cache := r.cache; cache != nil && cache.posMap == nil && cache.target.SameAs(s) {
+	if cache := r.cache; cache != nil && cache.posMap == nil && cache.target.SameAs(valStr(s)) {
 		runes = cache.runes
 	} else {
 		runes = s.utf16Runes()
@@ -159,7 +159,7 @@ func (r *regexp2Wrapper) findSubmatchIndexUnicode(s String, start int, doCache b
 	var mappedStart int
 	var splitPair bool
 	var savedRune rune
-	if cache := r.cache; cache != nil && cache.posMap != nil && cache.target.SameAs(s) {
+	if cache := r.cache; cache != nil && cache.posMap != nil && cache.target.SameAs(valStr(s)) {
 		runes, posMap = cache.runes, cache.posMap
 		mappedStart, splitPair = posMapReverseLookup(posMap, start)
 	} else {
@@ -315,7 +315,7 @@ func (r *regexp2Wrapper) findAllSubmatchIndexUnicode(s unicodeString, start, lim
 	var mappedStart int
 	var splitPair bool
 	var savedRune rune
-	if cache := r.cache; cache != nil && cache.posMap != nil && cache.target.SameAs(s) {
+	if cache := r.cache; cache != nil && cache.posMap != nil && cache.target.SameAs(valStr(s)) {
 		runes, posMap = cache.runes, cache.posMap
 		mappedStart, splitPair = posMapReverseLookup(posMap, start)
 	} else {
@@ -435,26 +435,26 @@ func (r *regexpObject) execResultToArray(target String, result regexpResult) Val
 	captureCount := len(result.indexes) >> 1
 	valueArray := make([]Value, captureCount)
 	matchIndex := result.indexes[0]
-	valueArray[0] = target.Substring(result.indexes[0], result.indexes[1])
+	valueArray[0] = valStr(target.Substring(result.indexes[0], result.indexes[1]))
 	lowerBound := 0
 	for index := 1; index < captureCount; index++ {
 		offset := index << 1
 		if result.indexes[offset] >= 0 && result.indexes[offset+1] >= lowerBound {
-			valueArray[index] = target.Substring(result.indexes[offset], result.indexes[offset+1])
+			valueArray[index] = valStr(target.Substring(result.indexes[offset], result.indexes[offset+1]))
 			lowerBound = result.indexes[offset]
 		} else {
 			valueArray[index] = _undefined
 		}
 	}
 	match := r.val.runtime.newArrayValues(valueArray)
-	match.self.setOwnStr("input", target, false)
+	match.self.setOwnStr("input", valStr(target), false)
 	match.self.setOwnStr("index", intToValue(int64(matchIndex)), false)
 
 	groups := r.val.runtime.createRegexpGroupsObj(valueArray, result.groups)
 
 	var groupsVal Value
 	if groups != nil {
-		groupsVal = groups
+		groupsVal = valObj(groups)
 	} else {
 		groupsVal = _undefined
 	}
@@ -465,7 +465,7 @@ func (r *regexpObject) execResultToArray(target String, result regexpResult) Val
 		Enumerable:   FLAG_TRUE,
 	}, false)
 
-	return match
+	return valObj(match)
 }
 
 func (r *regexpObject) getLastIndex() int64 {

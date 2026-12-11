@@ -94,7 +94,7 @@ func (si *stringIterObject) nextResult(Value) (Value, bool) {
 		si.reader = nil
 		return _undefined, false
 	}
-	return stringFromRune(r), true
+	return valStr(stringFromRune(r)), true
 }
 
 func (si *stringIterObject) next() Value {
@@ -126,7 +126,7 @@ func (r *Runtime) createStringIterator(s String) Value {
 	si.prototype = r.getStringIteratorPrototype()
 	si.init()
 
-	return o
+	return valObj(o)
 }
 
 type stringObject struct {
@@ -160,7 +160,7 @@ func (s *stringObject) setLength() {
 		s.length = s.value.Length()
 	}
 	s.lengthProp.value = intToValue(int64(s.length))
-	s._put("length", &s.lengthProp)
+	s._put("length", valProp(&s.lengthProp))
 }
 
 func (s *stringObject) hasAndGetStr(name unistring.String, receiver Value) (Value, bool) {
@@ -185,10 +185,10 @@ func (s *stringObject) getIdx(idx valueInt, receiver Value) Value {
 func (s *stringObject) getOwnPropStr(name unistring.String) Value {
 	if i := strToGoIdx(name); i >= 0 && i < s.length {
 		val := s._getIdx(i)
-		return &valueProperty{
+		return valProp(&valueProperty{
 			value:      val,
 			enumerable: true,
-		}
+		})
 	}
 
 	return s.baseObject.getOwnPropStr(name)
@@ -199,10 +199,10 @@ func (s *stringObject) getOwnPropIdx(idx valueInt) Value {
 	if i >= 0 {
 		if i < int64(s.length) {
 			val := s._getIdx(int(i))
-			return &valueProperty{
+			return valProp(&valueProperty{
 				value:      val,
 				enumerable: true,
-			}
+			})
 		}
 		return nil
 	}
@@ -211,7 +211,7 @@ func (s *stringObject) getOwnPropIdx(idx valueInt) Value {
 }
 
 func (s *stringObject) _getIdx(idx int) Value {
-	return s.value.Substring(idx, idx+1)
+	return valStr(s.value.Substring(idx, idx+1))
 }
 
 func (s *stringObject) setOwnStr(name unistring.String, val Value, throw bool) bool {
@@ -243,7 +243,7 @@ func (s *stringObject) setForeignIdx(idx valueInt, val, receiver Value, throw bo
 
 func (s *stringObject) defineOwnPropertyStr(name unistring.String, descr PropertyDescriptor, throw bool) bool {
 	if i := strToGoIdx(name); i >= 0 && i < s.length {
-		_, ok := s._defineOwnProperty(name, nil, &valueProperty{enumerable: true}, descr, throw)
+		_, ok := s._defineOwnProperty(name, nil, valProp(&valueProperty{enumerable: true}), descr, throw)
 		return ok
 	}
 
@@ -270,7 +270,7 @@ func (i *stringPropIter) next() (propIterItem, iterNextFunc) {
 	if i.idx < i.length {
 		name := strconv.Itoa(i.idx)
 		i.idx++
-		return propIterItem{name: asciiString(name), enumerable: _ENUM_TRUE}, i.next
+		return propIterItem{name: valStr(asciiString(name)), enumerable: _ENUM_TRUE}, i.next
 	}
 
 	return i.obj.baseObject.iterateStringKeys()()
@@ -286,7 +286,7 @@ func (s *stringObject) iterateStringKeys() iterNextFunc {
 
 func (s *stringObject) stringKeys(all bool, accum []Value) []Value {
 	for i := 0; i < s.length; i++ {
-		accum = append(accum, asciiString(strconv.Itoa(i)))
+		accum = append(accum, valStr(asciiString(strconv.Itoa(i))))
 	}
 
 	return s.baseObject.stringKeys(all, accum)
@@ -341,7 +341,7 @@ func devirtualizeString(s String) (asciiString, unicodeString) {
 	case *concatString:
 		return devirtualizeString(s.flatten())
 	default:
-		panic(unknownStringTypeErr(s))
+		panic(unknownStringTypeErr(valStr(s)))
 	}
 }
 

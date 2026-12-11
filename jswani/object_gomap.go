@@ -55,7 +55,7 @@ func (o *objectGoMapSimple) setOwnStr(name unistring.String, val Value, throw bo
 	}
 	if proto := o.prototype; proto != nil {
 		// we know it's foreign because prototype loops are not allowed
-		if res, ok := proto.self.setForeignStr(name, val, o.val, throw); ok {
+		if res, ok := proto.self.setForeignStr(name, val, valObj(o.val), throw); ok {
 			return res
 		}
 	}
@@ -120,7 +120,7 @@ func (i *gomapPropIter) next() (propIterItem, iterNextFunc) {
 		name := i.propNames[i.idx]
 		i.idx++
 		if _, exists := i.o.data[name]; exists {
-			return propIterItem{name: newStringValue(name), enumerable: _ENUM_TRUE}, i.next
+			return propIterItem{name: valStr(newStringValue(name)), enumerable: _ENUM_TRUE}, i.next
 		}
 	}
 
@@ -144,7 +144,7 @@ func (o *objectGoMapSimple) iterateStringKeys() iterNextFunc {
 func (o *objectGoMapSimple) stringKeys(_ bool, accum []Value) []Value {
 	// all own keys are enumerable
 	for key := range o.data {
-		accum = append(accum, newStringValue(key))
+		accum = append(accum, valStr(newStringValue(key)))
 	}
 	return accum
 }

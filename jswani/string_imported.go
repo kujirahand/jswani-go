@@ -55,7 +55,7 @@ func (i *importedString) string() unistring.String {
 }
 
 func (i *importedString) ToString() Value {
-	return i
+	return valStr(i)
 }
 
 func (i *importedString) String() string {
@@ -119,7 +119,7 @@ func (i *importedString) StrictEquals(other Value) bool {
 	case *importedString:
 		return i.s == otherStr.s
 	case *concatString:
-		return i.StrictEquals(otherStr.flatten())
+		return i.StrictEquals(valStr(otherStr.flatten()))
 	}
 	return false
 }

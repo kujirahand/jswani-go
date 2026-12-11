@@ -1207,3 +1207,60 @@ stage 4a):
   `valObj(nil)` keeps the typed-nil interface behavior of the
   previous implicit conversion, and that the numeric double
   conversions preserve signed zero and NaN payloads.
+
+## Value representation stage 4c: implicit conversions, object and runtime layer (issue #37)
+
+The last stage-4 slice: 423 audited sites in the object/runtime
+layer (object*.go, array*.go, proxy.go, runtime.go, value.go,
+func.go, string*.go, regexp.go, typedarrays.go, asyncgen.go,
+destruct.go, compiler*.go), of which 392 were replaced and 31
+left as the residuals below. Two trap families were
+found and deliberately left implicit, as representation
+bodies/pass-throughs for stage 6:
+
+- value.go (24 sites): the sentinel variable definitions
+  (wrapping them is an initialization cycle — the constructors
+  refer back to the sentinels), the self-returning method
+  bodies of valueInt/valueFloat/valueBool (ToString / ToNumber /
+  ToObject / Equals — wrapping the receiver with the normalizing
+  valInt/valFloat would change the dynamic type of a possibly
+  unnormalized representation value), and the intCache `init()`
+  loop (intToValue reads the cache being filled, so wrapping it
+  would fill the cache with nils).
+- object_gomap_reflect.go (7 sites, Codex Sol finding,
+  empirically confirmed): getIdx/getOwnPropIdx/setOwnIdx pass
+  their `valueInt` parameter to `_get`/`toKey` raw. valInt
+  normalizes an out-of-range valueInt into a valueFloat, which
+  rounds keys above 2^53 (2^53+1 becomes 2^53) and changes which
+  Go map entry a lookup hits. The new
+  `TestStage4GoMapReflectHugeValueIntKey` pins the raw
+  pass-through: it passes on the residual form and fails on the
+  wrapped form.
+
+With this PR the stage-4 audit is exhausted: of the 1,427
+audited concrete-type -> Value sites, 1,264 were replaced
+(489 + 383 + 392 across 4a/4b/4c), and the remaining 163 are
+vm.go / vm_numeric.go (127, stage 5), the constructors' own
+bodies in value_kind.go (5), and the documented representation
+residuals in value.go (24) and object_gomap_reflect.go (7).
+The 515 nil -> Value sites remain a stage-6 hand-over, as
+recorded in the stage-4a entry.
+
+Mutation testing: 4 mutants at wrapped sites (object get ->
+undefined, Proxy.toValue -> null, imported-string conversion ->
+empty string, array iterator index +1); three were killed by
+the unit tests and the fourth by Test262. Two first attempts
+were invalid mutants (did not compile) and were replaced.
+
+Results (`just bench`, 16 programs, totals; baseline = after
+stage 4b):
+
+- jswani allocs/op: 14,360,575 -> 14,360,581 (+6 in total; no
+  benchmark moved by more than 10 — noise). Against the
+  pre-stage-4 baseline the stage total is 14,390,473 ->
+  14,360,581 (-29,892).
+- Wall-clock goja ratio x1.24 in this run (shared-VM noise).
+- Test262: PASS 39,243 / FAIL 0.
+- Codex Sol review: one Medium finding (the gomap_reflect
+  pass-through above; addressed by leaving the sites implicit
+  and pinning them with a test), no other findings.

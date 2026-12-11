@@ -975,7 +975,7 @@ func (o *Object) MarshalJSON() ([]byte, error) {
 		r: o.runtime,
 	}
 	ex := o.runtime.vm.try(func() {
-		if !ctx.do(o) {
+		if !ctx.do(valObj(o)) {
 			ctx.buf.WriteString("null")
 		}
 	})
@@ -1090,7 +1090,7 @@ func (s *Symbol) toString() String {
 }
 
 func (s *Symbol) ToString() Value {
-	return s
+	return valSym(s)
 }
 
 func (s *Symbol) String() string {
@@ -1152,7 +1152,7 @@ func (s *Symbol) ExportType() reflect.Type {
 }
 
 func (s *Symbol) baseObject(r *Runtime) *Object {
-	return r.newPrimitiveObject(s, r.getSymbolPrototype(), classObject)
+	return r.newPrimitiveObject(valSym(s), r.getSymbolPrototype(), classObject)
 }
 
 func (s *Symbol) hash(*maphash.Hash) uint64 {

@@ -55,37 +55,37 @@ func (d *destructKeyedSource) typeOf() String {
 }
 
 func (d *destructKeyedSource) getStr(p unistring.String, receiver Value) Value {
-	d.recordKey(stringValueFromRaw(p))
+	d.recordKey(valStr(stringValueFromRaw(p)))
 	return d.w().getStr(p, receiver)
 }
 
 func (d *destructKeyedSource) getIdx(p valueInt, receiver Value) Value {
-	d.recordKey(p.toString())
+	d.recordKey(valStr(p.toString()))
 	return d.w().getIdx(p, receiver)
 }
 
 func (d *destructKeyedSource) getSym(p *Symbol, receiver Value) Value {
-	d.recordKey(p)
+	d.recordKey(valSym(p))
 	return d.w().getSym(p, receiver)
 }
 
 func (d *destructKeyedSource) getOwnPropStr(u unistring.String) Value {
-	d.recordKey(stringValueFromRaw(u))
+	d.recordKey(valStr(stringValueFromRaw(u)))
 	return d.w().getOwnPropStr(u)
 }
 
 func (d *destructKeyedSource) hasAndGetStr(name unistring.String, receiver Value) (Value, bool) {
-	d.recordKey(stringValueFromRaw(name))
+	d.recordKey(valStr(stringValueFromRaw(name)))
 	return d.w().hasAndGetStr(name, receiver)
 }
 
 func (d *destructKeyedSource) getOwnPropIdx(v valueInt) Value {
-	d.recordKey(v.toString())
+	d.recordKey(valStr(v.toString()))
 	return d.w().getOwnPropIdx(v)
 }
 
 func (d *destructKeyedSource) getOwnPropSym(symbol *Symbol) Value {
-	d.recordKey(symbol)
+	d.recordKey(valSym(symbol))
 	return d.w().getOwnPropSym(symbol)
 }
 
