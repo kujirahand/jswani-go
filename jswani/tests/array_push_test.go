@@ -86,3 +86,32 @@ for (var i = 0; i < 5000; i++) { a.push(i * 2); }
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+func TestArrayPushAfterSparseConversion(t *testing.T) {
+	v := runPushScript(t, `
+var a = [];
+a[100000] = 1;
+var n = a.push(2);
+[n, a.length, a[100000], a[100001]].join('|');
+`)
+	if got, want := v.String(), "100002|100002|1|2"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestArrayPushSetterThrowsMidway(t *testing.T) {
+	v := runPushScript(t, `
+var a = [1, 2];
+Object.defineProperty(Array.prototype, "3", {
+  configurable: true,
+  set: function (v) { throw new RangeError("boom"); }
+});
+var err = 'none';
+try { a.push(3, 4); } catch (e) { err = e.constructor.name; }
+delete Array.prototype["3"];
+[err, a.length, a[2], "3" in a].join('|');
+`)
+	if got, want := v.String(), "RangeError|3|3|false"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
