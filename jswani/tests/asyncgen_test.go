@@ -3,7 +3,6 @@ package tests
 import (
 	"fmt"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/kujirahand/jswani-go/jswani"
@@ -670,23 +669,491 @@ async function first(it) { return (await it.next()).value; }
 	)
 }
 
-func TestAsyncGenYieldStarNotSupportedYet(t *testing.T) {
-	r := jswani.New()
-	_, err := r.RunString("async function* g() { yield* [1, 2]; }")
-	if err == nil {
-		t.Fatal("expected a SyntaxError")
-	}
-	if !strings.Contains(err.Error(), "yield* in async generators is not supported yet") {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	// sync generators and a yield* in a nested sync generator are not affected
+func TestAsyncGenYieldStarCompiles(t *testing.T) {
+	// yield* in an async generator compiles and runs; sync generators and a yield* in a nested sync generator
+	// are not affected
 	expectLog(t, `
 function* s() { yield* [1, 2]; }
-async function* g() { function* inner() { yield* [3]; } yield [...s()].concat([...inner()]).join(","); }
-g().next().then(function (r) { log.push(r.value); });
+async function* g() {
+	function* inner() { yield* [3]; }
+	yield [...s()].concat([...inner()]).join(",");
+	yield* [4, 5];
+}
+(async () => {
+	for await (var v of g()) log.push(v);
+})();
 `,
-		"1,2,3",
+		"1,2,3", "4", "5",
+	)
+}
+
+func TestAsyncGenYieldStarSources(t *testing.T) {
+	expectLog(t, `
+async function* inner() { yield "a"; yield "b"; }
+var custom = {
+	[Symbol.asyncIterator]() {
+		var i = 0;
+		return { next() { i++; return Promise.resolve({ value: "c" + i, done: i > 2 }); } };
+	}
+};
+async function* g() {
+	yield* inner();
+	yield* custom;
+	yield* ["x", "y"];
+	yield* [Promise.resolve("p1"), Promise.resolve("p2")];
+}
+(async () => {
+	var out = [];
+	for await (var v of g()) out.push(v);
+	log.push(out.join(","));
+})();
+`,
+		"a,b,c1,c2,x,y,p1,p2",
+	)
+}
+
+func TestAsyncGenYieldStarRejectedPromiseInArray(t *testing.T) {
+	expectLog(t, `
+async function* g() {
+	try {
+		yield* [Promise.reject("E")];
+	} catch (e) {
+		log.push("caught " + e);
+	}
+}
+g().next().then(function (r) { log.push(r.value + "/" + r.done); });
+`,
+		"caught E", "undefined/true",
+	)
+}
+
+func TestAsyncGenYieldStarForwardsNext(t *testing.T) {
+	expectLog(t, lib+`
+var received = [];
+var innerIt = {
+	[Symbol.asyncIterator]() { return this; },
+	next(v) {
+		received.push(arguments.length + ":" + v);
+		return { value: "n" + received.length, done: received.length > 3 };
+	}
+};
+async function* g() { yield* innerIt; }
+(async () => {
+	var it = g();
+	log.push(res(await it.next("ignored")));
+	log.push(res(await it.next("A")));
+	log.push(res(await it.next("B")));
+	log.push(res(await it.next("C")));
+	log.push(received.join(","));
+})();
+`,
+		"n1/false", "n2/false", "n3/false", "undefined/true",
+		"1:undefined,1:A,1:B,1:C",
+	)
+}
+
+func TestAsyncGenYieldStarForwardsThrow(t *testing.T) {
+	expectLog(t, lib+`
+var innerIt = {
+	[Symbol.asyncIterator]() { return this; },
+	next() { return { value: 1, done: false }; },
+	throw(e) { log.push("inner throw " + e); return { value: "recovered", done: false }; }
+};
+async function* g() { yield* innerIt; }
+(async () => {
+	var it = g();
+	await it.next();
+	log.push(res(await it.throw("E")));
+})();
+`,
+		"inner throw E", "recovered/false",
+	)
+}
+
+func TestAsyncGenYieldStarThrowWithoutInnerThrow(t *testing.T) {
+	expectLog(t, lib+`
+var innerIt = {
+	[Symbol.asyncIterator]() { return this; },
+	next() { return { value: 1, done: false }; },
+	return() { log.push("inner return"); return {}; }
+};
+async function* g() {
+	try {
+		yield* innerIt;
+	} catch (e) {
+		log.push("caught " + (e instanceof TypeError));
+		yield "after";
+	}
+}
+(async () => {
+	var it = g();
+	await it.next();
+	log.push(res(await it.throw("E")));
+})();
+`,
+		"inner return", "caught true", "after/false",
+	)
+}
+
+func TestAsyncGenYieldStarThrowWithoutInnerThrowOrReturn(t *testing.T) {
+	expectLog(t, lib+`
+var innerIt = {
+	[Symbol.asyncIterator]() { return this; },
+	next() { return { value: 1, done: false }; }
+};
+async function* g() {
+	try {
+		yield* innerIt;
+	} catch (e) {
+		log.push("caught " + (e instanceof TypeError));
+	}
+}
+(async () => {
+	var it = g();
+	await it.next();
+	log.push(res(await it.throw("E")));
+})();
+`,
+		"caught true", "undefined/true",
+	)
+}
+
+func TestAsyncGenYieldStarThrowCloseErrorWins(t *testing.T) {
+	expectLog(t, lib+`
+var innerIt = {
+	[Symbol.asyncIterator]() { return this; },
+	next() { return { value: 1, done: false }; },
+	return() { return Promise.reject("close failed"); }
+};
+async function* g() {
+	try {
+		yield* innerIt;
+	} catch (e) {
+		log.push("caught " + e);
+	}
+}
+(async () => {
+	var it = g();
+	await it.next();
+	log.push(res(await it.throw("E")));
+})();
+`,
+		"caught close failed", "undefined/true",
+	)
+}
+
+func TestAsyncGenYieldStarForwardsReturn(t *testing.T) {
+	expectLog(t, lib+`
+var innerIt = {
+	[Symbol.asyncIterator]() { return this; },
+	next() { return { value: 1, done: false }; },
+	return(v) { log.push("inner return " + v); return { value: "r:" + v, done: true }; }
+};
+async function* g() {
+	try {
+		yield* innerIt;
+	} finally {
+		log.push("finally");
+	}
+}
+(async () => {
+	var it = g();
+	await it.next();
+	log.push(res(await it.return(Promise.resolve("V"))));
+	log.push(res(await it.next()));
+})();
+`,
+		"inner return V", "finally", "r:V/true", "undefined/true",
+	)
+}
+
+func TestAsyncGenYieldStarReturnNotDone(t *testing.T) {
+	// an inner return() that reports done: false keeps the delegation alive
+	expectLog(t, lib+`
+var innerIt = {
+	[Symbol.asyncIterator]() { return this; },
+	next() { return { value: "n", done: false }; },
+	return(v) { return { value: "still " + v, done: false }; }
+};
+async function* g() { yield* innerIt; }
+(async () => {
+	var it = g();
+	await it.next();
+	log.push(res(await it.return("V")));
+	log.push(res(await it.next()));
+})();
+`,
+		"still V/false", "n/false",
+	)
+}
+
+func TestAsyncGenYieldStarReturnWithoutInnerReturn(t *testing.T) {
+	expectLog(t, lib+`
+var innerIt = {
+	[Symbol.asyncIterator]() { return this; },
+	next() { return { value: 1, done: false }; }
+};
+async function* g() {
+	try {
+		yield* innerIt;
+	} finally {
+		log.push("finally");
+	}
+}
+(async () => {
+	var it = g();
+	await it.next();
+	log.push(res(await it.return(Promise.resolve("V"))));
+	log.push(res(await it.next()));
+})();
+`,
+		"finally", "V/true", "undefined/true",
+	)
+}
+
+func TestAsyncGenYieldStarReturnOverSyncIterable(t *testing.T) {
+	// the async-from-sync iterator resolves {value: v, done: true} when the sync iterator has no return()
+	expectLog(t, lib+`
+function* s() { yield 1; yield 2; }
+async function* g() { yield* s(); }
+(async () => {
+	var it = g();
+	await it.next();
+	log.push(res(await it.return("V")));
+})();
+`,
+		"V/true",
+	)
+}
+
+func TestAsyncGenYieldStarThrowOverSyncIterable(t *testing.T) {
+	expectLog(t, lib+`
+var closed = false;
+var syncIt = {
+	[Symbol.iterator]() { return this; },
+	next() { return { value: 1, done: false }; },
+	return() { closed = true; return {}; }
+};
+async function* g() {
+	try {
+		yield* syncIt;
+	} catch (e) {
+		log.push("caught " + (e instanceof TypeError) + "/" + closed);
+	}
+}
+(async () => {
+	var it = g();
+	await it.next();
+	log.push(res(await it.throw("E")));
+
+	// a sync iterator with throw() receives it
+	function* s() { try { yield 1; } catch (e) { yield "sync caught " + e; } }
+	async function* h() { yield* s(); }
+	it = h();
+	await it.next();
+	log.push(res(await it.throw("X")));
+})();
+`,
+		"caught true/true", "undefined/true", "sync caught X/false",
+	)
+}
+
+func TestAsyncGenYieldStarNonObjectResult(t *testing.T) {
+	expectLog(t, lib+`
+var innerIt = {
+	[Symbol.asyncIterator]() { return this; },
+	next() { return 42; }
+};
+async function* g() {
+	try {
+		yield* innerIt;
+	} catch (e) {
+		log.push("caught " + (e instanceof TypeError));
+	}
+	yield "after";
+}
+(async () => {
+	log.push(res(await g().next()));
+})();
+`,
+		"caught true", "after/false",
+	)
+}
+
+func TestAsyncGenYieldStarResultGetterErrors(t *testing.T) {
+	expectLog(t, lib+`
+var innerIt = {
+	[Symbol.asyncIterator]() { return this; },
+	next() {
+		return { get done() { throw "done getter"; }, value: 1 };
+	}
+};
+var innerIt2 = {
+	[Symbol.asyncIterator]() { return this; },
+	next() {
+		return { done: false, get value() { throw "value getter"; } };
+	}
+};
+async function* g(src) {
+	try {
+		yield* src;
+	} catch (e) {
+		log.push("caught " + e);
+	}
+}
+(async () => {
+	await g(innerIt).next();
+	await g(innerIt2).next();
+})();
+`,
+		"caught done getter", "caught value getter",
+	)
+}
+
+func TestAsyncGenYieldStarValue(t *testing.T) {
+	expectLog(t, lib+`
+async function* inner() { yield 1; return "inner result"; }
+function* syncInner() { yield 2; return "sync result"; }
+async function* g() {
+	var a = yield* inner();
+	log.push("a=" + a);
+	var b = yield* syncInner();
+	log.push("b=" + b);
+	var c = yield* { [Symbol.asyncIterator]() { return { next() { return { value: "cv", done: true }; } }; } };
+	log.push("c=" + c);
+	return "outer result";
+}
+(async () => {
+	var it = g();
+	log.push(res(await it.next()));
+	log.push(res(await it.next()));
+	log.push(res(await it.next()));
+})();
+`,
+		"1/false", "a=inner result", "2/false", "b=sync result", "c=cv", "outer result/true",
+	)
+}
+
+func TestAsyncGenYieldStarDoesNotAwaitInnerValues(t *testing.T) {
+	// the value yielded by an inner async iterator is passed through as is (no extra Await)
+	expectLog(t, `
+var p = Promise.resolve("v");
+var innerIt = {
+	[Symbol.asyncIterator]() { return this; },
+	next() { return { value: p, done: false }; }
+};
+async function* g() { yield* innerIt; }
+g().next().then(function (r) { log.push(r.value === p); });
+`,
+		"true",
+	)
+}
+
+func TestAsyncGenYieldStarNested(t *testing.T) {
+	expectLog(t, lib+`
+async function* c() {
+	var got = yield "c1";
+	log.push("c got " + got);
+	return "c done";
+}
+async function* b() {
+	var r = yield* c();
+	yield "b:" + r;
+	return "b done";
+}
+async function* a() {
+	yield "a1";
+	var r = yield* b();
+	yield "a:" + r;
+}
+(async () => {
+	var it = a();
+	log.push(res(await it.next()));
+	log.push(res(await it.next()));
+	log.push(res(await it.next("sent")));
+	log.push(res(await it.next()));
+	log.push(res(await it.next()));
+})();
+`,
+		"a1/false", "c1/false", "c got sent", "b:c done/false", "a:b done/false", "undefined/true",
+	)
+}
+
+func TestAsyncGenYieldStarNestedReturnAndThrow(t *testing.T) {
+	expectLog(t, lib+`
+async function* c() {
+	try { yield 1; } finally { log.push("c finally"); }
+}
+async function* b() {
+	try { yield* c(); } finally { log.push("b finally"); }
+}
+async function* a() {
+	try { yield* b(); } catch (e) { log.push("a caught " + e); yield "recovered"; }
+}
+(async () => {
+	var it = a();
+	await it.next();
+	log.push(res(await it.throw("E")));
+	it = a();
+	await it.next();
+	log.push(res(await it.return("R")));
+})();
+`,
+		"c finally", "b finally", "a caught E", "recovered/false",
+		"c finally", "b finally", "R/true",
+	)
+}
+
+func TestAsyncGenYieldStarQueuedRequests(t *testing.T) {
+	expectLog(t, lib+`
+async function* inner() { yield 1; yield 2; return "r"; }
+async function* g() { var r = yield* inner(); yield r; }
+var it = g();
+Promise.all([it.next(), it.next(), it.next(), it.next(), it.next()]).then(function (rs) {
+	log.push(rs.map(res).join(" "));
+});
+`,
+		"1/false 2/false r/false undefined/true undefined/true",
+	)
+}
+
+func TestAsyncGenYieldStarNotIterable(t *testing.T) {
+	expectLog(t, `
+async function* g() {
+	try {
+		yield* 42;
+	} catch (e) {
+		log.push("caught " + (e instanceof TypeError));
+	}
+}
+g().next().then(function (r) { log.push(r.done); });
+`,
+		"caught true", "true",
+	)
+}
+
+func TestAsyncFromSyncIteratorViaFromAsyncAndForAwait(t *testing.T) {
+	expectLog(t, `
+function* s() { yield Promise.resolve(1); yield 2; }
+(async () => {
+	log.push(JSON.stringify(await Array.fromAsync(s())));
+	var out = [];
+	for await (var v of s()) out.push(v);
+	log.push(out.join(","));
+	var closed = false;
+	var syncIt = {
+		[Symbol.iterator]() { return this; },
+		next() { return { value: Promise.reject("bad"), done: false }; },
+		return() { closed = true; return {}; }
+	};
+	try {
+		for await (var x of syncIt) {}
+	} catch (e) {
+		log.push("rejected " + e + "/" + closed);
+	}
+})();
+`,
+		"[1,2]", "1,2", "rejected bad/true",
 	)
 }
 
