@@ -1677,7 +1677,13 @@ func (r *Runtime) arrayFromAsyncStart(call FunctionCall, pcap *promiseCapability
 // await attaches continuations to the promise for v, like the Await operation.
 // Errors thrown by a continuation reject the promise capability.
 func (s *fromAsyncState) await(v Value, onFulfilled, onRejected func(Value)) {
-	p := s.r.promiseResolve(s.r.getPromise(), v)
+	p, ex := s.r.tryPromiseResolve(v)
+	if ex != nil {
+		// Like the asynchronous rejection path below, errors thrown by the
+		// continuation itself reject the promise capability.
+		s.pcap.try(func() { onRejected(ex.val) })
+		return
+	}
 	s.r.performPromiseThen(p.self.(*Promise),
 		s.r.newNativeFunc(func(call FunctionCall) Value {
 			s.pcap.try(func() { onFulfilled(call.Argument(0)) })

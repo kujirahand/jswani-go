@@ -37,15 +37,22 @@ type asyncGeneratorObject struct {
 	delegated  *iteratorRecord   // async iterator of an active yield*
 }
 
+// tryPromiseResolve is PromiseResolve(%Promise%, v) that returns a thrown exception (e.g. from a throwing
+// 'constructor' getter) instead of letting it propagate.
+func (r *Runtime) tryPromiseResolve(v Value) (promise *Object, ex *Exception) {
+	ex = r.vm.try(func() {
+		promise = r.promiseResolve(r.getPromise(), v)
+	})
+	return
+}
+
 // awaitValue implements Await(v) for native code: it resolves v with %Promise% and calls onFulfilled or
 // onRejected from a promise job. If the resolution itself throws (e.g. a throwing 'constructor' getter),
 // onRejected is called synchronously, like a throwing Await would throw in place.
 // No derived promise is created, so the tick count is the same as for await in async functions.
 func (r *Runtime) awaitValue(v Value, onFulfilled, onRejected func(Value)) {
-	var promise *Object
-	if ex := r.vm.try(func() {
-		promise = r.promiseResolve(r.getPromise(), v)
-	}); ex != nil {
+	promise, ex := r.tryPromiseResolve(v)
+	if ex != nil {
 		onRejected(ex.val)
 		return
 	}

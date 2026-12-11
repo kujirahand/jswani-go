@@ -739,7 +739,12 @@ func (ar *asyncRunner) step(res Value, done bool, ex *Exception) {
 	}
 
 	// await
-	promise := r.promiseResolve(r.getPromise(), res)
+	promise, rex := r.tryPromiseResolve(res)
+	if rex != nil {
+		// Throw into the async function in place, like a throwing Await.
+		ar.onRejected(FunctionCall{Arguments: []Value{rex.val}})
+		return
+	}
 	promise.self.(*Promise).addReactions(&promiseReaction{
 		typ:         promiseReactionFulfill,
 		handler:     &jobCallback{callback: ar.onFulfilled},
