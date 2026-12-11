@@ -712,6 +712,10 @@ dominated by ±2x noise and is indicative only):
   dedicated rounds was about -1.5% (within noise).
 - ArrayOps: B/op 131,661,770 → 97,837,393 (-25.7%),
   allocs 2,565,374 → 2,565,192 (unchanged).
+- Corroboration on a Mac (Apple Silicon, Go 1.27.3)
+  reproduced the same B/op values as on the VM, and time
+  improved consistently if modestly there: about -2.1%
+  for NSieve and -1.2% for ArrayOps.
 
 The allocated-bytes drop comes from the growth curve and
 size-class rounding being handled by the runtime. Allocs
