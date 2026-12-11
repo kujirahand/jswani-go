@@ -4,17 +4,89 @@
 // Run with:
 //
 //	cd benchmarks/compare && go test -bench . -benchmem -run '^$' .
+//
+// Engine selection (Issue #29): by default all engines run. Select a
+// subset without a -bench regex via the environment variable
+// BENCH_ENGINES or the -bench-engines flag (the flag wins):
+//
+//	BENCH_ENGINES=jswani,goja go test -bench . -benchmem -run '^$' .
+//	go test -bench . -benchmem -run '^$' . -bench-engines=jswani
+//
+// Accepted names: jswani, goja, quickjs (alias: go-quickjs).
 package compare
 
 import (
+	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dop251/goja"
 	"github.com/go-quickjs/go-quickjs"
 	"github.com/kujirahand/jswani-go/jswani"
 )
+
+var benchEnginesFlag = flag.String("bench-engines", "", "comma-separated engines to run: jswani,goja,quickjs (default: all; overrides BENCH_ENGINES)")
+
+var allEngines = []string{"jswani", "goja", "quickjs"}
+
+// parseEngines parses a comma-separated engine list. An empty string
+// selects all engines. Names are case-insensitive; "go-quickjs" is an
+// alias for "quickjs". Duplicates are dropped, order is preserved.
+func parseEngines(s string) ([]string, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return append([]string(nil), allEngines...), nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, part := range strings.Split(s, ",") {
+		name := strings.ToLower(strings.TrimSpace(part))
+		if name == "go-quickjs" {
+			name = "quickjs"
+		}
+		if name == "" {
+			continue
+		}
+		valid := false
+		for _, e := range allEngines {
+			if e == name {
+				valid = true
+				break
+			}
+		}
+		if !valid {
+			return nil, fmt.Errorf("unknown engine %q (want one of: %s)", part, strings.Join(allEngines, ", "))
+		}
+		if !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	if len(out) == 0 {
+		return append([]string(nil), allEngines...), nil
+	}
+	return out, nil
+}
+
+// selectedEngines resolves the flag / BENCH_ENGINES selection.
+func selectedEngines() ([]string, error) {
+	if benchEnginesFlag != nil && *benchEnginesFlag != "" {
+		return parseEngines(*benchEnginesFlag)
+	}
+	return parseEngines(os.Getenv("BENCH_ENGINES"))
+}
+
+func mustEngines(tb testing.TB) []string {
+	tb.Helper()
+	engines, err := selectedEngines()
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return engines
+}
 
 var programFiles = []string{
 	"binary-trees.js",
@@ -128,43 +200,47 @@ func compileQuickJS(tb testing.TB, file string) *quickjs.Program {
 }
 
 func benchProgram(b *testing.B, file string) {
-	b.Run("jswani", func(b *testing.B) {
-		prg := compileJswani(b, file)
-		vm := newJswani(b)
-
-		b.ReportAllocs()
-		b.ResetTimer()
-		for i := 0; i < b.N; i++ {
-			if _, err := vm.RunProgram(prg); err != nil {
-				b.Fatal(err)
-			}
+	for _, engine := range mustEngines(b) {
+		switch engine {
+		case "jswani":
+			b.Run("jswani", func(b *testing.B) {
+				prg := compileJswani(b, file)
+				vm := newJswani(b)
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					if _, err := vm.RunProgram(prg); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+		case "goja":
+			b.Run("goja", func(b *testing.B) {
+				prg := compileGoja(b, file)
+				vm := newGoja(b)
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					if _, err := vm.RunProgram(prg); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+		case "quickjs":
+			b.Run("quickjs", func(b *testing.B) {
+				prg := compileQuickJS(b, file)
+				rt := newQuickJS(b)
+				defer rt.Close()
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					if _, err := rt.RunProgram(prg); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
 		}
-	})
-	b.Run("goja", func(b *testing.B) {
-		prg := compileGoja(b, file)
-		vm := newGoja(b)
-
-		b.ReportAllocs()
-		b.ResetTimer()
-		for i := 0; i < b.N; i++ {
-			if _, err := vm.RunProgram(prg); err != nil {
-				b.Fatal(err)
-			}
-		}
-	})
-	b.Run("quickjs", func(b *testing.B) {
-		prg := compileQuickJS(b, file)
-		rt := newQuickJS(b)
-		defer rt.Close()
-
-		b.ReportAllocs()
-		b.ResetTimer()
-		for i := 0; i < b.N; i++ {
-			if _, err := rt.RunProgram(prg); err != nil {
-				b.Fatal(err)
-			}
-		}
-	})
+	}
 }
 
 func BenchmarkBinaryTrees(b *testing.B) {
@@ -232,36 +308,52 @@ func BenchmarkJSON(b *testing.B) {
 }
 
 // TestCompareProgramsRun is a smoke test: every program must run once
-// without error on all engines and leave the same string in __result.
+// without error on the selected engines and leave the same string in
+// __result on all of them.
 func TestCompareProgramsRun(t *testing.T) {
+	engines := mustEngines(t)
 	for _, file := range programFiles {
 		t.Run(file, func(t *testing.T) {
-			jvm := newJswani(t)
-			if _, err := jvm.RunProgram(compileJswani(t, file)); err != nil {
-				t.Fatalf("jswani run %s: %v", file, err)
+			results := map[string]string{}
+			for _, engine := range engines {
+				switch engine {
+				case "jswani":
+					jvm := newJswani(t)
+					if _, err := jvm.RunProgram(compileJswani(t, file)); err != nil {
+						t.Fatalf("jswani run %s: %v", file, err)
+					}
+					results[engine] = jvm.Get("__result").String()
+				case "goja":
+					gvm := newGoja(t)
+					if _, err := gvm.RunProgram(compileGoja(t, file)); err != nil {
+						t.Fatalf("goja run %s: %v", file, err)
+					}
+					results[engine] = gvm.Get("__result").String()
+				case "quickjs":
+					rt := newQuickJS(t)
+					if _, err := rt.RunProgram(compileQuickJS(t, file)); err != nil {
+						rt.Close()
+						t.Fatalf("quickjs run %s: %v", file, err)
+					}
+					v, err := rt.Global().Get("__result")
+					if err != nil {
+						rt.Close()
+						t.Fatalf("quickjs get __result %s: %v", file, err)
+					}
+					results[engine] = v.String()
+					rt.Close()
+				}
 			}
-			jswaniResult := jvm.Get("__result").String()
-
-			gvm := newGoja(t)
-			if _, err := gvm.RunProgram(compileGoja(t, file)); err != nil {
-				t.Fatalf("goja run %s: %v", file, err)
-			}
-			gojaResult := gvm.Get("__result").String()
-
-			rt := newQuickJS(t)
-			defer rt.Close()
-			if _, err := rt.RunProgram(compileQuickJS(t, file)); err != nil {
-				t.Fatalf("quickjs run %s: %v", file, err)
-			}
-			v, err := rt.Global().Get("__result")
-			if err != nil {
-				t.Fatalf("quickjs get __result %s: %v", file, err)
-			}
-			quickjsResult := v.String()
-
-			if jswaniResult != gojaResult || jswaniResult != quickjsResult {
-				t.Fatalf("%s: __result mismatch: jswani=%q goja=%q quickjs=%q",
-					file, jswaniResult, gojaResult, quickjsResult)
+			var first string
+			var firstEngine string
+			for i, engine := range engines {
+				if i == 0 {
+					first, firstEngine = results[engine], engine
+					continue
+				}
+				if results[engine] != first {
+					t.Fatalf("%s: __result mismatch: %s=%q %s=%q", file, firstEngine, first, engine, results[engine])
+				}
 			}
 		})
 	}

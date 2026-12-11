@@ -66,3 +66,45 @@ go test -bench . -benchmem -run '^$' .
 本体のモジュールが goja にも go-quickjs にも依存しないよう、
 別モジュールにしています。このモジュールのスモークテストでは、
 3エンジンすべての `__result` が一致することも確認しています。
+
+### エンジンの選択（Issue #29）
+
+既定では3エンジンすべてが動きます。`-bench` の正規表現を書かずに
+対象を絞るには、環境変数 `BENCH_ENGINES` か `-bench-engines` フラグ
+（フラグが優先）を使います。指定できる名前は `jswani`、`goja`、
+`quickjs`（`go-quickjs` は別名）で、未知の名前はエラーになります。
+スモークテストも同じ選択に従います。
+
+```sh
+BENCH_ENGINES=jswani,goja go test -bench . -benchmem -run '^$' .
+go test -bench . -benchmem -run '^$' . -bench-engines=jswani
+```
+
+なお選択は実行時のもので、compare モジュール自体は全エンジンを
+コンパイルします。compare モジュールをビルドせずに jswani 単体を
+測りたい場合は、上記の `./benchmarks` パッケージを使ってください。
+
+## CSV 出力（Issue #29）
+
+`tools/benchcsv` は `go test -bench` のテキスト出力を CSV
+（列: `benchmark,engine,iterations,ns_per_op,b_per_op,allocs_per_op,measured_at,git_revision`）
+に変換します。結果を蓄積して時系列で比較できます。
+
+```sh
+# jswani 単体（compare モジュールのビルド不要）:
+just bench-csv bench.csv
+# 全エンジン／選択したエンジン:
+just bench-compare-csv bench-compare.csv
+BENCH_ENGINES=jswani,goja just bench-compare-csv bench-compare.csv
+# 手動の場合:
+go test -bench . -benchmem -run '^$' ./benchmarks | go run ./benchmarks/tools/benchcsv -o bench.csv
+```
+
+2つの CSV を比べると allocs の劣化を検出できます（`allocs/op` が
+しきい値、既定5%、を超えて増えた行に印が付きます。
+`-fail-on-regression` を付けると該当時に非ゼロで終了します）。
+
+```sh
+just bench-diff before.csv after.csv
+go run ./benchmarks/tools/benchcsv diff -threshold 10 before.csv after.csv
+```

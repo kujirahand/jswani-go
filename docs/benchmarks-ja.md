@@ -369,3 +369,42 @@ PASS
   残る。
 - 残りのフォローアップ（今回の範囲外）: `%=` などの他の複合演算子、
   `let`/`const` のスロット化、3番地形式。
+
+## ベンチマーク基盤: CSV出力とエンジン選択（2026-12-11、Issue #29）
+
+- 新ツール `benchmarks/tools/benchcsv` が `go test -bench` の
+  テキスト出力（標準入力またはファイル）を CSV に変換する。
+  列は `benchmark,engine,iterations,ns_per_op,b_per_op,allocs_per_op,measured_at,git_revision`。
+  `measured_at` の既定は変換時刻（RFC3339）、`git_revision` の
+  既定は `git rev-parse HEAD` で、いずれも `-time` / `-rev` で
+  上書きできる。ベンチマーク行以外（`goos:`、`PASS` 等）は無視し、
+  サブベンチマーク名（`BenchmarkX/jswani-4`）はベンチマーク名と
+  エンジンに分割する。トップレベルのベンチマークには `-engine`
+  の値（既定 `jswani`）が付く。
+- 同ツールで2つの CSV を比較できる:
+  `benchcsv diff [-threshold 5] [-fail-on-regression] before.csv after.csv`
+  はベンチマーク／エンジンごとに allocs と ns の変化率を一覧し、
+  allocs がしきい値を超えて増えた行に印を付ける。
+- compare ハーネスは `-bench` の正規表現なしでエンジンを選べる
+  ようになった: `benchmarks/compare` の環境変数 `BENCH_ENGINES`
+  か `-bench-engines` フラグ（フラグが優先）。指定できる名前は
+  `jswani`、`goja`、`quickjs`（別名 `go-quickjs`）で、未知の
+  名前はエラー、重複は除かれ、スモークテストも同じ選択に従う。
+  選択は実行時のものなので、compare モジュールをビルドせずに
+  jswani を測る役割は引き続き `./benchmarks` パッケージが担う。
+- justfile レシピ: `just bench-csv [file]`、
+  `just bench-compare-csv [file]`、
+  `just bench-diff <before.csv> <after.csv> [threshold]`。
+- このVMでエンドツーエンドに検証済み: jswani 単体の CSV は
+  全16ベンチを含み、`BENCH_ENGINES=jswani,goja` は quickjs 行
+  なしで32行を出し、`-bench-engines=quickjs` は quickjs だけを
+  実行し、自己比較の diff は全行 0.0% になる。ミューテーション
+  チェック（劣化判定の反転、パーサでの B/op と allocs/op の
+  入れ替え、エンジン絞り込みの無効化）はいずれも新しいテスト
+  で検出できた。
+- Sol レビューで指摘された3点も修正した: 使い方の例でファイル
+  引数の後にフラグを置くと Go の flag パッケージがそこで解析を
+  終える問題、CSV 読み込みで数値でない値や欠けた値を 0 として
+  扱わず行番号付きエラーにする変更、B/op や allocs/op が無い
+  場合（`-benchmem` なしの実行）に未測定を 0 と書かず変換を
+  失敗させる変更。

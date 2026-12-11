@@ -48,6 +48,26 @@ test-tc39-failed *args: test262-fetch
 bench pattern='.':
     go test -bench={{pattern}} -benchmem -run='^$' ./...
 
+# ベンチマーク結果を CSV で出力（jswani 単体、compare モジュールのビルド不要）
+bench-csv file='bench.csv':
+    #!/usr/bin/env bash
+    set -o pipefail
+    go test -bench . -benchmem -run '^$' ./benchmarks | go run ./benchmarks/tools/benchcsv -o {{file}}
+    echo "wrote {{file}}"
+
+# 比較ベンチマーク結果を CSV で出力（エンジン選択は BENCH_ENGINES=jswani,goja 等）
+bench-compare-csv file='bench-compare.csv':
+    #!/usr/bin/env bash
+    set -o pipefail
+    tool="$(mktemp -d)/benchcsv"
+    go build -o "$tool" ./benchmarks/tools/benchcsv
+    (cd benchmarks/compare && go test -bench . -benchmem -run '^$' .) | "$tool" -o {{file}}
+    echo "wrote {{file}}"
+
+# 2つのベンチマーク CSV を比較し allocs の劣化を表示
+bench-diff base current threshold='5':
+    go run ./benchmarks/tools/benchcsv diff -threshold {{threshold}} {{base}} {{current}}
+
 # 静的解析（go vet）を実行
 vet:
     go vet ./...
