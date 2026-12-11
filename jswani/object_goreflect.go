@@ -193,14 +193,14 @@ func (o *objectGoReflect) init() {
 }
 
 func (o *objectGoReflect) hasAndGetStr(name unistring.String, receiver Value) (Value, bool) {
-	if v := o._get(name.String()); v != nil {
+	if v := o._get(name.String()); !isEmptyValue(v) {
 		return v, true
 	}
 	return o.baseObject.hasAndGetStr(name, receiver)
 }
 
 func (o *objectGoReflect) getStr(name unistring.String, receiver Value) Value {
-	if v := o._get(name.String()); v != nil {
+	if v := o._get(name.String()); !isEmptyValue(v) {
 		return v
 	}
 	return o.baseObject.getStr(name, receiver)
@@ -270,7 +270,7 @@ func (o *objectGoReflect) _getFieldValue(name string) Value {
 
 func (o *objectGoReflect) _get(name string) Value {
 	if o.fieldsValue.Kind() == reflect.Struct {
-		if ret := o._getFieldValue(name); ret != nil {
+		if ret := o._getFieldValue(name); !isEmptyValue(ret) {
 			return ret
 		}
 	}
@@ -285,7 +285,7 @@ func (o *objectGoReflect) _get(name string) Value {
 func (o *objectGoReflect) getOwnPropStr(name unistring.String) Value {
 	n := name.String()
 	if o.fieldsValue.Kind() == reflect.Struct {
-		if v := o._getFieldValue(n); v != nil {
+		if v := o._getFieldValue(n); !isEmptyValue(v) {
 			return &valueProperty{
 				value:      v,
 				writable:   true,
@@ -358,7 +358,7 @@ func (o *objectGoReflect) _putProp(name unistring.String, value Value, writable,
 }
 
 func (r *Runtime) checkHostObjectPropertyDescr(name unistring.String, descr PropertyDescriptor, throw bool) bool {
-	if descr.Getter != nil || descr.Setter != nil {
+	if !isEmptyValue(descr.Getter) || !isEmptyValue(descr.Setter) {
 		r.typeErrorResult(throw, "Host objects do not support accessor properties")
 		return false
 	}

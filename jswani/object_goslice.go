@@ -71,7 +71,7 @@ func (o *objectGoSlice) getIdx(idx valueInt, receiver Value) Value {
 		return o._getIdx(int(idx))
 	}
 	if o.prototype != nil {
-		if receiver == nil {
+		if isEmptyValue(receiver) {
 			return o.prototype.self.getIdx(idx, o.val)
 		}
 		return o.prototype.self.getIdx(idx, receiver)
@@ -222,7 +222,7 @@ func (o *objectGoSlice) defineOwnPropertyIdx(idx valueInt, descr PropertyDescrip
 			return false
 		}
 		val := descr.Value
-		if val == nil {
+		if isEmptyValue(val) {
 			val = _undefined
 		}
 		o.putIdx(i, val, throw)
@@ -238,7 +238,7 @@ func (o *objectGoSlice) defineOwnPropertyStr(name unistring.String, descr Proper
 			return false
 		}
 		val := descr.Value
-		if val == nil {
+		if isEmptyValue(val) {
 			val = _undefined
 		}
 		o.putIdx(idx, val, throw)

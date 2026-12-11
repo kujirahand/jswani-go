@@ -141,16 +141,16 @@ func (a *arrayObject) setLength(v uint32, throw bool) bool {
 
 func (a *arrayObject) getIdx(idx valueInt, receiver Value) Value {
 	prop := a.getOwnPropIdx(idx)
-	if prop == nil {
+	if isEmptyValue(prop) {
 		if a.prototype != nil {
-			if receiver == nil {
+			if isEmptyValue(receiver) {
 				return a.prototype.self.getIdx(idx, a.val)
 			}
 			return a.prototype.self.getIdx(idx, receiver)
 		}
 	}
 	if prop, ok := prop.(*valueProperty); ok {
-		if receiver == nil {
+		if isEmptyValue(receiver) {
 			return prop.get(a.val)
 		}
 		return prop.get(receiver)
@@ -228,7 +228,7 @@ func (a *arrayObject) _setOwnIdx(idx uint32, val Value, throw bool) bool {
 		prop = a.values[idx]
 	}
 
-	if prop == nil {
+	if isEmptyValue(prop) {
 		if proto := a.prototype; proto != nil {
 			// we know it's foreign because prototype loops are not allowed
 			if res, ok := proto.self.setForeignIdx(valueInt(idx), val, a.val, throw); ok {
@@ -298,7 +298,7 @@ func (i *arrayPropIter) next() (propIterItem, iterNextFunc) {
 		name := asciiString(strconv.Itoa(i.idx))
 		prop := i.a.values[i.idx]
 		i.idx++
-		if prop != nil {
+		if !isEmptyValue(prop) {
 			return propIterItem{name: name, value: prop}, i.next
 		}
 	}
@@ -316,7 +316,7 @@ func (a *arrayObject) iterateStringKeys() iterNextFunc {
 func (a *arrayObject) stringKeys(all bool, accum []Value) []Value {
 	for i, prop := range a.values {
 		name := strconv.Itoa(i)
-		if prop != nil {
+		if !isEmptyValue(prop) {
 			if !all {
 				if prop, ok := prop.(*valueProperty); ok && !prop.enumerable {
 					continue
@@ -330,7 +330,7 @@ func (a *arrayObject) stringKeys(all bool, accum []Value) []Value {
 
 func (a *arrayObject) hasOwnPropertyStr(name unistring.String) bool {
 	if idx := strToArrayIdx(name); idx != math.MaxUint32 {
-		return idx < uint32(len(a.values)) && a.values[idx] != nil
+		return idx < uint32(len(a.values)) && !isEmptyValue(a.values[idx])
 	} else {
 		return a.baseObject.hasOwnPropertyStr(name)
 	}
@@ -338,7 +338,7 @@ func (a *arrayObject) hasOwnPropertyStr(name unistring.String) bool {
 
 func (a *arrayObject) hasOwnPropertyIdx(idx valueInt) bool {
 	if idx := toIdx(idx); idx != math.MaxUint32 {
-		return idx < uint32(len(a.values)) && a.values[idx] != nil
+		return idx < uint32(len(a.values)) && !isEmptyValue(a.values[idx])
 	}
 	return a.baseObject.hasOwnPropertyStr(idx.string())
 }
@@ -405,16 +405,16 @@ func (a *arrayObject) expand(idx uint32) bool {
 func (r *Runtime) defineArrayLength(prop *valueProperty, descr PropertyDescriptor, setter func(uint32, bool) bool, throw bool) bool {
 	var newLen uint32
 	ret := true
-	if descr.Value != nil {
+	if !isEmptyValue(descr.Value) {
 		newLen = r.toLengthUint32(descr.Value)
 	}
 
-	if descr.Configurable == FLAG_TRUE || descr.Enumerable == FLAG_TRUE || descr.Getter != nil || descr.Setter != nil {
+	if descr.Configurable == FLAG_TRUE || descr.Enumerable == FLAG_TRUE || !isEmptyValue(descr.Getter) || !isEmptyValue(descr.Setter) {
 		ret = false
 		goto Reject
 	}
 
-	if descr.Value != nil {
+	if !isEmptyValue(descr.Value) {
 		oldLen := uint32(prop.value.ToInteger())
 		if oldLen != newLen {
 			ret = setter(newLen, false)
@@ -487,7 +487,7 @@ func (a *arrayObject) defineOwnPropertyIdx(idx valueInt, descr PropertyDescripto
 
 func (a *arrayObject) _deleteIdxProp(idx uint32, throw bool) bool {
 	if idx < uint32(len(a.values)) {
-		if v := a.values[idx]; v != nil {
+		if v := a.values[idx]; !isEmptyValue(v) {
 			if p, ok := v.(*valueProperty); ok {
 				if !p.configurable {
 					a.val.runtime.typeErrorResult(throw, "Cannot delete property '%d' of %s", idx, a.val.toString())
@@ -524,14 +524,14 @@ func (a *arrayObject) export(ctx *objectExportCtx) interface{} {
 	ctx.put(a.val, arr)
 	if a.propValueCount == 0 && a.length == uint32(len(a.values)) && uint32(a.objCount) == a.length {
 		for i, v := range a.values {
-			if v != nil {
+			if !isEmptyValue(v) {
 				arr[i] = exportValue(v, ctx)
 			}
 		}
 	} else {
 		for i := uint32(0); i < a.length; i++ {
 			v := a.getIdx(valueInt(i), nil)
-			if v != nil {
+			if !isEmptyValue(v) {
 				arr[i] = exportValue(v, ctx)
 			}
 		}

@@ -27,21 +27,21 @@ func (o *objectGoMapSimple) _getStr(name string) Value {
 }
 
 func (o *objectGoMapSimple) hasAndGetStr(name unistring.String, receiver Value) (Value, bool) {
-	if v := o._getStr(name.String()); v != nil {
+	if v := o._getStr(name.String()); !isEmptyValue(v) {
 		return v, true
 	}
 	return o.baseObject.hasAndGetStr(name, receiver)
 }
 
 func (o *objectGoMapSimple) getStr(name unistring.String, receiver Value) Value {
-	if v := o._getStr(name.String()); v != nil {
+	if v := o._getStr(name.String()); !isEmptyValue(v) {
 		return v
 	}
 	return o.baseObject.getStr(name, receiver)
 }
 
 func (o *objectGoMapSimple) getOwnPropStr(name unistring.String) Value {
-	if v := o._getStr(name.String()); v != nil {
+	if v := o._getStr(name.String()); !isEmptyValue(v) {
 		return v
 	}
 	return nil

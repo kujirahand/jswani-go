@@ -371,7 +371,7 @@ func (p *proxyObject) preventExtensions(throw bool) bool {
 }
 
 func propToValueProp(v Value) *valueProperty {
-	if v == nil {
+	if isEmptyValue(v) {
 		return nil
 	}
 	if v, ok := v.(*valueProperty); ok {
@@ -409,7 +409,7 @@ func (p *proxyObject) proxyDefineOwnPropertyPostCheck(name unistring.String, get
 		if settingConfigFalse && targetDesc.configurable {
 			panic(p.val.runtime.NewTypeError())
 		}
-		if targetDesc.value != nil && !targetDesc.configurable && targetDesc.writable {
+		if !isEmptyValue(targetDesc.value) && !targetDesc.configurable && targetDesc.writable {
 			if descr.Writable == FLAG_FALSE {
 				panic(p.val.runtime.NewTypeError())
 			}
@@ -472,7 +472,7 @@ func (p *proxyObject) proxyHasChecks(targetProp Value, target *Object, name fmt.
 // traps; otherwise HasProperty and Get are performed as separate steps in the prescribed order.
 func (p *proxyObject) hasAndGetStr(name unistring.String, receiver Value) (Value, bool) {
 	target := p.target
-	if receiver == nil {
+	if isEmptyValue(receiver) {
 		receiver = p.val
 	}
 	if v, exists, ok := p.checkHandler().hasAndGetStr(target, name, receiver); ok {
@@ -527,22 +527,22 @@ func (p *proxyObject) hasPropertySym(s *Symbol) bool {
 }
 
 func (p *proxyObject) hasOwnPropertyStr(name unistring.String) bool {
-	return p.getOwnPropStr(name) != nil
+	return !isEmptyValue(p.getOwnPropStr(name))
 }
 
 func (p *proxyObject) hasOwnPropertyIdx(idx valueInt) bool {
-	return p.getOwnPropIdx(idx) != nil
+	return !isEmptyValue(p.getOwnPropIdx(idx))
 }
 
 func (p *proxyObject) hasOwnPropertySym(s *Symbol) bool {
-	return p.getOwnPropSym(s) != nil
+	return !isEmptyValue(p.getOwnPropSym(s))
 }
 
 func (p *proxyObject) proxyGetOwnPropertyDescriptor(name unistring.String, getName func() unistring.String, targetProp Value, target *Object, trapResult Value) Value {
 	r := p.val.runtime
 	targetDesc := propToValueProp(targetProp)
 	var trapResultObj *Object
-	if trapResult != nil && trapResult != _undefined {
+	if !isEmptyValue(trapResult) && !isUndefinedValue(trapResult) {
 		if obj, ok := trapResult.(*Object); ok {
 			trapResultObj = obj
 		} else {
@@ -635,7 +635,7 @@ func (p *proxyObject) proxyGetChecks(targetProp, trapResult Value, name fmt.Stri
 
 func (p *proxyObject) getStr(name unistring.String, receiver Value) Value {
 	target := p.target
-	if receiver == nil {
+	if isEmptyValue(receiver) {
 		receiver = p.val
 	}
 	if v, ok := p.checkHandler().getStr(target, name, receiver); ok {
@@ -647,7 +647,7 @@ func (p *proxyObject) getStr(name unistring.String, receiver Value) Value {
 
 func (p *proxyObject) getIdx(idx valueInt, receiver Value) Value {
 	target := p.target
-	if receiver == nil {
+	if isEmptyValue(receiver) {
 		receiver = p.val
 	}
 	if v, ok := p.checkHandler().getIdx(target, idx, receiver); ok {
@@ -659,7 +659,7 @@ func (p *proxyObject) getIdx(idx valueInt, receiver Value) Value {
 
 func (p *proxyObject) getSym(s *Symbol, receiver Value) Value {
 	target := p.target
-	if receiver == nil {
+	if isEmptyValue(receiver) {
 		receiver = p.val
 	}
 	if v, ok := p.checkHandler().getSym(target, s, receiver); ok {
@@ -751,7 +751,7 @@ func (p *proxyObject) setForeignSym(s *Symbol, v, receiver Value, throw bool) (b
 
 func (p *proxyObject) proxyDeleteCheck(trapResult bool, targetProp Value, name fmt.Stringer, target *Object, throw bool) {
 	if trapResult {
-		if targetProp == nil {
+		if isEmptyValue(targetProp) {
 			return
 		}
 		if targetDesc, ok := targetProp.(*valueProperty); ok {
@@ -803,7 +803,7 @@ func (p *proxyObject) keys(all bool, _ []Value) []Value {
 			k := 0
 			for i, key := range v {
 				prop := p.val.getOwnProp(key)
-				if prop == nil || prop == _undefined {
+				if isEmptyValue(prop) || isUndefinedValue(prop) {
 					continue
 				}
 				if prop, ok := prop.(*valueProperty); ok && !prop.enumerable {
@@ -850,7 +850,7 @@ func (p *proxyObject) proxyOwnKeys() ([]Value, bool) {
 					panic(p.val.runtime.NewTypeError("'ownKeys' on proxy: trap result did not include '%s'", item.name.String()))
 				}
 				var prop Value
-				if item.value == nil {
+				if isEmptyValue(item.value) {
 					prop = target.getOwnProp(item.name)
 				} else {
 					prop = item.value
@@ -905,7 +905,7 @@ func (p *proxyObject) vmCall(vm *vm, n int) {
 	vm.prg = nil
 	vm.sb = vm.sp - n // so that [sb-1] points to the callee
 	ret := p.apply(FunctionCall{This: vm.stack[vm.sp-n-2], Arguments: vm.stack[vm.sp-n : vm.sp]})
-	if ret == nil {
+	if isEmptyValue(ret) {
 		ret = _undefined
 	}
 	vm.stack[vm.sp-n-2] = ret
@@ -945,10 +945,10 @@ func (p *proxyObject) construct(args []Value, newTarget *Object) *Object {
 }
 
 func (p *proxyObject) __sameValue(val1, val2 Value) bool {
-	if val1 == nil && val2 == nil {
+	if isEmptyValue(val1) && isEmptyValue(val2) {
 		return true
 	}
-	if val1 != nil {
+	if !isEmptyValue(val1) {
 		return val1.SameAs(val2)
 	}
 	return false
@@ -972,7 +972,7 @@ func (p *proxyObject) filterKeys(vals []Value, all, symbols bool) []Value {
 					continue
 				}
 			}
-			if prop == nil {
+			if isEmptyValue(prop) {
 				continue
 			}
 			if prop, ok := prop.(*valueProperty); ok && !prop.enumerable {

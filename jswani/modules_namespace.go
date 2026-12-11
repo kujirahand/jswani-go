@@ -84,7 +84,7 @@ func (i *namespacePropIter) next() (propIterItem, iterNextFunc) {
 		name := i.no.exportsNames[i.idx]
 		i.idx++
 		prop := i.no.getOwnPropStr(name)
-		if prop != nil {
+		if !isEmptyValue(prop) {
 			return propIterItem{name: stringValueFromRaw(name), value: prop}, i.next
 		}
 	}
@@ -110,7 +110,7 @@ func (no *namespaceObject) getOwnPropStr(name unistring.String) Value {
 
 	mi := no.val.runtime.modules[v.Module]
 	b := mi.GetBindingValue(v.BindingName)
-	if b == nil {
+	if isEmptyValue(b) {
 		// TODO figure this out - this is needed as otherwise valueproperty is thought to not have a value
 		// which isn't really correct in a particular test around isFrozen
 		b = _null
@@ -131,7 +131,7 @@ func (no *namespaceObject) hasOwnPropertyStr(name unistring.String) bool {
 func (no *namespaceObject) getStr(name unistring.String, receiver Value) Value {
 	prop := no.getOwnPropStr(name)
 	if prop, ok := prop.(*valueProperty); ok {
-		if receiver == nil {
+		if isEmptyValue(receiver) {
 			return prop.get(no.val)
 		}
 		return prop.get(receiver)
@@ -175,7 +175,7 @@ func (no *namespaceObject) defineOwnPropertyStr(name unistring.String, desc Prop
 		return returnFalse()
 	}
 	// SameValue, as the module namespace [[DefineOwnProperty]] validation requires; the plain interface comparison used before could even panic on unicodeString values.
-	if desc.Value != nil && !desc.Value.SameAs(no.getOwnPropStr(name)) {
+	if !isEmptyValue(desc.Value) && !desc.Value.SameAs(no.getOwnPropStr(name)) {
 		return returnFalse()
 	}
 	return true

@@ -60,28 +60,28 @@ func (o *objectGoMapReflect) _getStr(name string) Value {
 }
 
 func (o *objectGoMapReflect) hasAndGetStr(name unistring.String, receiver Value) (Value, bool) {
-	if v := o._getStr(name.String()); v != nil {
+	if v := o._getStr(name.String()); !isEmptyValue(v) {
 		return v, true
 	}
 	return o.objectGoReflect.hasAndGetStr(name, receiver)
 }
 
 func (o *objectGoMapReflect) getStr(name unistring.String, receiver Value) Value {
-	if v := o._getStr(name.String()); v != nil {
+	if v := o._getStr(name.String()); !isEmptyValue(v) {
 		return v
 	}
 	return o.objectGoReflect.getStr(name, receiver)
 }
 
 func (o *objectGoMapReflect) getIdx(idx valueInt, receiver Value) Value {
-	if v := o._get(idx); v != nil {
+	if v := o._get(idx); !isEmptyValue(v) {
 		return v
 	}
 	return o.objectGoReflect.getIdx(idx, receiver)
 }
 
 func (o *objectGoMapReflect) getOwnPropStr(name unistring.String) Value {
-	if v := o._getStr(name.String()); v != nil {
+	if v := o._getStr(name.String()); !isEmptyValue(v) {
 		return &valueProperty{
 			value:      v,
 			writable:   true,
@@ -92,7 +92,7 @@ func (o *objectGoMapReflect) getOwnPropStr(name unistring.String) Value {
 }
 
 func (o *objectGoMapReflect) getOwnPropIdx(idx valueInt) Value {
-	if v := o._get(idx); v != nil {
+	if v := o._get(idx); !isEmptyValue(v) {
 		return &valueProperty{
 			value:      v,
 			writable:   true,

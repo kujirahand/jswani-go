@@ -1148,7 +1148,7 @@ func (a *typedArrayObject) getOwnPropStr(name unistring.String) Value {
 	idx, ok := strToIntNum(name)
 	if ok {
 		v := a._getIdx(idx)
-		if v != nil {
+		if !isEmptyValue(v) {
 			return &valueProperty{
 				value:        v,
 				writable:     true,
@@ -1166,7 +1166,7 @@ func (a *typedArrayObject) getOwnPropStr(name unistring.String) Value {
 
 func (a *typedArrayObject) getOwnPropIdx(idx valueInt) Value {
 	v := a._getIdx(toIntClamp(int64(idx)))
-	if v != nil {
+	if !isEmptyValue(v) {
 		return &valueProperty{
 			value:        v,
 			writable:     true,
@@ -1180,7 +1180,7 @@ func (a *typedArrayObject) getOwnPropIdx(idx valueInt) Value {
 func (a *typedArrayObject) hasAndGetStr(name unistring.String, receiver Value) (Value, bool) {
 	idx, ok := strToIntNum(name)
 	if ok {
-		if v := a._getIdx(idx); v != nil {
+		if v := a._getIdx(idx); !isEmptyValue(v) {
 			return v, true
 		}
 		return nil, false
@@ -1492,7 +1492,7 @@ func (o *dataViewObject) getIdxAndByteOrder(getIdx int, littleEndianVal Value, s
 	}
 	getIdx += o.byteOffset
 	var bo byteOrder
-	if littleEndianVal != nil {
+	if !isEmptyValue(littleEndianVal) {
 		if littleEndianVal.ToBoolean() {
 			bo = littleEndian
 		} else {

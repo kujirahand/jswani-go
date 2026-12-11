@@ -186,7 +186,7 @@ func (*dynamicObject) className() string {
 
 func (o *baseDynamicObject) getParentStr(p unistring.String, receiver Value) Value {
 	if proto := o.prototype; proto != nil {
-		if receiver == nil {
+		if isEmptyValue(receiver) {
 			return proto.self.getStr(p, o.val)
 		}
 		return proto.self.getStr(p, receiver)
@@ -196,7 +196,7 @@ func (o *baseDynamicObject) getParentStr(p unistring.String, receiver Value) Val
 
 func (o *dynamicObject) getStr(p unistring.String, receiver Value) Value {
 	prop := o.d.Get(p.String())
-	if prop == nil {
+	if isEmptyValue(prop) {
 		return o.getParentStr(p, receiver)
 	}
 	return prop
@@ -204,7 +204,7 @@ func (o *dynamicObject) getStr(p unistring.String, receiver Value) Value {
 
 func (o *baseDynamicObject) getParentIdx(p valueInt, receiver Value) Value {
 	if proto := o.prototype; proto != nil {
-		if receiver == nil {
+		if isEmptyValue(receiver) {
 			return proto.self.getIdx(p, o.val)
 		}
 		return proto.self.getIdx(p, receiver)
@@ -214,7 +214,7 @@ func (o *baseDynamicObject) getParentIdx(p valueInt, receiver Value) Value {
 
 func (o *dynamicObject) getIdx(p valueInt, receiver Value) Value {
 	prop := o.d.Get(p.String())
-	if prop == nil {
+	if isEmptyValue(prop) {
 		return o.getParentIdx(p, receiver)
 	}
 	return prop
@@ -222,7 +222,7 @@ func (o *dynamicObject) getIdx(p valueInt, receiver Value) Value {
 
 func (o *baseDynamicObject) getSym(p *Symbol, receiver Value) Value {
 	if proto := o.prototype; proto != nil {
-		if receiver == nil {
+		if isEmptyValue(receiver) {
 			return proto.self.getSym(p, o.val)
 		}
 		return proto.self.getSym(p, receiver)
@@ -339,7 +339,7 @@ func (o *baseDynamicObject) setForeignSym(p *Symbol, v, receiver Value, throw bo
 
 // Use Get as the fused hasAndGet. Treat nil result as an indication that the property does not exist
 func (o *dynamicObject) hasAndGetStr(name unistring.String, receiver Value) (Value, bool) {
-	if v := o.d.Get(name.String()); v != nil {
+	if v := o.d.Get(name.String()); !isEmptyValue(v) {
 		return v, true
 	}
 	if o.prototype != nil {
@@ -388,7 +388,7 @@ func (*baseDynamicObject) hasOwnPropertySym(_ *Symbol) bool {
 }
 
 func (o *baseDynamicObject) checkDynamicObjectPropertyDescr(name fmt.Stringer, descr PropertyDescriptor, throw bool) bool {
-	if descr.Getter != nil || descr.Setter != nil {
+	if !isEmptyValue(descr.Getter) || !isEmptyValue(descr.Setter) {
 		typeErrorResult(throw, "Dynamic objects do not support accessor properties")
 		return false
 	}
@@ -604,7 +604,7 @@ func (a *dynamicArray) getStr(p unistring.String, receiver Value) Value {
 }
 
 func (a *dynamicArray) getIdx(p valueInt, receiver Value) Value {
-	if val := a.getOwnPropIdx(p); val != nil {
+	if val := a.getOwnPropIdx(p); !isEmptyValue(val) {
 		return val
 	}
 	return a.getParentIdx(p, receiver)
@@ -723,7 +723,7 @@ func (a *dynamicArray) hasOwnPropertyIdx(v valueInt) bool {
 }
 
 func (a *dynamicArray) _defineLength(desc PropertyDescriptor, throw bool) bool {
-	if desc.Configurable == FLAG_TRUE || desc.Enumerable == FLAG_TRUE || desc.Getter != nil || desc.Setter != nil {
+	if desc.Configurable == FLAG_TRUE || desc.Enumerable == FLAG_TRUE || !isEmptyValue(desc.Getter) || !isEmptyValue(desc.Setter) {
 		typeErrorResult(throw, "Cannot redefine property: length")
 		return false
 	}
@@ -731,7 +731,7 @@ func (a *dynamicArray) _defineLength(desc PropertyDescriptor, throw bool) bool {
 		typeErrorResult(throw, "Dynamic array 'length' cannot be made read-only")
 		return false
 	}
-	if desc.Value != nil {
+	if !isEmptyValue(desc.Value) {
 		return a._setLen(desc.Value, throw)
 	}
 	return true
