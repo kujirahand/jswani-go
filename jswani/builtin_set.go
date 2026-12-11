@@ -418,7 +418,7 @@ func (r *Runtime) builtin_newSet(args []Value, newTarget *Object) *Object {
 	so := r.newSet(proto)
 	o := so.val
 	if len(args) > 0 {
-		if arg := args[0]; arg != nil && arg != _undefined && arg != _null {
+		if arg := args[0]; !isEmptyValue(arg) && !isUndefinedValue(arg) && !isNullValue(arg) {
 			adder := so.getStr("add", nil)
 			stdArr := r.checkStdArray(arg)
 			if identical(adder, r.global.setAdder) {

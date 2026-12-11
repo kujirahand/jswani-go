@@ -47,7 +47,7 @@ func (e *errorObject) getStr(p unistring.String, receiver Value) Value {
 
 func (e *errorObject) getOwnPropStr(name unistring.String) Value {
 	res := e.baseObject.getOwnPropStr(name)
-	if res == nil && name == propNameStack {
+	if isEmptyValue(res) && name == propNameStack {
 		return e.addStackProp()
 	}
 
@@ -142,7 +142,7 @@ func (r *Runtime) builtin_Error(args []Value, proto *Object) *Object {
 
 func (r *Runtime) builtin_AggregateError(args []Value, proto *Object) *Object {
 	obj := r.newErrorObject(proto, classError)
-	if len(args) > 1 && args[1] != nil && args[1] != _undefined {
+	if len(args) > 1 && !isEmptyValue(args[1]) && !isUndefinedValue(args[1]) {
 		obj._putProp("message", args[1].toString(), true, false, true)
 	}
 	items := _undefined
@@ -187,13 +187,13 @@ func (r *Runtime) error_isError(call FunctionCall) Value {
 func writeErrorString(sb *StringBuilder, obj *Object) String {
 	var nameStr, msgStr String
 	name := obj.self.getStr("name", nil)
-	if name == nil || name == _undefined {
+	if isEmptyValue(name) || isUndefinedValue(name) {
 		nameStr = asciiString("Error")
 	} else {
 		nameStr = name.toString()
 	}
 	msg := obj.self.getStr("message", nil)
-	if msg == nil || msg == _undefined {
+	if isEmptyValue(msg) || isUndefinedValue(msg) {
 		msgStr = stringEmpty
 	} else {
 		msgStr = msg.toString()

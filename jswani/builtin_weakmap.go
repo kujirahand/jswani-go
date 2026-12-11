@@ -133,7 +133,7 @@ func (r *Runtime) weakMapProto_get(call FunctionCall) Value {
 		panic(r.NewTypeError("Method WeakMap.prototype.get called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
 	}
 	res := wmo.m.get(r.getWeakMapRefs(call.Argument(0), false))
-	if res == nil {
+	if isEmptyValue(res) {
 		return _undefined
 	}
 	return res
@@ -146,7 +146,7 @@ func (r *Runtime) weakMapProto_getOrInsert(call FunctionCall) Value {
 		panic(r.NewTypeError("Method WeakMap.prototype.getOrInsert called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
 	}
 	refs := r.weakMapKeyRefs(call.Argument(0))
-	if v := wmo.m.get(refs); v != nil {
+	if v := wmo.m.get(refs); !isEmptyValue(v) {
 		return v
 	}
 	value := call.Argument(1)
@@ -163,7 +163,7 @@ func (r *Runtime) weakMapProto_getOrInsertComputed(call FunctionCall) Value {
 	key := call.Argument(0)
 	refs := r.weakMapKeyRefs(key)
 	callbackFn := r.toCallable(call.Argument(1))
-	if v := wmo.m.get(refs); v != nil {
+	if v := wmo.m.get(refs); !isEmptyValue(v) {
 		return v
 	}
 	value := callbackFn(FunctionCall{This: _undefined, Arguments: []Value{key}})
@@ -233,7 +233,7 @@ func (r *Runtime) builtin_newWeakMap(args []Value, newTarget *Object) *Object {
 	wmo.prototype = proto
 	wmo.init()
 	if len(args) > 0 {
-		if arg := args[0]; arg != nil && arg != _undefined && arg != _null {
+		if arg := args[0]; !isEmptyValue(arg) && !isUndefinedValue(arg) && !isNullValue(arg) {
 			adder := wmo.getStr("set", nil)
 			adderFn := toMethod(adder)
 			if adderFn == nil {

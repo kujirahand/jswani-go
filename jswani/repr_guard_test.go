@@ -32,16 +32,17 @@ var (
 )
 
 // maxNilComparisons caps the number of `== nil` / `!= nil` occurrences in the
-// non-test sources. It is a monotonic ratchet: stage 2b of issue #37 replaces
-// Value nil comparisons with isEmptyValue and will lower this number; it must
-// never be raised.
-const maxNilComparisons = 1477
+// non-test sources. It is a monotonic ratchet: stage 2 of issue #37 replaced
+// all Value nil comparisons with isEmptyValue. The remaining count is ordinary
+// Go nil checks plus the predicate implementations in value_kind.go. The cap
+// must never be raised.
+const maxNilComparisons = 1350
 
 // maxMixedSentinelLines caps the lines that compare against a sentinel AND
 // against nil in the same expression (e.g. `x != nil && x != _undefined`).
-// Stage 2b1 finished the object/array-layer files; stage 2b2 will take the
-// remaining mixed lines to 0. It must never be raised.
-const maxMixedSentinelLines = 23
+// Stage 2b is complete: no line may mix a sentinel comparison with a nil
+// comparison. It must never be raised.
+const maxMixedSentinelLines = 0
 
 // sentinelAllowed lists files that may keep plain sentinel comparisons. The
 // allowance is an exact-line pin: in runtime.go only the bodies of IsUndefined

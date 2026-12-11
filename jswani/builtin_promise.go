@@ -288,10 +288,10 @@ func (r *Runtime) newPromiseCapability(c *Object) *promiseCapability {
 	} else {
 		var resolve, reject Value
 		executor := r.newNativeFunc(func(call FunctionCall) Value {
-			if resolve != nil {
+			if !isEmptyValue(resolve) {
 				panic(r.NewTypeError("resolve is already set"))
 			}
-			if reject != nil {
+			if !isEmptyValue(reject) {
 				panic(r.NewTypeError("reject is already set"))
 			}
 			if arg := call.Argument(0); !isUndefinedValue(arg) {

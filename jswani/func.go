@@ -203,7 +203,7 @@ func (f *funcObject) getStr(p unistring.String, receiver Value) Value {
 }
 
 func (f *funcObject) getOwnPropStr(name unistring.String) Value {
-	if v := f._addProto(name); v != nil {
+	if v := f._addProto(name); !isEmptyValue(v) {
 		return v
 	}
 
@@ -392,7 +392,7 @@ func (f *classFuncObject) construct(args []Value, newTarget *Object) *Object {
 			if !isUndefinedValue(ret) {
 				panic(r.NewTypeError("Derived constructors may only return object or undefined"))
 			}
-			if v := r.vm.stack[r.vm.sp+1]; v != nil { // using residual 'this' value (a bit hacky)
+			if v := r.vm.stack[r.vm.sp+1]; !isEmptyValue(v) { // using residual 'this' value (a bit hacky)
 				instance = r.toObject(v)
 			} else {
 				panic(r.newError(r.getReferenceError(), "Must call super constructor in derived class before returning from derived constructor"))
@@ -423,7 +423,7 @@ func (f *baseJsFuncObject) __call(args []Value, newTarget, this Value) (Value, *
 	vm.stack[vm.sp] = this
 	vm.sp++
 	for _, arg := range args {
-		if arg != nil {
+		if !isEmptyValue(arg) {
 			vm.stack[vm.sp] = arg
 		} else {
 			vm.stack[vm.sp] = _undefined
@@ -612,7 +612,7 @@ func (f *nativeFuncObject) vmCall(vm *vm, n int) {
 			Arguments: vm.stack[vm.sp-n : vm.sp],
 			This:      vm.stack[vm.sp-n-2],
 		})
-		if ret == nil {
+		if isEmptyValue(ret) {
 			ret = _undefined
 		}
 		vm.stack[vm.sp-n-2] = ret
@@ -641,7 +641,7 @@ func (f *baseJsFuncObject) prepareForVmCall(call FunctionCall) {
 	vm.stack[vm.sp] = f.val
 	vm.sp++
 	for _, arg := range args {
-		if arg != nil {
+		if !isEmptyValue(arg) {
 			vm.stack[vm.sp] = arg
 		} else {
 			vm.stack[vm.sp] = _undefined
@@ -846,7 +846,7 @@ func (g *generator) enterNextFinallyFrame() (canContinue bool) {
 
 func (g *generator) step() (res Value, resultType resultType, ex *Exception) {
 	vm := g.vm
-	if g.returning == nil {
+	if isEmptyValue(g.returning) {
 		for {
 			ex = vm.runTryInner()
 			if ex != nil {
@@ -940,7 +940,7 @@ func (g *generator) next(v Value) (Value, resultType, *Exception) {
 	ctx := g.enterNext()
 	defer g.leaveNext(ctx)
 
-	if v != nil {
+	if !isEmptyValue(v) {
 		g.vm.push(v)
 	}
 	res, done, ex := g.step()

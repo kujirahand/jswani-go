@@ -854,3 +854,20 @@ func TestValueSemanticsUnnormalizedPlusZero(t *testing.T) {
 			"true/true"},
 	})
 }
+
+// TestValueSemanticsSpeciesUndefinedConstructor pins that SpeciesConstructor
+// falls back to the default constructor when the "constructor" property is
+// undefined. Stage 2 rewrote those checks as isEmptyValue/isUndefinedValue/
+// isNullValue conjunctions in Runtime.speciesConstructor and
+// speciesConstructorObj; these cases pin that the undefined check was not lost
+// (a version without it passes the whole existing suite but throws here).
+func TestValueSemanticsSpeciesUndefinedConstructor(t *testing.T) {
+	runValueSemantics(t, []valueSemanticsCase{
+		{"speciesUndefinedConstructorDefaults",
+			`var a = [1,2,3]; Object.defineProperty(a, "constructor", {value: undefined}); String(a.map(function(x){return x*2;}).join(","))`,
+			"2,4,6"},
+		{"speciesUndefinedArrayBufferCtorDefaults",
+			`var ab = new ArrayBuffer(8); Object.defineProperty(ab, "constructor", {value: undefined}); String(ab.slice(0,4).byteLength)`,
+			"4"},
+	})
+}

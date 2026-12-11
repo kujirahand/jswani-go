@@ -45,7 +45,7 @@ func arraySpeciesCreate(obj *Object, size int64) *Object {
 			}
 		}
 
-		if v != nil && v != _undefined {
+		if !isEmptyValue(v) && !isUndefinedValue(v) {
 			constructObj, _ := v.(*Object)
 			if constructObj != nil {
 				if constructor := constructObj.self.assertConstructor(); constructor != nil {
@@ -161,7 +161,7 @@ func (r *Runtime) arrayproto_pop(call FunctionCall) Value {
 			if l < uint32(len(a.values)) {
 				val = a.values[l]
 			}
-			if val == nil {
+			if isEmptyValue(val) {
 				// optimisation bail-out
 				return r.arrayproto_pop_generic(obj)
 			}
@@ -234,14 +234,14 @@ func (r *Runtime) arrayproto_join(call FunctionCall) Value {
 	var buf StringBuilder
 
 	element0 := o.self.getIdx(valueInt(0), nil)
-	if element0 != nil && element0 != _undefined && element0 != _null {
+	if !isEmptyValue(element0) && !isUndefinedValue(element0) && !isNullValue(element0) {
 		buf.WriteString(element0.toString())
 	}
 
 	for i := 1; i < l; i++ {
 		buf.WriteString(sep)
 		element := o.self.getIdx(valueInt(int64(i)), nil)
-		if element != nil && element != _undefined && element != _null {
+		if !isEmptyValue(element) && !isUndefinedValue(element) && !isNullValue(element) {
 			buf.WriteString(element.toString())
 		}
 	}
@@ -275,7 +275,7 @@ func (r *Runtime) arrayproto_toString(call FunctionCall) Value {
 }
 
 func (r *Runtime) writeItemLocaleString(item Value, buf *StringBuilder) {
-	if item != nil && item != _undefined && item != _null {
+	if !isEmptyValue(item) && !isUndefinedValue(item) && !isNullValue(item) {
 		if f, ok := r.getVStr(item, "toLocaleString").(*Object); ok {
 			if c, ok := f.self.assertCallable(); ok {
 				strVal := c(FunctionCall{
@@ -322,7 +322,7 @@ func (r *Runtime) arrayproto_toLocaleString(call FunctionCall) Value {
 
 func isConcatSpreadable(obj *Object) bool {
 	spreadable := obj.self.getSym(SymIsConcatSpreadable, nil)
-	if spreadable != nil && spreadable != _undefined {
+	if !isEmptyValue(spreadable) && !isUndefinedValue(spreadable) {
 		return spreadable.ToBoolean()
 	}
 	return isArray(obj)
@@ -337,7 +337,7 @@ func (r *Runtime) arrayproto_concat_append(a *Object, item Value) {
 		}
 		for i := int64(0); i < length; i++ {
 			v := obj.self.getIdx(valueInt(i), nil)
-			if v != nil {
+			if !isEmptyValue(v) {
 				createDataPropertyOrThrow(a, intToValue(aLength), v)
 			}
 			aLength++
@@ -389,7 +389,7 @@ func (r *Runtime) arrayproto_slice(call FunctionCall) Value {
 	n := int64(0)
 	for start < end {
 		p := o.self.getIdx(valueInt(start), nil)
-		if p != nil {
+		if !isEmptyValue(p) {
 			createDataPropertyOrThrow(a, valueInt(n), p)
 		}
 		start++
@@ -642,7 +642,7 @@ func (r *Runtime) arrayproto_indexOf(call FunctionCall) Value {
 	for ; n < length; n++ {
 		idx := valueInt(n)
 		if o.self.hasPropertyIdx(idx) {
-			if val := o.self.getIdx(idx, nil); val != nil {
+			if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 				if searchElement.StrictEquals(val) {
 					return idx
 				}
@@ -729,7 +729,7 @@ func (r *Runtime) arrayproto_lastIndexOf(call FunctionCall) Value {
 	if arr := r.checkStdArrayObj(o); arr != nil {
 		vals := arr.values
 		for k := fromIndex; k >= 0; k-- {
-			if v := vals[k]; v != nil && searchElement.StrictEquals(v) {
+			if v := vals[k]; !isEmptyValue(v) && searchElement.StrictEquals(v) {
 				return intToValue(k)
 			}
 		}
@@ -739,7 +739,7 @@ func (r *Runtime) arrayproto_lastIndexOf(call FunctionCall) Value {
 	for k := fromIndex; k >= 0; k-- {
 		idx := valueInt(k)
 		if o.self.hasPropertyIdx(idx) {
-			if val := o.self.getIdx(idx, nil); val != nil {
+			if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 				if searchElement.StrictEquals(val) {
 					return idx
 				}
@@ -760,7 +760,7 @@ func (r *Runtime) arrayproto_every(call FunctionCall) Value {
 	}
 	for k := int64(0); k < length; k++ {
 		idx := valueInt(k)
-		if val := o.self.getIdx(idx, nil); val != nil {
+		if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 			fc.Arguments[0] = val
 			fc.Arguments[1] = idx
 			if !callbackFn(fc).ToBoolean() {
@@ -781,7 +781,7 @@ func (r *Runtime) arrayproto_some(call FunctionCall) Value {
 	}
 	for k := int64(0); k < length; k++ {
 		idx := valueInt(k)
-		if val := o.self.getIdx(idx, nil); val != nil {
+		if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 			fc.Arguments[0] = val
 			fc.Arguments[1] = idx
 			if callbackFn(fc).ToBoolean() {
@@ -802,7 +802,7 @@ func (r *Runtime) arrayproto_forEach(call FunctionCall) Value {
 	}
 	for k := int64(0); k < length; k++ {
 		idx := valueInt(k)
-		if val := o.self.getIdx(idx, nil); val != nil {
+		if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 			fc.Arguments[0] = val
 			fc.Arguments[1] = idx
 			callbackFn(fc)
@@ -825,7 +825,7 @@ func (r *Runtime) arrayproto_map(call FunctionCall) Value {
 			values := make([]Value, length)
 			for k := int64(0); k < length; k++ {
 				idx := valueInt(k)
-				if val := o.self.getIdx(idx, nil); val != nil {
+				if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 					fc.Arguments[0] = val
 					fc.Arguments[1] = idx
 					values[k] = callbackFn(fc)
@@ -837,7 +837,7 @@ func (r *Runtime) arrayproto_map(call FunctionCall) Value {
 	}
 	for k := int64(0); k < length; k++ {
 		idx := valueInt(k)
-		if val := o.self.getIdx(idx, nil); val != nil {
+		if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 			fc.Arguments[0] = val
 			fc.Arguments[1] = idx
 			createDataPropertyOrThrow(a, idx, callbackFn(fc))
@@ -861,7 +861,7 @@ func (r *Runtime) arrayproto_filter(call FunctionCall) Value {
 				var values []Value
 				for k := int64(0); k < length; k++ {
 					idx := valueInt(k)
-					if val := o.self.getIdx(idx, nil); val != nil {
+					if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 						fc.Arguments[0] = val
 						fc.Arguments[1] = idx
 						if callbackFn(fc).ToBoolean() {
@@ -877,7 +877,7 @@ func (r *Runtime) arrayproto_filter(call FunctionCall) Value {
 		to := int64(0)
 		for k := int64(0); k < length; k++ {
 			idx := valueInt(k)
-			if val := o.self.getIdx(idx, nil); val != nil {
+			if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 				fc.Arguments[0] = val
 				fc.Arguments[1] = idx
 				if callbackFn(fc).ToBoolean() {
@@ -910,12 +910,12 @@ func (r *Runtime) arrayproto_reduce(call FunctionCall) Value {
 		} else {
 			for ; k < length; k++ {
 				idx := valueInt(k)
-				if val := o.self.getIdx(idx, nil); val != nil {
+				if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 					fc.Arguments[0] = val
 					break
 				}
 			}
-			if fc.Arguments[0] == nil {
+			if isEmptyValue(fc.Arguments[0]) {
 				r.typeErrorResult(true, "No initial value")
 				panic("unreachable")
 			}
@@ -924,7 +924,7 @@ func (r *Runtime) arrayproto_reduce(call FunctionCall) Value {
 
 		for ; k < length; k++ {
 			idx := valueInt(k)
-			if val := o.self.getIdx(idx, nil); val != nil {
+			if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 				fc.Arguments[1] = val
 				fc.Arguments[2] = idx
 				fc.Arguments[0] = callbackFn(fc)
@@ -954,12 +954,12 @@ func (r *Runtime) arrayproto_reduceRight(call FunctionCall) Value {
 		} else {
 			for ; k >= 0; k-- {
 				idx := valueInt(k)
-				if val := o.self.getIdx(idx, nil); val != nil {
+				if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 					fc.Arguments[0] = val
 					break
 				}
 			}
-			if fc.Arguments[0] == nil {
+			if isEmptyValue(fc.Arguments[0]) {
 				r.typeErrorResult(true, "No initial value")
 				panic("unreachable")
 			}
@@ -968,7 +968,7 @@ func (r *Runtime) arrayproto_reduceRight(call FunctionCall) Value {
 
 		for ; k >= 0; k-- {
 			idx := valueInt(k)
-			if val := o.self.getIdx(idx, nil); val != nil {
+			if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 				fc.Arguments[1] = val
 				fc.Arguments[2] = idx
 				fc.Arguments[0] = callbackFn(fc)
@@ -2080,15 +2080,15 @@ type arraySortCtx struct {
 }
 
 func (a *arraySortCtx) sortCompare(x, y Value) int {
-	if x == nil && y == nil {
+	if isEmptyValue(x) && isEmptyValue(y) {
 		return 0
 	}
 
-	if x == nil {
+	if isEmptyValue(x) {
 		return 1
 	}
 
-	if y == nil {
+	if isEmptyValue(y) {
 		return -1
 	}
 

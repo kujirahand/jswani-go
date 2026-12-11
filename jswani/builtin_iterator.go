@@ -555,7 +555,7 @@ func (r *Runtime) getIteratorZipOptions(arg Value) (mode iteratorZipMode, paddin
 		panic(r.NewTypeError("Options must be an object"))
 	}
 	m := options.self.getStr("mode", nil)
-	if m != nil && m != _undefined {
+	if !isEmptyValue(m) && !isUndefinedValue(m) {
 		s, ok := m.(String)
 		if !ok {
 			panic(r.NewTypeError("Invalid zip mode"))
@@ -571,7 +571,7 @@ func (r *Runtime) getIteratorZipOptions(arg Value) (mode iteratorZipMode, paddin
 		}
 	}
 	if mode == iteratorZipLongest {
-		if p := options.self.getStr("padding", nil); p != nil && p != _undefined {
+		if p := options.self.getStr("padding", nil); !isEmptyValue(p) && !isUndefinedValue(p) {
 			if padding, ok = p.(*Object); !ok {
 				panic(r.NewTypeError("Padding must be an object"))
 			}
@@ -764,7 +764,7 @@ func (r *Runtime) setterThatIgnoresPrototypeProperties(this Value, home *Object,
 	if obj == home {
 		panic(r.NewTypeError("Cannot assign to a read-only property of %s", homeName))
 	}
-	if obj.getOwnProp(p) == nil {
+	if isEmptyValue(obj.getOwnProp(p)) {
 		createDataPropertyOrThrow(obj, p, v)
 	} else {
 		obj.set(p, v, obj, true)

@@ -160,7 +160,7 @@ func (h *nativeProxyHandler) getSym(target *Object, prop *Symbol, receiver Value
 func (h *nativeProxyHandler) hasAndGetStr(target *Object, prop unistring.String, receiver Value) (Value, bool, bool) {
 	if trap := h.handler.HasAndGet; trap != nil {
 		// nil means the property does not exist
-		if v := trap(target, prop.String(), receiver); v != nil {
+		if v := trap(target, prop.String(), receiver); !isEmptyValue(v) {
 			return v, true, true
 		}
 		return nil, false, true

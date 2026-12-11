@@ -54,7 +54,7 @@ func (r *Runtime) numberproto_toString(call FunctionCall) Value {
 			return asciiString("0")
 		}
 	}
-	if numVal == nil {
+	if isEmptyValue(numVal) {
 		panic(r.NewTypeError("Value is not a number"))
 	}
 	var radix int

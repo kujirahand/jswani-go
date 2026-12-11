@@ -409,7 +409,7 @@ func (e *Exception) String() string {
 		return "<nil>"
 	}
 	var b bytes.Buffer
-	if e.val != nil {
+	if !isEmptyValue(e.val) {
 		b.WriteString(e.val.String())
 		b.WriteByte('\n')
 	}
@@ -422,7 +422,7 @@ func (e *Exception) Error() string {
 		return "<nil>"
 	}
 	var b bytes.Buffer
-	if e.val != nil {
+	if !isEmptyValue(e.val) {
 		b.WriteString(e.val.String())
 	}
 	e.writeShortStack(&b)
@@ -436,7 +436,7 @@ func (e *Exception) Value() Value {
 func (e *Exception) Unwrap() error {
 	if obj, ok := e.val.(*Object); ok {
 		if obj.runtime.getGoError().self.hasInstance(obj) {
-			if val := obj.Get("value"); val != nil {
+			if val := obj.Get("value"); !isEmptyValue(val) {
 				e1, _ := val.Export().(error)
 				return e1
 			}
@@ -1288,7 +1288,7 @@ func toFloat32(v Value) float32 {
 }
 
 func toLength(v Value) int64 {
-	if v == nil {
+	if isEmptyValue(v) {
 		return 0
 	}
 	i := v.ToInteger()
@@ -2351,7 +2351,7 @@ func (r *Runtime) toReflectValue(v Value, dst reflect.Value, ctx *objectExportCt
 						v = o.self.getStr(unistring.NewFromString(name), nil)
 					}
 
-					if v != nil {
+					if !isEmptyValue(v) {
 						err := r.toReflectValue(v, s.Field(i), ctx)
 						if err != nil {
 							return fmt.Errorf("could not convert struct value %v to %v for field %s: %w", v, field.Type, field.Name, err)
@@ -2421,7 +2421,7 @@ func (r *Runtime) wrapJSFunc(fn Callable, typ reflect.Type) func(args []reflect.
 			if numOut > 0 && typ.Out(numOut-1) == reflectTypeError {
 				if ex, ok := err.(*Exception); ok {
 					if exo, ok := ex.val.(*Object); ok {
-						if v := exo.self.getStr("value", nil); v != nil {
+						if v := exo.self.getStr("value", nil); !isEmptyValue(v) {
 							if v.ExportType().AssignableTo(reflectTypeError) {
 								err = v.Export().(error)
 							}
@@ -2757,7 +2757,7 @@ func (r *Runtime) toObject(v Value, args ...interface{}) *Object {
 		panic(r.NewTypeError(args...))
 	} else {
 		var s string
-		if v == nil {
+		if isEmptyValue(v) {
 			s = "undefined"
 		} else {
 			s = v.String()
@@ -2768,10 +2768,10 @@ func (r *Runtime) toObject(v Value, args ...interface{}) *Object {
 
 func (r *Runtime) speciesConstructor(o, defaultConstructor *Object) func(args []Value, newTarget *Object) *Object {
 	c := o.self.getStr("constructor", nil)
-	if c != nil && c != _undefined {
+	if !isEmptyValue(c) && !isUndefinedValue(c) {
 		c = r.toObject(c).self.getSym(SymSpecies, nil)
 	}
-	if c == nil || c == _undefined || c == _null {
+	if isEmptyValue(c) || isUndefinedValue(c) || isNullValue(c) {
 		c = defaultConstructor
 	}
 	return r.toConstructor(c)
@@ -2779,10 +2779,10 @@ func (r *Runtime) speciesConstructor(o, defaultConstructor *Object) func(args []
 
 func (r *Runtime) speciesConstructorObj(o, defaultConstructor *Object) *Object {
 	c := o.self.getStr("constructor", nil)
-	if c != nil && c != _undefined {
+	if !isEmptyValue(c) && !isUndefinedValue(c) {
 		c = r.toObject(c).self.getSym(SymSpecies, nil)
 	}
-	if c == nil || c == _undefined || c == _null {
+	if isEmptyValue(c) || isUndefinedValue(c) || isNullValue(c) {
 		return defaultConstructor
 	}
 	obj := r.toObject(c)
@@ -3138,7 +3138,7 @@ func (r *Runtime) forOfMethod(iterable Value, method func(FunctionCall) Value, s
 		if ex != nil {
 			panic(ex)
 		}
-		if value != nil {
+		if !isEmptyValue(value) {
 			var continueIteration bool
 			ex := r.vm.try(func() {
 				continueIteration = step(value)
@@ -3191,7 +3191,7 @@ func (r *Runtime) leaveAbrupt() {
 }
 
 func nilSafe(v Value) Value {
-	if v != nil {
+	if !isEmptyValue(v) {
 		return v
 	}
 	return _undefined
@@ -3216,7 +3216,7 @@ func isArray(object *Object) bool {
 func isRegexp(v Value) bool {
 	if o, ok := v.(*Object); ok {
 		matcher := o.self.getSym(SymMatch, nil)
-		if matcher != nil && matcher != _undefined {
+		if !isEmptyValue(matcher) && !isUndefinedValue(matcher) {
 			return matcher.ToBoolean()
 		}
 		_, reg := o.self.(*regexpObject)

@@ -283,14 +283,14 @@ func (r *Runtime) newRegExp(patternVal, flagsVal Value, proto *Object) *regexpOb
 	if isRegexp(patternVal) { // this may have side effects so need to call it anyway
 		if obj, ok := patternVal.(*Object); ok {
 			if rx, ok := obj.self.(*regexpObject); ok {
-				if flagsVal == nil || flagsVal == _undefined {
+				if isEmptyValue(flagsVal) || isUndefinedValue(flagsVal) {
 					return rx.clone()
 				} else {
 					return r._newRegExp(rx.source, flagsVal.toString().String(), proto)
 				}
 			} else {
 				pattern = nilSafe(obj.self.getStr("source", nil)).toString()
-				if flagsVal == nil || flagsVal == _undefined {
+				if isEmptyValue(flagsVal) || isUndefinedValue(flagsVal) {
 					flags = nilSafe(obj.self.getStr("flags", nil)).toString().String()
 				} else {
 					flags = flagsVal.toString().String()
@@ -300,10 +300,10 @@ func (r *Runtime) newRegExp(patternVal, flagsVal Value, proto *Object) *regexpOb
 		}
 	}
 
-	if patternVal != nil && patternVal != _undefined {
+	if !isEmptyValue(patternVal) && !isUndefinedValue(patternVal) {
 		pattern = patternVal.toString()
 	}
-	if flagsVal != nil && !isUndefinedValue(flagsVal) {
+	if !isEmptyValue(flagsVal) && !isUndefinedValue(flagsVal) {
 		flags = flagsVal.toString().String()
 	}
 
@@ -647,37 +647,37 @@ func (r *Runtime) regexpproto_getFlags(call FunctionCall) Value {
 
 	thisObj := r.toObject(call.This)
 	size := 0
-	if v := thisObj.self.getStr("global", nil); v != nil {
+	if v := thisObj.self.getStr("global", nil); !isEmptyValue(v) {
 		global = v.ToBoolean()
 		if global {
 			size++
 		}
 	}
-	if v := thisObj.self.getStr("ignoreCase", nil); v != nil {
+	if v := thisObj.self.getStr("ignoreCase", nil); !isEmptyValue(v) {
 		ignoreCase = v.ToBoolean()
 		if ignoreCase {
 			size++
 		}
 	}
-	if v := thisObj.self.getStr("multiline", nil); v != nil {
+	if v := thisObj.self.getStr("multiline", nil); !isEmptyValue(v) {
 		multiline = v.ToBoolean()
 		if multiline {
 			size++
 		}
 	}
-	if v := thisObj.self.getStr("dotAll", nil); v != nil {
+	if v := thisObj.self.getStr("dotAll", nil); !isEmptyValue(v) {
 		dotAll = v.ToBoolean()
 		if dotAll {
 			size++
 		}
 	}
-	if v := thisObj.self.getStr("sticky", nil); v != nil {
+	if v := thisObj.self.getStr("sticky", nil); !isEmptyValue(v) {
 		sticky = v.ToBoolean()
 		if sticky {
 			size++
 		}
 	}
-	if v := thisObj.self.getStr("unicode", nil); v != nil {
+	if v := thisObj.self.getStr("unicode", nil); !isEmptyValue(v) {
 		unicode = v.ToBoolean()
 		if unicode {
 			size++
@@ -927,7 +927,7 @@ func (r *Runtime) regexpproto_stdSearch(call FunctionCall) Value {
 func (r *Runtime) regexpproto_stdSplitterGeneric(splitter *Object, s String, limit Value, unicodeMatching bool) Value {
 	var a []Value
 	var lim int64
-	if limit == nil || limit == _undefined {
+	if isEmptyValue(limit) || isUndefinedValue(limit) {
 		lim = maxInt - 1
 	} else {
 		lim = toLength(limit)
