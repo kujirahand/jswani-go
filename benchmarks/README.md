@@ -74,12 +74,25 @@ engines produce the same `__result` for every program.
 By default all three engines run. Select a subset without writing a
 `-bench` regex, either with the `BENCH_ENGINES` environment variable or
 with the `-bench-engines` flag (the flag wins). Accepted names are
-`jswani`, `goja` and `quickjs` (`go-quickjs` is an alias); an unknown
-name is an error. The smoke test honours the same selection.
+`jswani`, `goja`, `quickjs` (`go-quickjs` is an alias) and
+`quickjs-jit`; an unknown name is an error. The smoke test honours
+the same selection.
 
 ```sh
 BENCH_ENGINES=jswani,goja go test -bench . -benchmem -run '^$' .
 go test -bench . -benchmem -run '^$' . -bench-engines=jswani
+```
+
+`quickjs` is always the interpreter with **no JIT optimisation**
+(the runtime is created without `WithJIT`), so the no-JIT state can
+be measured and checked on its own; it is part of the default set.
+`quickjs-jit` is opt-in: it enables go-quickjs's experimental JIT
+and only compiles natively in builds with `-tags quickjs_jit` on
+supported platforms — in other builds it falls back to the
+interpreter and the harness logs a warning saying so.
+
+```sh
+BENCH_ENGINES=quickjs,quickjs-jit go test -tags quickjs_jit -bench . -benchmem -run '^$' .
 ```
 
 Note that selection is at run time: the compare module still compiles

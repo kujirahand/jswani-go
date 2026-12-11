@@ -16,6 +16,9 @@ func TestParseEngines(t *testing.T) {
 		{"jswani,goja", []string{"jswani", "goja"}, false},
 		{" goja , quickjs ", []string{"goja", "quickjs"}, false},
 		{"go-quickjs", []string{"quickjs"}, false},
+		{"quickjs-jit", []string{"quickjs-jit"}, false},
+		{"quickjs,quickjs-jit", []string{"quickjs", "quickjs-jit"}, false},
+		{"QuickJS-JIT", []string{"quickjs-jit"}, false},
 		{"JSWANI,Goja", []string{"jswani", "goja"}, false},
 		{"jswani,jswani,goja", []string{"jswani", "goja"}, false},
 		{"node", nil, true},
@@ -36,6 +39,32 @@ func TestParseEngines(t *testing.T) {
 		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("parseEngines(%q)=%v want %v", c.in, got, c.want)
 		}
+	}
+}
+
+// TestQuickJSJITModesAgree checks that the explicit no-JIT runtime
+// and the JIT runtime both run a program and produce the same result.
+// (Whether the JIT actually compiles natively depends on the build
+// tag; the interpreter fallback must still agree.)
+func TestQuickJSJITModesAgree(t *testing.T) {
+	run := func(jit bool) string {
+		rt := newQuickJS(t, jit)
+		defer rt.Close()
+		if _, err := rt.RunProgram(compileQuickJS(t, "mandelbrot.js")); err != nil {
+			t.Fatalf("run jit=%v: %v", jit, err)
+		}
+		v, err := rt.Global().Get("__result")
+		if err != nil {
+			t.Fatalf("get __result jit=%v: %v", jit, err)
+		}
+		return v.String()
+	}
+	noJIT, jit := run(false), run(true)
+	if noJIT != jit {
+		t.Fatalf("no-JIT and JIT results differ: %q vs %q", noJIT, jit)
+	}
+	if noJIT == "" {
+		t.Fatal("empty __result")
 	}
 }
 

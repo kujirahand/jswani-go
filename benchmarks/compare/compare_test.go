@@ -12,7 +12,14 @@
 //	BENCH_ENGINES=jswani,goja go test -bench . -benchmem -run '^$' .
 //	go test -bench . -benchmem -run '^$' . -bench-engines=jswani
 //
-// Accepted names: jswani, goja, quickjs (alias: go-quickjs).
+// Accepted names: jswani, goja, quickjs (alias: go-quickjs) and
+// quickjs-jit. "quickjs" is always the interpreter with no JIT
+// optimisation (quickjs.New without WithJIT), so the no-JIT state can
+// always be measured and checked on its own. "quickjs-jit" is opt-in
+// (not part of the default set): it uses quickjs.WithJIT and only
+// actually compiles natively in builds with -tags quickjs_jit on a
+// supported platform; otherwise it silently falls back to the
+// interpreter, so the harness logs a warning in that case.
 package compare
 
 import (
@@ -28,9 +35,15 @@ import (
 	"github.com/kujirahand/jswani-go/jswani"
 )
 
-var benchEnginesFlag = flag.String("bench-engines", "", "comma-separated engines to run: jswani,goja,quickjs (default: all; overrides BENCH_ENGINES)")
+var benchEnginesFlag = flag.String("bench-engines", "", "comma-separated engines to run: jswani,goja,quickjs,quickjs-jit (default: jswani,goja,quickjs; overrides BENCH_ENGINES)")
 
+// allEngines is the default set. quickjs-jit is deliberately not in
+// it: without the quickjs_jit build tag it would silently duplicate
+// the interpreter numbers under a different name.
 var allEngines = []string{"jswani", "goja", "quickjs"}
+
+// validEngines is every name parseEngines accepts.
+var validEngines = []string{"jswani", "goja", "quickjs", "quickjs-jit"}
 
 // parseEngines parses a comma-separated engine list. An empty string
 // selects all engines. Names are case-insensitive; "go-quickjs" is an
@@ -51,14 +64,14 @@ func parseEngines(s string) ([]string, error) {
 			continue
 		}
 		valid := false
-		for _, e := range allEngines {
+		for _, e := range validEngines {
 			if e == name {
 				valid = true
 				break
 			}
 		}
 		if !valid {
-			return nil, fmt.Errorf("unknown engine %q (want one of: %s)", part, strings.Join(allEngines, ", "))
+			return nil, fmt.Errorf("unknown engine %q (want one of: %s)", part, strings.Join(validEngines, ", "))
 		}
 		if !seen[name] {
 			seen[name] = true
@@ -153,10 +166,24 @@ func newGoja(tb testing.TB) *goja.Runtime {
 
 // newQuickJS creates a go-quickjs runtime with a silent console.log. The
 // caller must Close it.
-func newQuickJS(tb testing.TB) *quickjs.Runtime {
+//
+// With jit=false the runtime is created with no options at all, which
+// in go-quickjs means the interpreter only: no JIT optimisation is
+// ever applied, regardless of build tags. With jit=true it passes
+// WithJIT (compiling on the spot, deterministically, rather than in
+// the background) — which only takes effect in quickjs_jit builds.
+func newQuickJS(tb testing.TB, jit bool) *quickjs.Runtime {
 	tb.Helper()
 
-	rt := quickjs.New()
+	var rt *quickjs.Runtime
+	if jit {
+		if !quickjsJITSupported {
+			tb.Logf("warning: engine quickjs-jit selected but this build has no JIT support (needs -tags quickjs_jit on linux/amd64, windows/amd64, darwin/arm64 or linux/arm64); results will be interpreter results")
+		}
+		rt = quickjs.New(quickjs.WithJIT(), quickjs.WithJITBackground(false))
+	} else {
+		rt = quickjs.New()
+	}
 	console := map[string]interface{}{
 		"log": func(call ...interface{}) interface{} {
 			return nil
@@ -226,10 +253,11 @@ func benchProgram(b *testing.B, file string) {
 					}
 				}
 			})
-		case "quickjs":
-			b.Run("quickjs", func(b *testing.B) {
+		case "quickjs", "quickjs-jit":
+			engine := engine
+			b.Run(engine, func(b *testing.B) {
 				prg := compileQuickJS(b, file)
-				rt := newQuickJS(b)
+				rt := newQuickJS(b, engine == "quickjs-jit")
 				defer rt.Close()
 				b.ReportAllocs()
 				b.ResetTimer()
@@ -329,8 +357,8 @@ func TestCompareProgramsRun(t *testing.T) {
 						t.Fatalf("goja run %s: %v", file, err)
 					}
 					results[engine] = gvm.Get("__result").String()
-				case "quickjs":
-					rt := newQuickJS(t)
+				case "quickjs", "quickjs-jit":
+					rt := newQuickJS(t, engine == "quickjs-jit")
 					if _, err := rt.RunProgram(compileQuickJS(t, file)); err != nil {
 						rt.Close()
 						t.Fatalf("quickjs run %s: %v", file, err)

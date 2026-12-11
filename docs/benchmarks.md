@@ -298,7 +298,9 @@ the gap to go-quickjs is far larger than the noise):
 
 Two caveats. First, this is go-quickjs's interpreter only: its
 experimental JIT needs a build tag and an explicit option, neither of
-which the harness uses. Second, `B/op` and `allocs/op` are not
+which this run used (the harness can now measure the JIT separately
+as the opt-in `quickjs-jit` engine; see the end of this document).
+Second, `B/op` and `allocs/op` are not
 comparable for go-quickjs — it manages values in its own heap, so its
 Go-side allocations are tiny by construction. Only the timings are
 meaningful, and they show how much headroom a register-based design
@@ -414,6 +416,36 @@ PASS
   B/op or allocs/op are absent (a run without `-benchmem`)
   instead of writing 0 for an unmeasured metric.
 
+## quickjs with and without JIT (2026-12-11, follow-up to Issue #29)
+
+The `quickjs` engine in the compare harness is now explicitly the
+no-JIT state: its runtime is created with `quickjs.New()` and no
+options, which in go-quickjs v0.46.0 is the interpreter only, with
+no JIT optimisation regardless of build tags. It stays in the
+default engine set, so the no-JIT numbers are always available and
+labelled as such in text and CSV output (`engine=quickjs`).
+
+For comparison, an opt-in `quickjs-jit` engine (not in the default
+set) creates the runtime with `quickjs.WithJIT()` plus
+`WithJITBackground(false)` (on-the-spot compilation, so benchmark
+runs are deterministic). It only compiles natively in builds with
+`-tags quickjs_jit` on linux/amd64, windows/amd64, darwin/arm64 or
+linux/arm64; in other builds go-quickjs silently falls back to the
+interpreter, so the harness mirrors that build condition
+(`jit_supported.go` / `jit_unsupported.go`) and logs a warning
+whenever `quickjs-jit` is selected in an unsupported build.
+
+```
+cd benchmarks/compare
+BENCH_ENGINES=quickjs,quickjs-jit go test -tags quickjs_jit -bench . -benchmem -run '^$' .
+```
+
+Measured on this VM (`-benchtime=10x`, with the tag): Mandelbrot
+10.2 ms/op (quickjs) vs 2.8 ms/op (quickjs-jit), NBody 13.7 vs
+5.4 ms/op. Without the tag, the warning appears in `-v` output and
+the two engines agree, as the smoke/agreement tests verify in both
+build modes. benchcsv keeps `quickjs` and `quickjs-jit` as distinct
+engine values.
 
 ## Seventh speedup pass: fixing the BinaryTrees and NSieve regressions (Issue #21 follow-up)
 
