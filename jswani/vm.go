@@ -452,8 +452,17 @@ func intToValue(i int64) Value {
 }
 
 func floatToInt(f float64) (result int64, ok bool) {
-	if (f != 0 || !math.Signbit(f)) && !math.IsInf(f, 0) && f == math.Trunc(f) && f >= -maxInt && f <= maxInt {
-		return int64(f), true
+	// NaN fails every comparison and +/-Inf fall outside the range.
+	if f >= -maxInt && f <= maxInt {
+		if f == 0 {
+			if math.Signbit(f) {
+				return 0, false
+			}
+			return 0, true
+		}
+		if i := int64(f); float64(i) == f {
+			return i, true
+		}
 	}
 	return 0, false
 }
