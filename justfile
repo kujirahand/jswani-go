@@ -2,9 +2,10 @@
 default:
     @just --list
 
-# 全パッケージをコンパイル
+# 全パッケージをコンパイルし、bin/jswani をビルド
 build:
     go build ./...
+    go build -o bin/jswani ./cmd/jswani
 
 # ユニットテストを実行（Test262 を除く）
 test *args:
@@ -54,8 +55,9 @@ tidy:
 # ビルド・vet・テストを一括実行
 check: build vet test
 
-# テストキャッシュをクリア
+# ビルド成果物とテストキャッシュをクリア
 clean:
+    rm -rf bin
     go clean -testcache
 
 # hello サンプルを実行

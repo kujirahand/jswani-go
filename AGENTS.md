@@ -46,6 +46,7 @@
 - `file/`: ソースファイルの位置情報・ソースマップ管理（`file.go`）
 - `unistring/`: UTF-16 / ASCII 互換の文字列型（`string.go`）
 - `internal/ftoa/`: 内部パッケージ。ECMAScript 準拠の浮動小数点数から文字列への変換（`internal/ftoa/internal/fast/` に高速変換アルゴリズムを含む）
+- `cmd/jswani/`: CLI コマンド（`jswani -e "..."`、ファイル実行、標準入力実行）
 - `examples/`: サンプルプログラム（`examples/hello/`, `examples/fizzbuzz/`）
 
 ### 設定・ドキュメント
