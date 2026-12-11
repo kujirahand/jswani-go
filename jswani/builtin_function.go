@@ -307,7 +307,8 @@ func (r *Runtime) getAsyncFunctionPrototype() *Object {
 
 func (r *Runtime) createAsyncFunction(val *Object) objectImpl {
 	o := r.newNativeFuncConstructObj(val, r.builtin_asyncFunction, "AsyncFunction", r.getAsyncFunctionPrototype(), 1)
-
+	// [[Prototype]] of AsyncFunction is %Function%
+	o.prototype = r.getFunction()
 	return o
 }
 
@@ -370,6 +371,8 @@ func (r *Runtime) getGeneratorFunctionPrototype() *Object {
 
 func (r *Runtime) createGeneratorFunction(val *Object) objectImpl {
 	o := r.newNativeFuncConstructObj(val, r.builtin_generatorFunction, "GeneratorFunction", r.getGeneratorFunctionPrototype(), 1)
+	// [[Prototype]] of GeneratorFunction is %Function%
+	o.prototype = r.getFunction()
 	return o
 }
 

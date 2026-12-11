@@ -67,9 +67,6 @@ var (
 
 		// FIXME bugs
 
-		// AsyncFunction prototype chain bug (Issue #11).
-		"test/built-ins/AsyncFunction/AsyncFunction-is-subclass.js": true,
-
 		// quantifier integer limit in regexp
 		"test/built-ins/RegExp/quantifier-integer-limit.js": true,
 
