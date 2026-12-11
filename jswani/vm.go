@@ -743,75 +743,6 @@ func (vm *vm) run() {
 	if vm.profTracker != nil && !vm.runWithProfiler() {
 		return
 	}
-	// vm.prg is nil while a native function is being called; runCode is
-	// used then as before.
-	if !useLoweredOps || (!forceOpsLoop && (vm.prg == nil || !vm.prg.hasNativeOps)) {
-		vm.runCode()
-		return
-	}
-	if forceOpsLoop {
-		atomic.AddInt64(&opsLoopEntries, 1)
-	}
-	count := 0
-	interrupted := false
-	// code and ops are cached per program and reloaded only when a call or
-	// return switches vm.prg. A program's code/ops are not mutated while it
-	// is running; evalConst appends before entering run().
-	var prg *Program
-	var code []instruction
-	var ops []opWord
-	for {
-		if count == 0 {
-			if atomic.LoadInt32(&globalProfiler.enabled) == 1 && !vm.runWithProfiler() {
-				return
-			}
-			count = 100
-		} else {
-			count--
-		}
-		if interrupted = atomic.LoadUint32(&vm.interrupted) != 0; interrupted {
-			break
-		}
-		if vm.prg != prg {
-			prg = vm.prg
-			if prg == nil {
-				// The outermost frame returned into a native call
-				// (vmCall sets prg to nil); this run is finished.
-				break
-			}
-			code = prg.code
-			ops = prg.ops
-		}
-		pc := vm.pc
-		if uint(pc) >= uint(len(code)) {
-			break
-		}
-		if opcountEnabled {
-			countOp(code[pc])
-		}
-		// ops is nil for programs that were never lowered, and shorter than
-		// code while evalConst temporarily appends code to a running
-		// program; those fall back to opGeneric.
-		if uint(pc) < uint(len(ops)) {
-			switch ops[pc].op {
-			case opGeneric:
-				code[pc].exec(vm)
-			default:
-				code[pc].exec(vm)
-			}
-		} else {
-			code[pc].exec(vm)
-		}
-	}
-
-	if interrupted {
-		vm.panicInterrupted()
-	}
-}
-
-// runCode is the plain interpreter loop that ignores Program.ops. It is
-// used when useLoweredOps is false (tests only).
-func (vm *vm) runCode() {
 	count := 0
 	interrupted := false
 	for {
@@ -837,18 +768,14 @@ func (vm *vm) runCode() {
 	}
 
 	if interrupted {
-		vm.panicInterrupted()
+		vm.interruptLock.Lock()
+		v := &InterruptedError{
+			iface: vm.interruptVal,
+		}
+		v.stack = vm.captureStack(nil, 0)
+		vm.interruptLock.Unlock()
+		panic(v)
 	}
-}
-
-func (vm *vm) panicInterrupted() {
-	vm.interruptLock.Lock()
-	v := &InterruptedError{
-		iface: vm.interruptVal,
-	}
-	v.stack = vm.captureStack(nil, 0)
-	vm.interruptLock.Unlock()
-	panic(v)
 }
 
 func (vm *vm) runWithProfiler() bool {

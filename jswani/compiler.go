@@ -70,16 +70,6 @@ type srcMapItem struct {
 type Program struct {
 	code []instruction
 
-	// ops is the lowered form of code, same length and indices (see
-	// ops_lower.go). It is nil for programs that were never lowered, e.g.
-	// those run by evalConst during compilation; vm.run() then falls back
-	// to code[pc].exec.
-	ops []opWord
-
-	// hasNativeOps is true when ops holds any op other than opGeneric.
-	// vm.run() uses the plain runCode loop for programs where it is false.
-	hasNativeOps bool
-
 	// numTmpDepth is the number of fusedTmp slots the program's
 	// numeric expression trees and fused patterns use; numeric local
 	// slots (Issue #21 PR-2) live above it in the same frame.
@@ -96,9 +86,6 @@ type compiler struct {
 	p     *Program
 	scope *scope
 	block *block
-
-	// progs holds every Program created by newProgram, lowered by lowerAll.
-	progs []*Program
 
 	hostResolveImportedModule HostResolveImportedModuleFunc
 	module                    *SourceTextModuleRecord
@@ -511,8 +498,9 @@ func (c *compiler) emitLiteralValue(v Value) {
 }
 
 func newCompiler() *compiler {
-	c := &compiler{}
-	c.p = c.newProgram(&Program{})
+	c := &compiler{
+		p: &Program{},
+	}
 
 	c.enumGetExpr.init(c, file.Idx(0))
 
@@ -1219,10 +1207,10 @@ func (c *compiler) compileModule(module *SourceTextModuleRecord) {
 			},
 		},
 	}
-	c.p = c.newProgram(&Program{
+	c.p = &Program{
 		src:            in.File,
 		scriptOrModule: m,
-	})
+	}
 	c.emit(_loadUndef{}, m, call(0), &setModulePromise{moduleCore: module})
 }
 

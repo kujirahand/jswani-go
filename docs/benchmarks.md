@@ -499,29 +499,3 @@ keyed on (shape, slot):
   just a shape lookup plus a slot store after PR-1).
 - Allocs are unchanged by the caches; they remove lookup work,
   not allocations. Full test suite and Test262 pass throughout.
-
-## Ninth speedup pass: opcode dispatch groundwork (Issue #34)
-
-The instruction dispatch (`code[pc].exec(vm)`, an interface call per
-instruction) is the largest remaining single cost: on Recursive and
-Mandelbrot, `vm.run` itself accounts for 35.1% of CPU. Issue #34
-migrates dispatch to an opcode switch loop via *lowering*: the
-compiler still emits instruction objects, and at finalisation each
-Program gains a parallel `ops []opWord` array (8-byte fixed words,
-same indices as `code`).
-
-- PR-0: a build-tagged (`jswani_opcount`) execution counter
-  measured 132,927,523 instructions across the 16 benchmarks; only
-  86 of ~304 instruction types execute, led by loadStack (20.1%),
-  loadVal (7.8%), loadStackLex (6.4%), _toNum (6.0%) and
-  loadNumSlot (5.1%). The conversion order follows this table.
-- PR-1: the lowering skeleton. All words are `opGeneric` (fall back
-  to `exec`), and `run()` only takes the new switch loop for
-  programs flagged `hasNativeOps`, so with no native opcodes yet
-  the legacy loop serves everything and performance is unchanged
-  (Recursive 64.9/66.0 ms vs main 64.9/67.3 ms, interleaved). An
-  always-on switch loop measured +11% on Recursive at this stage —
-  the per-instruction `ops` fetch is pure overhead until real
-  opcodes start replacing interface calls. Equivalence tests run
-  representative programs (exceptions, stack traces, generators,
-  async) through both loops, including nil/short `ops` fallbacks.
