@@ -26,13 +26,14 @@
   - `typedarrays.go`, `float16.go`: `ArrayBuffer` / `TypedArray` / `Float16` 実装
   - `map.go`: `Map` / `Set` 用の順序付きハッシュマップ
   - `func.go`: 関数オブジェクトの実装
+  - `asyncgen.go`: 非同期ジェネレータオブジェクト（リクエストキューによる状態機械）と `Runtime.awaitValue`
   - `date.go`, `date_parser.go`: 日付計算・パース処理
   - `regexp.go`: 正規表現の実装
   - `base64.go`, `ipow.go`: Base64 処理・整数べき乗などの補助機能
 - **ES Modules**
   - `modules.go`, `modules_sourcetext.go`, `modules_namespace.go`: ES モジュールの読み込み・リンク・評価・名前空間オブジェクト
 - **ビルトインオブジェクト (`builtin_*.go`)**
-  - `builtin_global.go`, `builtin_object.go`, `builtin_function.go`, `builtin_array.go`, `builtin_string.go`, `builtin_number.go`, `builtin_boolean.go`, `builtin_bigint.go`, `builtin_symbol.go`, `builtin_math.go`, `builtin_date.go`, `builtin_regexp.go`, `builtin_error.go`, `builtin_json.go`, `builtin_promise.go`, `builtin_proxy.go`, `builtin_reflect.go`, `builtin_map.go`, `builtin_set.go`, `builtin_weakmap.go`, `builtin_weakset.go`, `builtin_iterator.go`, `builtin_typedarrays.go`
+  - `builtin_global.go`, `builtin_object.go`, `builtin_function.go`, `builtin_array.go`, `builtin_string.go`, `builtin_number.go`, `builtin_boolean.go`, `builtin_bigint.go`, `builtin_symbol.go`, `builtin_math.go`, `builtin_date.go`, `builtin_regexp.go`, `builtin_error.go`, `builtin_json.go`, `builtin_promise.go`, `builtin_proxy.go`, `builtin_reflect.go`, `builtin_map.go`, `builtin_set.go`, `builtin_weakmap.go`, `builtin_weakset.go`, `builtin_iterator.go`, `builtin_asyncgenerator.go`, `builtin_typedarrays.go`
 - **テスト・検証スクリプト**
   - `*_test.go`: 各機能のユニットテストおよび結合テスト
   - `tc39_test.go`, `tc39_race_test.go`, `tc39_norace_test.go`: ECMAScript Test262 テストランナー

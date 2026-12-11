@@ -332,6 +332,19 @@ type scope struct {
 	argsInStash bool
 	// need 'arguments' object (functions only)
 	argsNeeded bool
+	// async generator function (functions only)
+	asyncGenerator bool
+}
+
+// inAsyncGenerator returns true if the code being compiled is directly in the body of an async generator
+// (not in a nested function, including arrow functions).
+func (c *compiler) inAsyncGenerator() bool {
+	for s := c.scope; s != nil; s = s.outer {
+		if s.funcType != funcNone {
+			return s.asyncGenerator
+		}
+	}
+	return false
 }
 
 type block struct {
