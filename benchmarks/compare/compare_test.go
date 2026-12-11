@@ -23,6 +23,14 @@ var programFiles = []string{
 	"partial-sums.js",
 	"recursive.js",
 	"spectral-norm.js",
+	"string-concat.js",
+	"string-ops.js",
+	"string-regexp.js",
+	"object-access.js",
+	"sorting.js",
+	"array-ops.js",
+	"string-large.js",
+	"json.js",
 }
 
 func readSource(tb testing.TB, file string) string {
@@ -146,6 +154,38 @@ func BenchmarkRecursive(b *testing.B) {
 
 func BenchmarkSpectralNorm(b *testing.B) {
 	benchProgram(b, "spectral-norm.js")
+}
+
+func BenchmarkStringConcat(b *testing.B) {
+	benchProgram(b, "string-concat.js")
+}
+
+func BenchmarkStringOps(b *testing.B) {
+	benchProgram(b, "string-ops.js")
+}
+
+func BenchmarkStringRegexp(b *testing.B) {
+	benchProgram(b, "string-regexp.js")
+}
+
+func BenchmarkObjectAccess(b *testing.B) {
+	benchProgram(b, "object-access.js")
+}
+
+func BenchmarkSorting(b *testing.B) {
+	benchProgram(b, "sorting.js")
+}
+
+func BenchmarkArrayOps(b *testing.B) {
+	benchProgram(b, "array-ops.js")
+}
+
+func BenchmarkStringLarge(b *testing.B) {
+	benchProgram(b, "string-large.js")
+}
+
+func BenchmarkJSON(b *testing.B) {
+	benchProgram(b, "json.js")
 }
 
 // TestCompareProgramsRun is a smoke test: every program must run once

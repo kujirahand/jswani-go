@@ -17,6 +17,14 @@ written as standalone, deterministic JavaScript programs, plus a Go harness
 | `partial-sums.js` | Nine partial sums series | SunSpider (`math-partial-sums`) |
 | `recursive.js` | Ackermann, Fibonacci, Takeuchi | SunSpider (`controlflow-recursive`) |
 | `spectral-norm.js` | Spectral norm of an infinite matrix (n = 100) | Computer Language Benchmarks Game |
+| `string-concat.js` | String building: `+=`, `join`, template literals, `repeat`, `concat` | Original (this suite) |
+| `string-ops.js` | String methods: split/join, replace, indexOf, slice, case, trim, charCodeAt, startsWith | Original (this suite) |
+| `string-regexp.js` | RegExp over 5000 log lines: test, exec, match, replace, split, search | Original (this suite) |
+| `object-access.js` | Property access, method calls, `in`/hasOwnProperty, add/delete, keys/values/entries, for-in | Original (this suite) |
+| `sorting.js` | Quick/merge/heap/insertion sort plus built-in `sort` | Original (this suite) |
+| `array-ops.js` | Array methods: push/pop, map/filter/reduce, slice/splice, concat, flat, join, reverse, fill | Original (this suite) |
+| `string-large.js` | Operations on one ~700000-character string: indexOf, includes, split, replace, match, slice | Original (this suite) |
+| `json.js` | `JSON.stringify` / `JSON.parse` round trips of 5000 records (~1 MB) | Original (this suite) |
 
 Every program is wrapped in an IIFE so it can be re-run in the same runtime.
 Each one assigns its result to `globalThis.__result` and prints it with

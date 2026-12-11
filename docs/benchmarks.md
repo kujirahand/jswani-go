@@ -17,6 +17,14 @@ Issue #5 a stable before/after yardstick (Issue #6).
 | `partial-sums.js` | SunSpider | `Math.*` functions in loops |
 | `recursive.js` | SunSpider | function-call overhead (ackermann / fib / tak) |
 | `spectral-norm.js` | Benchmarks Game | floating-point loops, function calls |
+| `string-concat.js` | Original | string building: `+=`, `join`, template literals, `repeat`, `concat` |
+| `string-ops.js` | Original | String.prototype methods over a 20000-character text and 2000 words |
+| `string-regexp.js` | Original | RegExp test/exec/match/replace/split/search over 5000 log lines |
+| `object-access.js` | Original | property access, method calls, `in`/hasOwnProperty, add/delete, enumeration |
+| `sorting.js` | Original | array indexing and comparisons: hand-written sorts and built-in `sort` |
+| `array-ops.js` | Original | built-in Array methods: push/pop, map/filter/reduce, slice/splice, flat, fill |
+| `string-large.js` | Original | String/RegExp operations on one ~700000-character string |
+| `json.js` | Original | `JSON.stringify` / `JSON.parse` of 5000 records (~1 MB) |
 
 Every program is deterministic and self-contained. Each one stores its
 result in `globalThis.__result` and prints it when `console` is available,
@@ -26,8 +34,8 @@ so a program can also be run directly:
 go run ./cmd/jswani benchmarks/n-body.js
 ```
 
-All eight programs were verified to produce output identical to Node.js
-v24 (2026-12-11), including the published n-body energies and the
+All sixteen programs were verified to produce a `__result` identical to
+Node.js v24 (2026-12-11), including the published n-body energies and the
 spectral-norm value 1.274219991 for n = 100.
 
 ## Running
@@ -102,6 +110,37 @@ interrupt semantics — a `Runtime.Interrupt` raised inside a Go callback
 must take effect on the next instruction (four existing interrupt tests
 fail, and the captured stack position changes). The per-instruction
 check stays.
+## Baseline for the added programs (2026-12-11)
+
+Measured in the same run as a re-check of the original eight, on the same
+development VM (AMD EPYC 9D25, linux/amd64, GOMAXPROCS=4), Go 1.27.3.
+The VM is shared, so absolute times vary considerably between runs
+(the original eight measured 0.5x-5x their baseline above in the same
+run); B/op and allocs/op are stable and are the more reliable figures.
+
+| Benchmark | ns/op | B/op | allocs/op |
+| --- | ---: | ---: | ---: |
+| StringConcat | 485,753,854 | 69,045,453 | 2,545,468 |
+| StringOps | 281,939,843 | 39,621,718 | 1,928,637 |
+| StringRegexp | 329,134,289 | 59,942,494 | 1,010,868 |
+| ObjectAccess | 305,108,826 | 33,915,358 | 1,400,483 |
+| Sorting | 266,203,513 | 18,336,152 | 1,396,527 |
+| ArrayOps | 412,366,916 | 144,507,965 | 3,801,021 |
+| StringLarge | 154,456,497 | 53,896,336 | 998,200 |
+| JSON | 280,437,719 | 112,952,156 | 2,533,723 |
+
+Sorting was originally the heaviest of the new programs (about 1.8 s)
+because it included a built-in sort of 100,000 numbers, so its sizes
+were reduced (quicksort 4,000; merge/heap sort 2,500 each; insertion
+sort 600; built-in numeric sort 10,000; built-in string sort 2,000).
+Large arrays are still covered by ArrayOps (100,000 elements),
+StringLarge and JSON. StringLarge works on a single
+695,650-character string (12,000 lines). The JSON program round-trips
+5,000 records; one `JSON.stringify` of the record array is 979,796
+characters (the wrapped form is 989,819 characters).
+
+All sixteen programs were verified to produce a `__result` identical to
+Node.js v24 (2026-12-11).
 
 ## goja comparison (2026-12-11)
 
