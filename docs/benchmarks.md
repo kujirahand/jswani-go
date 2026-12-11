@@ -64,6 +64,28 @@ relative change on the same machine. Save the output before a change
 (`go test -bench . -benchmem -run '^$' ./benchmarks > before.txt`) and
 compare afterwards, e.g. with `benchstat before.txt after.txt`.
 
+## goja comparison (2026-12-11)
+
+The `benchmarks/compare/` module runs the same programs on goja
+(github.com/dop251/goja, the engine this fork ultimately derives from).
+Both engines were measured in the same run, as paired sub-benchmarks:
+
+| Benchmark | jswani (ms) | goja (ms) |
+| --- | ---: | ---: |
+| BinaryTrees | 234 | 253 |
+| FannkuchRedux | 309 | 296 |
+| Mandelbrot | 351 | 440 |
+| NBody | 361 | 348 |
+| NSieve | 314 | 319 |
+| PartialSums | 98 | 104 |
+| Recursive | 65 | 67 |
+| SpectralNorm | 276 | 270 |
+
+The two engines are currently at near parity: allocation counts are
+virtually identical (same lineage), and the timings differ by only a few
+percent in either direction — within this VM's run-to-run variance,
+except possibly Mandelbrot. In other words, the fork has not diverged
+from goja performance-wise yet; Issue #5 starts from here.
 ## Node.js comparison (2026-12-11)
 
 The same eight programs run under Node.js v24.22.1 (V8), measured with a

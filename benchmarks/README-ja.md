@@ -9,7 +9,7 @@
 | ファイル | アルゴリズム | 出典 |
 | --- | --- | --- |
 | `binary-trees.js` | 多数の二分木の生成と走査 | Computer Language Benchmarks Game |
-| `fannkuch-redux.js` | 順列に対するパンケーキ反転 (n = 9) | Computer Language Benchmarks Game |
+| `fannkuch-redux.js` | 順列に対するパンケーキ反転 (n = 8) | Computer Language Benchmarks Game |
 | `mandelbrot.js` | マンデルブロ集合（PBM 出力の代わりにバイトのチェックサム） | Computer Language Benchmarks Game |
 | `n-body.js` | 木星型惑星の N 体シミュレーション | Computer Language Benchmarks Game |
 | `nsieve.js` | エラトステネスの篩 | SunSpider (`access-nsieve`) |
@@ -42,3 +42,15 @@ CLI で 1 つのプログラムだけを実行する場合:
 ```sh
 go run ./cmd/jswani benchmarks/n-body.js
 ```
+
+## goja との比較
+
+`compare/` サブディレクトリは独立した Go モジュールで、同じプログラムを
+jswani と goja（github.com/dop251/goja）の両方で実行して比較できます。
+
+```sh
+cd benchmarks/compare
+go test -bench . -benchmem -run '^$' .
+```
+
+本体のモジュールが goja に依存しないよう、別モジュールにしています。
