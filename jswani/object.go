@@ -296,6 +296,66 @@ func (o *baseObject) init() {
 	o.values = make(map[unistring.String]Value)
 }
 
+// The own* methods below (together with _delete, _put and the property order helpers) are the only
+// code that is supposed to touch the string property storage (values and propNames) directly.
+
+// ownGet returns the raw own string-keyed slot. exists distinguishes an absent property from a slot
+// holding nil (a "white hole" left by a deleted template property).
+func (o *baseObject) ownGet(name unistring.String) (v Value, exists bool) {
+	v, exists = o.values[name]
+	return
+}
+
+// ownProp returns the raw own string-keyed slot, or nil if there is none.
+func (o *baseObject) ownProp(name unistring.String) Value {
+	return o.values[name]
+}
+
+// ownSet stores v in the slot of name without touching the property order. Use ownAdd for new properties.
+func (o *baseObject) ownSet(name unistring.String, v Value) {
+	o.values[name] = v
+}
+
+// ownAdd stores v in the slot of name and appends name to the property order.
+func (o *baseObject) ownAdd(name unistring.String, v Value) {
+	o.values[name] = v
+	names := copyNamesIfNeeded(o.propNames, 1)
+	o.propNames = append(names, name)
+}
+
+// ownNames returns the property names in the current (not necessarily normalised) order.
+// The result must not be modified.
+func (o *baseObject) ownNames() []unistring.String {
+	return o.propNames
+}
+
+// ownNameAt returns the name at position i of the property order.
+func (o *baseObject) ownNameAt(i int) unistring.String {
+	return o.propNames[i]
+}
+
+// ownNamesForIter marks the names for copy-on-write and returns them for an iteration.
+func (o *baseObject) ownNamesForIter() []unistring.String {
+	o.propNames = prepareNamesForCopy(o.propNames)
+	return o.propNames
+}
+
+// ownInitNames sets the property order to a copy of names unless it has already been initialised.
+func (o *baseObject) ownInitNames(names []unistring.String) {
+	if o.propNames == nil {
+		o.propNames = append(([]unistring.String)(nil), names...)
+	}
+}
+
+// ownMoveLastToFront makes the most recently added property name the first one.
+func (o *baseObject) ownMoveLastToFront() {
+	if n := len(o.propNames); n > 1 {
+		last := o.propNames[n-1]
+		copy(o.propNames[1:], o.propNames)
+		o.propNames[0] = last
+	}
+}
+
 func (o *baseObject) className() string {
 	return o.class
 }
@@ -369,7 +429,7 @@ func (o *baseObject) getSym(s *Symbol, receiver Value) Value {
 }
 
 func (o *baseObject) getStr(name unistring.String, receiver Value) Value {
-	prop := o.values[name]
+	prop := o.ownProp(name)
 	if prop == nil {
 		if o.prototype != nil {
 			if receiver == nil {
@@ -388,7 +448,7 @@ func (o *baseObject) getStr(name unistring.String, receiver Value) Value {
 }
 
 func (o *baseObject) hasAndGetStr(name unistring.String, receiver Value) (Value, bool) {
-	prop := o.values[name]
+	prop := o.ownProp(name)
 	if prop != nil {
 		if vp, ok := prop.(*valueProperty); ok {
 			if vp.getterFunc == nil {
@@ -454,7 +514,7 @@ func (o *baseObject) getOwnPropSym(s *Symbol) Value {
 }
 
 func (o *baseObject) getOwnPropStr(name unistring.String) Value {
-	return o.values[name]
+	return o.ownProp(name)
 }
 
 func (o *baseObject) checkDeleteProp(name unistring.String, prop *valueProperty, throw bool) bool {
@@ -518,7 +578,7 @@ func (o *baseObject) deleteSym(s *Symbol, throw bool) bool {
 }
 
 func (o *baseObject) deleteStr(name unistring.String, throw bool) bool {
-	if val, exists := o.values[name]; exists {
+	if val, exists := o.ownGet(name); exists {
 		if !o.checkDelete(name, val, throw) {
 			return false
 		}
@@ -556,7 +616,7 @@ func (o *baseObject) setProto(proto *Object, throw bool) bool {
 }
 
 func (o *baseObject) setOwnStr(name unistring.String, val Value, throw bool) bool {
-	ownDesc := o.values[name]
+	ownDesc := o.ownProp(name)
 	if ownDesc == nil {
 		if proto := o.prototype; proto != nil {
 			// we know it's foreign because prototype loops are not allowed
@@ -569,9 +629,7 @@ func (o *baseObject) setOwnStr(name unistring.String, val Value, throw bool) boo
 			o.val.runtime.typeErrorResult(throw, "Cannot add property %s, object is not extensible", name)
 			return false
 		} else {
-			o.values[name] = val
-			names := copyNamesIfNeeded(o.propNames, 1)
-			o.propNames = append(names, name)
+			o.ownAdd(name, val)
 		}
 		return true
 	}
@@ -583,7 +641,7 @@ func (o *baseObject) setOwnStr(name unistring.String, val Value, throw bool) boo
 			prop.set(o.val, val)
 		}
 	} else {
-		o.values[name] = val
+		o.ownSet(name, val)
 	}
 	return true
 }
@@ -676,7 +734,7 @@ func (o *baseObject) _setForeignIdx(idx valueInt, prop, val, receiver Value, thr
 }
 
 func (o *baseObject) setForeignStr(name unistring.String, val, receiver Value, throw bool) (bool, bool) {
-	return o._setForeignStr(name, o.values[name], val, receiver, throw)
+	return o._setForeignStr(name, o.ownProp(name), val, receiver, throw)
 }
 
 func (o *baseObject) setForeignIdx(name valueInt, val, receiver Value, throw bool) (bool, bool) {
@@ -724,7 +782,7 @@ func (o *baseObject) hasOwnPropertySym(s *Symbol) bool {
 }
 
 func (o *baseObject) hasOwnPropertyStr(name unistring.String) bool {
-	_, exists := o.values[name]
+	_, exists := o.ownGet(name)
 	return exists
 }
 
@@ -849,12 +907,12 @@ func (o *baseObject) _defineOwnProperty(name unistring.String, getName func() un
 }
 
 func (o *baseObject) defineOwnPropertyStr(name unistring.String, descr PropertyDescriptor, throw bool) bool {
-	existingVal := o.values[name]
+	existingVal := o.ownProp(name)
 	if v, ok := o._defineOwnProperty(name, nil, existingVal, descr, throw); ok {
-		o.values[name] = v
 		if existingVal == nil {
-			names := copyNamesIfNeeded(o.propNames, 1)
-			o.propNames = append(names, name)
+			o.ownAdd(name, v)
+		} else {
+			o.ownSet(name, v)
 		}
 		return true
 	}
@@ -881,12 +939,11 @@ func (o *baseObject) defineOwnPropertySym(s *Symbol, descr PropertyDescriptor, t
 }
 
 func (o *baseObject) _put(name unistring.String, v Value) {
-	if _, exists := o.values[name]; !exists {
-		names := copyNamesIfNeeded(o.propNames, 1)
-		o.propNames = append(names, name)
+	if _, exists := o.ownGet(name); !exists {
+		o.ownAdd(name, v)
+	} else {
+		o.ownSet(name, v)
 	}
-
-	o.values[name] = v
 }
 
 func valueProp(value Value, writable, enumerable, configurable bool) Value {
@@ -1285,7 +1342,7 @@ func (i *objectPropIter) next() (propIterItem, iterNextFunc) {
 	for i.idx < len(i.propNames) {
 		name := i.propNames[i.idx]
 		i.idx++
-		prop := i.o.values[name]
+		prop := i.o.ownProp(name)
 		if prop != nil {
 			return propIterItem{name: stringValueFromRaw(name), value: prop}, i.next
 		}
@@ -1352,8 +1409,7 @@ func copyNamesIfNeeded(names []unistring.String, extraCap int) []unistring.Strin
 
 func (o *baseObject) iterateStringKeys() iterNextFunc {
 	o.ensurePropOrder()
-	propNames := prepareNamesForCopy(o.propNames)
-	o.propNames = propNames
+	propNames := o.ownNamesForIter()
 	return (&objectPropIter{
 		o:         o,
 		propNames: propNames,
@@ -1456,12 +1512,12 @@ func (o *baseObject) fixPropOrder() {
 func (o *baseObject) stringKeys(all bool, keys []Value) []Value {
 	o.ensurePropOrder()
 	if all {
-		for _, k := range o.propNames {
+		for _, k := range o.ownNames() {
 			keys = append(keys, stringValueFromRaw(k))
 		}
 	} else {
-		for _, k := range o.propNames {
-			prop := o.values[k]
+		for _, k := range o.ownNames() {
+			prop := o.ownProp(k)
 			if prop, ok := prop.(*valueProperty); ok && !prop.enumerable {
 				continue
 			}
