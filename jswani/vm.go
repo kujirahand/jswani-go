@@ -536,14 +536,16 @@ func floatToValue(f float64) (result Value) {
 }
 
 func toNumeric(value Value) Value {
-	switch v := value.(type) {
-	case valueInt, *valueBigInt:
-		return v
-	case valueFloat:
-		return floatToValue(float64(v))
-	case *Object:
-		primValue := v.toPrimitiveNumber()
-		if bigint, ok := primValue.(*valueBigInt); ok {
+	switch kindOf(value) {
+	case kindInt, kindBigInt:
+		return value
+	case kindFloat:
+		f, _ := asFloat(value)
+		return floatToValue(f)
+	case kindObject:
+		o, _ := asObject(value)
+		primValue := o.toPrimitiveNumber()
+		if bigint, ok := asBigInt(primValue); ok {
 			return bigint
 		}
 		return primValue.ToNumber()
@@ -573,7 +575,7 @@ func (s *valueStack) expand(idx int) {
 
 func stashObjHas(obj *Object, name unistring.String) bool {
 	if obj.self.hasPropertyStr(name) {
-		if unscopables, ok := obj.self.getSym(SymUnscopables, nil).(*Object); ok {
+		if unscopables, ok := asObject(obj.self.getSym(SymUnscopables, nil)); ok {
 			if b := unscopables.self.getStr(name, nil); !isEmptyValue(b) {
 				return !b.ToBoolean()
 			}
@@ -834,7 +836,7 @@ func (vm *vm) ClearInterrupt() {
 
 func getFuncName(stack []Value, sb int) unistring.String {
 	if sb > 0 {
-		if f, ok := stack[sb-1].(*Object); ok {
+		if f, ok := asObject(stack[sb-1]); ok {
 			if _, isProxy := f.self.(*proxyObject); isProxy {
 				return "proxy"
 			}
@@ -1159,7 +1161,7 @@ func (vm *vm) popCtx() {
 }
 
 func (vm *vm) toCallee(v Value) *Object {
-	if obj, ok := v.(*Object); ok {
+	if obj, ok := asObject(v); ok {
 		return obj
 	}
 	switch unresolved := v.(type) {
@@ -1541,21 +1543,21 @@ func (_add) exec(vm *vm) {
 	right := vm.stack[vm.sp-1]
 	left := vm.stack[vm.sp-2]
 
-	if lf, ok := left.(valueFloat); ok {
-		switch r := right.(type) {
-		case valueFloat:
-			vm.stack[vm.sp-2] = floatToValue(float64(lf) + float64(r))
-			vm.sp--
-			vm.pc++
-			return
-		case valueInt:
-			vm.stack[vm.sp-2] = floatToValue(float64(lf) + float64(r))
+	if lf, ok := asFloat(left); ok {
+		if rf, ok := asFloat(right); ok {
+			vm.stack[vm.sp-2] = floatToValue(lf + rf)
 			vm.sp--
 			vm.pc++
 			return
 		}
-	} else if li, ok := left.(valueInt); ok {
-		if rf, ok := right.(valueFloat); ok {
+		if ri, ok := asInt(right); ok {
+			vm.stack[vm.sp-2] = floatToValue(lf + float64(ri))
+			vm.sp--
+			vm.pc++
+			return
+		}
+	} else if li, ok := asInt(left); ok {
+		if rf, ok := asFloat(right); ok {
 			vm.stack[vm.sp-2] = floatToValue(float64(li) + float64(rf))
 			vm.sp--
 			vm.pc++
@@ -1569,16 +1571,21 @@ func (_add) exec(vm *vm) {
 }
 
 func addValues(left, right Value) Value {
-	if o, ok := left.(*Object); ok {
+	if o, ok := asObject(left); ok {
 		left = o.toPrimitive()
 	}
 
-	if o, ok := right.(*Object); ok {
+	if o, ok := asObject(right); ok {
 		right = o.toPrimitive()
 	}
 
 	var ret Value
 
+	// Deliberately NOT asString: it flattens *concatString (toString), which
+	// defeats the lazy-concat representation and allocates on every string
+	// addition (measured: StringConcat +111k allocs/op in stage 5a). The raw
+	// assertion keeps the String value unflattened; stage 6 needs an
+	// accessor that returns the raw String for this site.
 	leftString, isLeftString := left.(String)
 	rightString, isRightString := right.(String)
 
@@ -1591,24 +1598,22 @@ func addValues(left, right Value) Value {
 		}
 		ret = leftString.Concat(rightString)
 	} else {
-		switch left := left.(type) {
-		case valueInt:
-			switch right := right.(type) {
-			case valueInt:
-				ret = intToValue(int64(left) + int64(right))
-			case *valueBigInt:
+		if li, ok := asInt(left); ok {
+			if ri, ok := asInt(right); ok {
+				ret = intToValue(li + ri)
+			} else if _, ok := asBigInt(right); ok {
 				panic(errMixBigIntType)
-			default:
-				ret = floatToValue(float64(left) + right.ToFloat())
+			} else {
+				ret = floatToValue(float64(li) + right.ToFloat())
 			}
-		case *valueBigInt:
-			if right, ok := right.(*valueBigInt); ok {
-				ret = (*valueBigInt)(new(big.Int).Add((*big.Int)(left), (*big.Int)(right)))
+		} else if lb, ok := asBigInt(left); ok {
+			if rb, ok := asBigInt(right); ok {
+				ret = (*valueBigInt)(new(big.Int).Add((*big.Int)(lb), (*big.Int)(rb)))
 			} else {
 				panic(errMixBigIntType)
 			}
-		default:
-			if _, ok := right.(*valueBigInt); ok {
+		} else {
+			if _, ok := asBigInt(right); ok {
 				panic(errMixBigIntType)
 			}
 			ret = floatToValue(left.ToFloat() + right.ToFloat())
@@ -1626,8 +1631,8 @@ func (_sub) exec(vm *vm) {
 	right := vm.stack[vm.sp-1]
 	left := vm.stack[vm.sp-2]
 
-	if l, ok := left.(valueInt); ok {
-		if r, ok := right.(valueInt); ok {
+	if l, ok := asInt(left); ok {
+		if r, ok := asInt(right); ok {
 			vm.sp--
 			vm.stack[vm.sp-1] = intToValue(int64(l) - int64(r))
 			vm.pc++
@@ -1650,11 +1655,11 @@ func (_sub) exec(vm *vm) {
 
 // numericFloat returns the float64 value of a valueInt or valueFloat.
 func numericFloat(v Value) (float64, bool) {
-	switch v := v.(type) {
-	case valueInt:
-		return float64(v), true
-	case valueFloat:
-		return float64(v), true
+	if i, ok := asInt(v); ok {
+		return float64(i), true
+	}
+	if f, ok := asFloat(v); ok {
+		return f, true
 	}
 	return 0, false
 }
@@ -1663,21 +1668,20 @@ func subValues(left, right Value) Value {
 	left = toNumeric(left)
 	right = toNumeric(right)
 
-	switch left := left.(type) {
-	case valueInt:
-		switch right := right.(type) {
-		case valueInt:
-			return intToValue(int64(left) - int64(right))
-		case *valueBigInt:
+	if li, ok := asInt(left); ok {
+		if ri, ok := asInt(right); ok {
+			return intToValue(li - ri)
+		}
+		if _, ok := asBigInt(right); ok {
 			panic(errMixBigIntType)
 		}
-	case valueFloat:
-		if _, ok := right.(*valueBigInt); ok {
+	} else if _, ok := asFloat(left); ok {
+		if _, ok := asBigInt(right); ok {
 			panic(errMixBigIntType)
 		}
-	case *valueBigInt:
-		if right, ok := right.(*valueBigInt); ok {
-			return (*valueBigInt)(new(big.Int).Sub((*big.Int)(left), (*big.Int)(right)))
+	} else if lb, ok := asBigInt(left); ok {
+		if rb, ok := asBigInt(right); ok {
+			return (*valueBigInt)(new(big.Int).Sub((*big.Int)(lb), (*big.Int)(rb)))
 		}
 		panic(errMixBigIntType)
 	}
@@ -1693,10 +1697,10 @@ func (_mul) exec(vm *vm) {
 	left := vm.stack[vm.sp-2]
 	right := vm.stack[vm.sp-1]
 
-	if l, ok := left.(valueInt); ok {
-		if r, ok := right.(valueInt); ok {
+	if l, ok := asInt(left); ok {
+		if r, ok := asInt(right); ok {
 			vm.sp--
-			vm.stack[vm.sp-1] = mulInts(l, r)
+			vm.stack[vm.sp-1] = mulInts(valueInt(l), valueInt(r))
 			vm.pc++
 			return
 		}
@@ -1735,21 +1739,20 @@ func mulValues(left, right Value) Value {
 	left = toNumeric(left)
 	right = toNumeric(right)
 
-	switch left := left.(type) {
-	case valueInt:
-		switch right := right.(type) {
-		case valueInt:
-			return mulInts(left, right)
-		case *valueBigInt:
+	if li, ok := asInt(left); ok {
+		if ri, ok := asInt(right); ok {
+			return mulInts(valueInt(li), valueInt(ri))
+		}
+		if _, ok := asBigInt(right); ok {
 			panic(errMixBigIntType)
 		}
-	case valueFloat:
-		if _, ok := right.(*valueBigInt); ok {
+	} else if _, ok := asFloat(left); ok {
+		if _, ok := asBigInt(right); ok {
 			panic(errMixBigIntType)
 		}
-	case *valueBigInt:
-		if right, ok := right.(*valueBigInt); ok {
-			return (*valueBigInt)(new(big.Int).Mul((*big.Int)(left), (*big.Int)(right)))
+	} else if lb, ok := asBigInt(left); ok {
+		if rb, ok := asBigInt(right); ok {
+			return (*valueBigInt)(new(big.Int).Mul((*big.Int)(lb), (*big.Int)(rb)))
 		}
 		panic(errMixBigIntType)
 	}
@@ -1758,11 +1761,8 @@ func mulValues(left, right Value) Value {
 }
 
 func isIntOrFloat(v Value) bool {
-	switch v.(type) {
-	case valueInt, valueFloat:
-		return true
-	}
-	return false
+	k := kindOf(v)
+	return k == kindInt || k == kindFloat
 }
 
 // Fused (a*b) +/- X superinstructions. _mulToTmp multiplies the two operands on the
@@ -1780,10 +1780,10 @@ func (t _mulToTmp) exec(vm *vm) {
 	a, b := vm.stack[vm.sp-2], vm.stack[vm.sp-1]
 	vm.sp -= 2
 	var res fusedTmpVal
-	if ai, ok := a.(valueInt); ok {
-		if bi, ok := b.(valueInt); ok {
-			r := mulInts(ai, bi)
-			if ri, ok := r.(valueInt); ok {
+	if ai, ok := asInt(a); ok {
+		if bi, ok := asInt(b); ok {
+			r := mulInts(valueInt(ai), valueInt(bi))
+			if ri, ok := asInt(r); ok {
 				res = fusedTmpVal{f: float64(ri), isFloat: true}
 			} else {
 				res = fusedTmpVal{v: r}
@@ -1898,10 +1898,10 @@ func (vm *vm) tmpAddSubMul(idx uint32, sub bool) {
 		pv        Value
 		floatForm bool
 	)
-	if ci, ok := c.(valueInt); ok {
-		if di, ok := d.(valueInt); ok {
-			r := mulInts(ci, di)
-			if ri, ok := r.(valueInt); ok {
+	if ci, ok := asInt(c); ok {
+		if di, ok := asInt(d); ok {
+			r := mulInts(valueInt(ci), valueInt(di))
+			if ri, ok := asInt(r); ok {
 				pf, floatForm = float64(ri), true
 			} else {
 				pv = r
@@ -1969,8 +1969,8 @@ func (_exp) exec(vm *vm) {
 	y = toNumeric(y)
 
 	var result Value
-	if x, ok := x.(*valueBigInt); ok {
-		if y, ok := y.(*valueBigInt); ok {
+	if x, ok := asBigInt(x); ok {
+		if y, ok := asBigInt(y); ok {
 			if (*big.Int)(y).Cmp(big0) < 0 {
 				panic(vm.r.newError(vm.r.getRangeError(), "exponent must be positive"))
 			}
@@ -1978,7 +1978,7 @@ func (_exp) exec(vm *vm) {
 			goto end
 		}
 		panic(errMixBigIntType)
-	} else if _, ok := y.(*valueBigInt); ok {
+	} else if _, ok := asBigInt(y); ok {
 		panic(errMixBigIntType)
 	}
 
@@ -2005,8 +2005,8 @@ func (_div) exec(vm *vm) {
 		left, right float64
 	)
 
-	if left, ok := leftValue.(*valueBigInt); ok {
-		if right, ok := rightValue.(*valueBigInt); ok {
+	if left, ok := asBigInt(leftValue); ok {
+		if right, ok := asBigInt(rightValue); ok {
 			if (*big.Int)(right).Cmp(big0) == 0 {
 				panic(vm.r.newError(vm.r.getRangeError(), "Division by zero"))
 			}
@@ -2019,7 +2019,7 @@ func (_div) exec(vm *vm) {
 			goto end
 		}
 		panic(errMixBigIntType)
-	} else if _, ok := rightValue.(*valueBigInt); ok {
+	} else if _, ok := asBigInt(rightValue); ok {
 		panic(errMixBigIntType)
 	}
 	left, right = leftValue.ToFloat(), rightValue.ToFloat()
@@ -2083,39 +2083,38 @@ func (_mod) exec(vm *vm) {
 
 	var result Value
 
-	switch left := left.(type) {
-	case valueInt:
-		switch right := right.(type) {
-		case valueInt:
-			if right == 0 {
+	if li, ok := asInt(left); ok {
+		if ri, ok := asInt(right); ok {
+			if ri == 0 {
 				result = _NaN
 				goto end
 			}
-			r := left % right
-			if r == 0 && left < 0 {
+			r := li % ri
+			if r == 0 && li < 0 {
 				result = _negativeZero
 			} else {
-				result = intToValue(int64(left % right))
+				result = intToValue(li % ri)
 			}
 			goto end
-		case *valueBigInt:
+		}
+		if _, ok := asBigInt(right); ok {
 			panic(errMixBigIntType)
 		}
-	case valueFloat:
-		if _, ok := right.(*valueBigInt); ok {
+	} else if _, ok := asFloat(left); ok {
+		if _, ok := asBigInt(right); ok {
 			panic(errMixBigIntType)
 		}
-	case *valueBigInt:
-		if right, ok := right.(*valueBigInt); ok {
+	} else if lb, ok := asBigInt(left); ok {
+		if rb, ok := asBigInt(right); ok {
 			switch {
-			case (*big.Int)(right).Cmp(big0) == 0:
+			case (*big.Int)(rb).Cmp(big0) == 0:
 				panic(vm.r.newError(vm.r.getRangeError(), "Division by zero"))
-			case (*big.Int)(left).Cmp(big0) < 0:
-				abs := new(big.Int).Abs((*big.Int)(left))
-				v := new(big.Int).Mod(abs, (*big.Int)(right))
+			case (*big.Int)(lb).Cmp(big0) < 0:
+				abs := new(big.Int).Abs((*big.Int)(lb))
+				v := new(big.Int).Mod(abs, (*big.Int)(rb))
 				result = (*valueBigInt)(v.Neg(v))
 			default:
-				result = (*valueBigInt)(new(big.Int).Mod((*big.Int)(left), (*big.Int)(right)))
+				result = (*valueBigInt)(new(big.Int).Mod((*big.Int)(lb), (*big.Int)(rb)))
 			}
 			goto end
 		}
@@ -2138,16 +2137,16 @@ func (_neg) exec(vm *vm) {
 
 	var result Value
 
-	switch n := toNumeric(operand).(type) {
-	case *valueBigInt:
+	num := toNumeric(operand)
+	if n, ok := asBigInt(num); ok {
 		result = (*valueBigInt)(new(big.Int).Neg((*big.Int)(n)))
-	case valueInt:
+	} else if n, ok := asInt(num); ok {
 		if n == 0 {
 			result = _negativeZero
 		} else {
-			result = -n
+			result = valueInt(-n)
 		}
-	default:
+	} else {
 		f := operand.ToFloat()
 		if !math.IsNaN(f) {
 			f = -f
@@ -2175,13 +2174,12 @@ var inc _inc
 func (_inc) exec(vm *vm) {
 	v := vm.stack[vm.sp-1]
 
-	switch n := v.(type) {
-	case *valueBigInt:
+	if n, ok := asBigInt(v); ok {
 		v = (*valueBigInt)(new(big.Int).Add((*big.Int)(n), big1))
-	case valueInt:
-		v = intToValue(int64(n + 1))
-	default:
-		v = valueFloat(n.ToFloat() + 1)
+	} else if n, ok := asInt(v); ok {
+		v = intToValue(n + 1)
+	} else {
+		v = valueFloat(v.ToFloat() + 1)
 	}
 
 	vm.stack[vm.sp-1] = v
@@ -2195,13 +2193,12 @@ var dec _dec
 func (_dec) exec(vm *vm) {
 	v := vm.stack[vm.sp-1]
 
-	switch n := v.(type) {
-	case *valueBigInt:
+	if n, ok := asBigInt(v); ok {
 		v = (*valueBigInt)(new(big.Int).Sub((*big.Int)(n), big1))
-	case valueInt:
-		v = intToValue(int64(n - 1))
-	default:
-		v = valueFloat(n.ToFloat() - 1)
+	} else if n, ok := asInt(v); ok {
+		v = intToValue(n - 1)
+	} else {
+		v = valueFloat(v.ToFloat() - 1)
 	}
 
 	vm.stack[vm.sp-1] = v
@@ -2217,13 +2214,13 @@ func (_and) exec(vm *vm) {
 	right := toNumeric(vm.stack[vm.sp-1])
 	var result Value
 
-	if left, ok := left.(*valueBigInt); ok {
-		if right, ok := right.(*valueBigInt); ok {
+	if left, ok := asBigInt(left); ok {
+		if right, ok := asBigInt(right); ok {
 			result = (*valueBigInt)(new(big.Int).And((*big.Int)(left), (*big.Int)(right)))
 			goto end
 		}
 		panic(errMixBigIntType)
-	} else if _, ok := right.(*valueBigInt); ok {
+	} else if _, ok := asBigInt(right); ok {
 		panic(errMixBigIntType)
 	}
 
@@ -2243,13 +2240,13 @@ func (_or) exec(vm *vm) {
 	right := toNumeric(vm.stack[vm.sp-1])
 	var result Value
 
-	if left, ok := left.(*valueBigInt); ok {
-		if right, ok := right.(*valueBigInt); ok {
+	if left, ok := asBigInt(left); ok {
+		if right, ok := asBigInt(right); ok {
 			result = (*valueBigInt)(new(big.Int).Or((*big.Int)(left), (*big.Int)(right)))
 			goto end
 		}
 		panic(errMixBigIntType)
-	} else if _, ok := right.(*valueBigInt); ok {
+	} else if _, ok := asBigInt(right); ok {
 		panic(errMixBigIntType)
 	}
 
@@ -2269,13 +2266,13 @@ func (_xor) exec(vm *vm) {
 	right := toNumeric(vm.stack[vm.sp-1])
 	var result Value
 
-	if left, ok := left.(*valueBigInt); ok {
-		if right, ok := right.(*valueBigInt); ok {
+	if left, ok := asBigInt(left); ok {
+		if right, ok := asBigInt(right); ok {
 			result = (*valueBigInt)(new(big.Int).Xor((*big.Int)(left), (*big.Int)(right)))
 			goto end
 		}
 		panic(errMixBigIntType)
-	} else if _, ok := right.(*valueBigInt); ok {
+	} else if _, ok := asBigInt(right); ok {
 		panic(errMixBigIntType)
 	}
 
@@ -2292,11 +2289,11 @@ var bnot _bnot
 
 func (_bnot) exec(vm *vm) {
 	v := vm.stack[vm.sp-1]
-	switch n := toNumeric(v).(type) {
-	case *valueBigInt:
+	num := toNumeric(v)
+	if n, ok := asBigInt(num); ok {
 		v = (*valueBigInt)(new(big.Int).Not((*big.Int)(n)))
-	default:
-		v = intToValue(int64(^toInt32(n)))
+	} else {
+		v = intToValue(int64(^toInt32(num)))
 	}
 	vm.stack[vm.sp-1] = v
 	vm.pc++
@@ -2328,13 +2325,13 @@ func (_sal) exec(vm *vm) {
 	right := toNumeric(vm.stack[vm.sp-1])
 	var result Value
 
-	if left, ok := left.(*valueBigInt); ok {
-		if right, ok := right.(*valueBigInt); ok {
+	if left, ok := asBigInt(left); ok {
+		if right, ok := asBigInt(right); ok {
 			result = (*valueBigInt)(bigIntShift((*big.Int)(left), (*big.Int)(right)))
 			goto end
 		}
 		panic(errMixBigIntType)
-	} else if _, ok := right.(*valueBigInt); ok {
+	} else if _, ok := asBigInt(right); ok {
 		panic(errMixBigIntType)
 	}
 
@@ -2354,13 +2351,13 @@ func (_sar) exec(vm *vm) {
 	right := toNumeric(vm.stack[vm.sp-1])
 	var result Value
 
-	if left, ok := left.(*valueBigInt); ok {
-		if right, ok := right.(*valueBigInt); ok {
+	if left, ok := asBigInt(left); ok {
+		if right, ok := asBigInt(right); ok {
 			result = (*valueBigInt)(bigIntShift((*big.Int)(left), new(big.Int).Neg((*big.Int)(right))))
 			goto end
 		}
 		panic(errMixBigIntType)
-	} else if _, ok := right.(*valueBigInt); ok {
+	} else if _, ok := asBigInt(right); ok {
 		panic(errMixBigIntType)
 	}
 
@@ -2379,10 +2376,10 @@ func (_shr) exec(vm *vm) {
 	left := toNumeric(vm.stack[vm.sp-2])
 	right := toNumeric(vm.stack[vm.sp-1])
 
-	if _, ok := left.(*valueBigInt); ok {
+	if _, ok := asBigInt(left); ok {
 		_ = toNumeric(right)
 		panic(vm.r.NewTypeError("BigInts have no unsigned right shift, use >> instead"))
-	} else if _, ok := right.(*valueBigInt); ok {
+	} else if _, ok := asBigInt(right); ok {
 		panic(vm.r.NewTypeError("BigInts have no unsigned right shift, use >> instead"))
 	}
 
@@ -2573,7 +2570,7 @@ func (_setElemStrict) exec(vm *vm) {
 	propName := toPropertyKey(vm.stack[vm.sp-2])
 	receiver := vm.stack[vm.sp-3]
 	val := vm.stack[vm.sp-1]
-	if receiverObj, ok := receiver.(*Object); ok {
+	if receiverObj, ok := asObject(receiver); ok {
 		receiverObj.setOwn(propName, val, true)
 	} else {
 		base := receiver.ToObject(vm.r)
@@ -2594,7 +2591,7 @@ func (_setElemRecv) exec(vm *vm) {
 	propName := toPropertyKey(vm.stack[vm.sp-3])
 	o := vm.stack[vm.sp-2]
 	val := vm.stack[vm.sp-1]
-	if obj, ok := o.(*Object); ok {
+	if obj, ok := asObject(o); ok {
 		obj.set(propName, val, receiver, false)
 	} else {
 		base := o.ToObject(vm.r)
@@ -2615,7 +2612,7 @@ func (_setElemRecvStrict) exec(vm *vm) {
 	propName := toPropertyKey(vm.stack[vm.sp-3])
 	o := vm.stack[vm.sp-2]
 	val := vm.stack[vm.sp-1]
-	if obj, ok := o.(*Object); ok {
+	if obj, ok := asObject(o); ok {
 		obj.set(propName, val, receiver, true)
 	} else {
 		base := o.ToObject(vm.r)
@@ -2635,7 +2632,7 @@ func (_setElemStrictP) exec(vm *vm) {
 	propName := toPropertyKey(vm.stack[vm.sp-2])
 	receiver := vm.stack[vm.sp-3]
 	val := vm.stack[vm.sp-1]
-	if receiverObj, ok := receiver.(*Object); ok {
+	if receiverObj, ok := asObject(receiver); ok {
 		receiverObj.setOwn(propName, val, true)
 	} else {
 		base := receiver.ToObject(vm.r)
@@ -2655,7 +2652,7 @@ func (_setElemRecvP) exec(vm *vm) {
 	propName := toPropertyKey(vm.stack[vm.sp-3])
 	o := vm.stack[vm.sp-2]
 	val := vm.stack[vm.sp-1]
-	if obj, ok := o.(*Object); ok {
+	if obj, ok := asObject(o); ok {
 		obj.set(propName, val, receiver, false)
 	} else {
 		base := o.ToObject(vm.r)
@@ -2675,7 +2672,7 @@ func (_setElemRecvStrictP) exec(vm *vm) {
 	propName := toPropertyKey(vm.stack[vm.sp-3])
 	o := vm.stack[vm.sp-2]
 	val := vm.stack[vm.sp-1]
-	if obj, ok := o.(*Object); ok {
+	if obj, ok := asObject(o); ok {
 		obj.set(propName, val, receiver, true)
 	} else {
 		base := o.ToObject(vm.r)
@@ -2798,7 +2795,7 @@ func (ic *setIC) store(v, val Value) (ok bool) {
 	if e == nil || isEmptyValue(val) {
 		return false
 	}
-	o, isObj := v.(*Object)
+	o, isObj := asObject(v)
 	if !isObj {
 		return false
 	}
@@ -2806,8 +2803,9 @@ func (ic *setIC) store(v, val Value) (ok bool) {
 	if !isBase || b.values != nil || b.shape != e.shape || e.slot >= len(b.slots) {
 		return false
 	}
-	switch b.slots[e.slot].(type) {
-	case nil, *valueProperty:
+	if slotVal := b.slots[e.slot]; isEmptyValue(slotVal) {
+		return false
+	} else if _, ok := asProp(slotVal); ok {
 		return false
 	}
 	b.slots[e.slot] = val
@@ -2817,7 +2815,7 @@ func (ic *setIC) store(v, val Value) (ok bool) {
 // recordStore registers the shape of v after a slow path write, if v is a plain shape mode object that has name as
 // an own property stored as a plain Value.
 func (ic *setIC) recordStore(v Value) {
-	o, isObj := v.(*Object)
+	o, isObj := asObject(v)
 	if !isObj {
 		return
 	}
@@ -2833,8 +2831,9 @@ func (ic *setIC) recordStore(v Value) {
 	if i < 0 || i >= len(b.slots) {
 		return
 	}
-	switch b.slots[i].(type) {
-	case nil, *valueProperty:
+	if slotVal := b.slots[i]; isEmptyValue(slotVal) {
+		return
+	} else if _, ok := asProp(slotVal); ok {
 		return
 	}
 	// Only depth 0 entries are ever created here; store uses just e.shape and e.slot and must never see a
@@ -2845,18 +2844,18 @@ func (ic *setIC) recordStore(v Value) {
 // sameObject reports whether receiver and o are the same *Object. For such a write Object.setStr is
 // equivalent to setOwnStr on o.
 func sameObject(receiver, o Value) bool {
-	r, ok := receiver.(*Object)
+	r, ok := asObject(receiver)
 	if !ok {
 		return false
 	}
-	obj, ok := o.(*Object)
+	obj, ok := asObject(o)
 	return ok && r == obj
 }
 
 // setPropSlow is the write of the non-Recv instructions.
 func (ic *setIC) setPropSlow(vm *vm, receiver, val Value, throw bool) {
 	propName := ic.name
-	if receiverObj, ok := receiver.(*Object); ok {
+	if receiverObj, ok := asObject(receiver); ok {
 		receiverObj.self.setOwnStr(propName, val, throw)
 		ic.recordStore(receiver)
 	} else {
@@ -2868,7 +2867,7 @@ func (ic *setIC) setPropSlow(vm *vm, receiver, val Value, throw bool) {
 // setPropRecvSlow is the write of the Recv instructions.
 func (ic *setIC) setPropRecvSlow(vm *vm, receiver, o, val Value, throw bool) {
 	propName := ic.name
-	if obj, ok := o.(*Object); ok {
+	if obj, ok := asObject(o); ok {
 		obj.setStr(propName, val, receiver, throw)
 		if sameObject(receiver, o) {
 			ic.recordStore(o)
@@ -2893,7 +2892,7 @@ func (p *setProp) exec(vm *vm) {
 	val := vm.stack[vm.sp-1]
 	if !p.store(vm.stack[vm.sp-2], val) {
 		// non-strict: primitives are converted with ToObject and written through setOwnStr, as before
-		if _, ok := vm.stack[vm.sp-2].(*Object); ok {
+		if _, ok := asObject(vm.stack[vm.sp-2]); ok {
 			p.setPropSlow(vm, vm.stack[vm.sp-2], val, false)
 		} else {
 			vm.stack[vm.sp-2].ToObject(vm.r).self.setOwnStr(p.name, val, false)
@@ -2917,7 +2916,7 @@ func newSetPropP(name unistring.String) *setPropP {
 func (p *setPropP) exec(vm *vm) {
 	val := vm.stack[vm.sp-1]
 	if !p.store(vm.stack[vm.sp-2], val) {
-		if _, ok := vm.stack[vm.sp-2].(*Object); ok {
+		if _, ok := asObject(vm.stack[vm.sp-2]); ok {
 			p.setPropSlow(vm, vm.stack[vm.sp-2], val, false)
 		} else {
 			vm.stack[vm.sp-2].ToObject(vm.r).self.setOwnStr(p.name, val, false)
@@ -3267,17 +3266,17 @@ func icDataValue(b *baseObject, slot int) (Value, bool) {
 	if slot >= len(b.slots) {
 		return nil, false
 	}
-	switch p := b.slots[slot].(type) {
-	case nil:
+	p := b.slots[slot]
+	if isEmptyValue(p) {
 		return nil, false
-	case *valueProperty:
-		if p.accessor || p.getterFunc != nil || isEmptyValue(p.value) {
+	}
+	if prop, ok := asProp(p); ok {
+		if prop.accessor || prop.getterFunc != nil || isEmptyValue(prop.value) {
 			return nil, false
 		}
-		return p.value, true
-	default:
-		return p, true
+		return prop.value, true
 	}
+	return p, true
 }
 
 // load returns the cached data property of v, own or found on the prototype chain. ok is false if the slow path
@@ -3287,7 +3286,7 @@ func (ic *propIC) load(v Value) (res Value, ok bool) {
 	if e == nil {
 		return nil, false
 	}
-	o, isObj := v.(*Object)
+	o, isObj := asObject(v)
 	if !isObj {
 		return nil, false
 	}
@@ -3313,7 +3312,7 @@ func (ic *propIC) load(v Value) (res Value, ok bool) {
 // record registers the shape of v after a miss, if v is a plain shape mode object that has name as an own data
 // property, or inherits it as a data property from a shape mode chain of at most icMaxProtoDepth prototypes.
 func (ic *propIC) record(v Value) {
-	o, isObj := v.(*Object)
+	o, isObj := asObject(v)
 	if !isObj {
 		return
 	}
@@ -3640,7 +3639,7 @@ type _pushArrayItem struct{}
 var pushArrayItem _pushArrayItem
 
 func (_pushArrayItem) exec(vm *vm) {
-	arr := vm.stack[vm.sp-2].(*Object).self.(*arrayObject)
+	arr := vm.stack[vm.sp-2].(*Object).self.(*arrayObject) // panicking assertion kept: the slot is compiler-guaranteed to hold the array being built, and the panic is the invariant check (stage 5a)
 	if arr.length < math.MaxUint32 {
 		arr.length++
 	} else {
@@ -3661,7 +3660,7 @@ type _pushArraySpread struct{}
 var pushArraySpread _pushArraySpread
 
 func (_pushArraySpread) exec(vm *vm) {
-	arr := vm.stack[vm.sp-2].(*Object).self.(*arrayObject)
+	arr := vm.stack[vm.sp-2].(*Object).self.(*arrayObject) // panicking assertion kept: the slot is compiler-guaranteed to hold the array being built, and the panic is the invariant check (stage 5a)
 	vm.r.getIterator(vm.stack[vm.sp-1], nil).iterate(func(val Value) {
 		if arr.length < math.MaxUint32 {
 			arr.length++
@@ -4473,7 +4472,7 @@ func (vm *vm) callEval(n int, strict bool) {
 	if vm.r.toObject(vm.stack[vm.sp-n-1]) == vm.r.global.Eval {
 		if n > 0 {
 			srcVal := vm.stack[vm.sp-n]
-			if src, ok := srcVal.(String); ok {
+			if src, ok := srcVal.(String); ok { // not asString: keep the raw String (asString flattens concat strings)
 				ret := vm.r.eval(src, true, strict)
 				vm.stack[vm.sp-n-2] = ret
 			} else {
@@ -5056,7 +5055,7 @@ type newAsyncArrowFunc struct {
 }
 
 func getFuncObject(v Value) *Object {
-	if o, ok := v.(*Object); ok {
+	if o, ok := asObject(v); ok {
 		if fn, ok := o.self.(*arrowFuncObject); ok {
 			return fn.funcObj
 		}
@@ -5069,7 +5068,7 @@ func getFuncObject(v Value) *Object {
 }
 
 func getHomeObject(v Value) *Object {
-	if o, ok := v.(*Object); ok {
+	if o, ok := asObject(v); ok {
 		switch fn := o.self.(type) {
 		case *methodFuncObject:
 			return fn.homeObject
@@ -5197,7 +5196,7 @@ func (vm *vm) createGlobalFuncBindings(names []unistring.String, d bool) {
 		if shortcutObj != nil && isEmptyValue(prop) && shortcutObj.extensible {
 			shortcutObj._putProp(name, desc.Value, true, true, d)
 		} else {
-			if prop, ok := prop.(*valueProperty); ok && !prop.configurable {
+			if prop, ok := asProp(prop); ok && !prop.configurable {
 				// no-op
 			} else {
 				desc.Writable = FLAG_TRUE
@@ -5228,11 +5227,10 @@ func (vm *vm) checkBindFuncsGlobal(names []unistring.String) {
 		}
 		prop := o.getOwnPropStr(name)
 		allowed := true
-		switch prop := prop.(type) {
-		case nil:
+		if isEmptyValue(prop) {
 			allowed = o.isExtensible()
-		case *valueProperty:
-			allowed = prop.configurable || prop.getterFunc == nil && prop.setterFunc == nil && prop.writable && prop.enumerable
+		} else if p, ok := asProp(prop); ok {
+			allowed = p.configurable || p.getterFunc == nil && p.setterFunc == nil && p.writable && p.enumerable
 		}
 		if !allowed {
 			panic(vm.r.NewTypeError("Cannot redefine global function '%s'", name))
@@ -5247,7 +5245,7 @@ func (vm *vm) checkBindLexGlobal(names []unistring.String) {
 		if _, exists := s.names[name]; exists {
 			goto fail
 		}
-		if prop, ok := o.getOwnPropStr(name).(*valueProperty); ok && !prop.configurable {
+		if prop, ok := asProp(o.getOwnPropStr(name)); ok && !prop.configurable {
 			goto fail
 		}
 		continue
@@ -5392,12 +5390,13 @@ func (j jopt) exec(vm *vm) {
 type joptc int32
 
 func (j joptc) exec(vm *vm) {
-	switch vm.stack[vm.sp-1].(type) {
-	case valueNull, valueUndefined, memberUnresolved:
+	v := vm.stack[vm.sp-1]
+	_, isMember := v.(memberUnresolved)
+	if isNullishValue(v) || isMember {
 		vm.sp--
 		vm.stack[vm.sp-1] = _undefined
 		vm.pc += int(j)
-	default:
+	} else {
 		vm.pc++
 	}
 }
@@ -5405,11 +5404,10 @@ func (j joptc) exec(vm *vm) {
 type joptdel int32
 
 func (j joptdel) exec(vm *vm) {
-	switch vm.stack[vm.sp-1].(type) {
-	case valueNull, valueUndefined:
+	if isNullishValue(vm.stack[vm.sp-1]) {
 		vm.stack[vm.sp-1] = valueTrue
 		vm.pc += int(j)
-	default:
+	} else {
 		vm.pc++
 	}
 }
@@ -5417,12 +5415,13 @@ func (j joptdel) exec(vm *vm) {
 type joptdelc int32
 
 func (j joptdelc) exec(vm *vm) {
-	switch vm.stack[vm.sp-1].(type) {
-	case valueNull, valueUndefined, memberUnresolved:
+	v := vm.stack[vm.sp-1]
+	_, isMember := v.(memberUnresolved)
+	if isNullishValue(v) || isMember {
 		vm.sp--
 		vm.stack[vm.sp-1] = valueTrue
 		vm.pc += int(j)
-	default:
+	} else {
 		vm.pc++
 	}
 }
@@ -5430,11 +5429,10 @@ func (j joptdelc) exec(vm *vm) {
 type joptdelP int32
 
 func (j joptdelP) exec(vm *vm) {
-	switch vm.stack[vm.sp-1].(type) {
-	case valueNull, valueUndefined:
+	if isNullishValue(vm.stack[vm.sp-1]) {
 		vm.sp--
 		vm.pc += int(j)
-	default:
+	} else {
 		vm.pc++
 	}
 }
@@ -5442,11 +5440,12 @@ func (j joptdelP) exec(vm *vm) {
 type joptdelcP int32
 
 func (j joptdelcP) exec(vm *vm) {
-	switch vm.stack[vm.sp-1].(type) {
-	case valueNull, valueUndefined, memberUnresolved:
+	v := vm.stack[vm.sp-1]
+	_, isMember := v.(memberUnresolved)
+	if isNullishValue(v) || isMember {
 		vm.sp -= 2
 		vm.pc += int(j)
-	default:
+	} else {
 		vm.pc++
 	}
 }
@@ -5489,14 +5488,14 @@ func (_not) exec(vm *vm) {
 }
 
 func toPrimitiveNumber(v Value) Value {
-	if o, ok := v.(*Object); ok {
+	if o, ok := asObject(v); ok {
 		return o.toPrimitiveNumber()
 	}
 	return v
 }
 
 func toPrimitive(v Value) Value {
-	if o, ok := v.(*Object); ok {
+	if o, ok := asObject(v); ok {
 		return o.toPrimitive()
 	}
 	return v
@@ -5504,14 +5503,14 @@ func toPrimitive(v Value) Value {
 
 func cmp(px, py Value) Value {
 	var ret bool
-	xs, isPxString := px.(String)
+	xs, isPxString := px.(String) // not asString: keep the raw String (asString flattens concat strings)
 	ys, isPyString := py.(String)
 
 	if isPxString && isPyString {
 		ret = xs.CompareTo(ys) < 0
 		goto end
 	} else {
-		if px, ok := px.(*valueBigInt); ok && isPyString {
+		if px, ok := asBigInt(px); ok && isPyString {
 			ny, err := stringToBigInt(ys.toTrimmedUTF8())
 			if err != nil {
 				return _undefined
@@ -5519,7 +5518,7 @@ func cmp(px, py Value) Value {
 			ret = (*big.Int)(px).Cmp(ny) < 0
 			goto end
 		}
-		if py, ok := py.(*valueBigInt); ok && isPxString {
+		if py, ok := asBigInt(py); ok && isPxString {
 			nx, err := stringToBigInt(xs.toTrimmedUTF8())
 			if err != nil {
 				return _undefined
@@ -5532,55 +5531,54 @@ func cmp(px, py Value) Value {
 	px = toNumeric(px)
 	py = toNumeric(py)
 
-	switch nx := px.(type) {
-	case valueInt:
-		switch ny := py.(type) {
-		case valueInt:
+	if nx, ok := asInt(px); ok {
+		if ny, ok := asInt(py); ok {
 			ret = nx < ny
 			goto end
-		case *valueBigInt:
-			ret = big.NewInt(int64(nx)).Cmp((*big.Int)(ny)) < 0
+		}
+		if ny, ok := asBigInt(py); ok {
+			ret = big.NewInt(nx).Cmp((*big.Int)(ny)) < 0
 			goto end
 		}
-	case valueFloat:
-		switch ny := py.(type) {
-		case *valueBigInt:
+	} else if nx, ok := asFloat(px); ok {
+		if ny, ok := asBigInt(py); ok {
 			switch {
-			case math.IsNaN(float64(nx)):
+			case math.IsNaN(nx):
 				return _undefined
-			case identical(nx, _negativeInf):
+			case identical(px, _negativeInf): // px is the valueFloat itself; identical(nx) on the unboxed float would re-box it
 				ret = true
 				goto end
 			}
-			if nx := big.NewFloat(float64(nx)); nx.IsInt() {
-				nx, _ := nx.Int(nil)
-				ret = nx.Cmp((*big.Int)(ny)) < 0
+			if bf := big.NewFloat(nx); bf.IsInt() {
+				bi, _ := bf.Int(nil)
+				ret = bi.Cmp((*big.Int)(ny)) < 0
 			} else {
-				ret = nx.Cmp(new(big.Float).SetInt((*big.Int)(ny))) < 0
+				ret = bf.Cmp(new(big.Float).SetInt((*big.Int)(ny))) < 0
 			}
 			goto end
 		}
-	case *valueBigInt:
-		switch ny := py.(type) {
-		case valueInt:
-			ret = (*big.Int)(nx).Cmp(big.NewInt(int64(ny))) < 0
+	} else if nx, ok := asBigInt(px); ok {
+		if ny, ok := asInt(py); ok {
+			ret = (*big.Int)(nx).Cmp(big.NewInt(ny)) < 0
 			goto end
-		case valueFloat:
+		}
+		if ny, ok := asFloat(py); ok {
 			switch {
-			case math.IsNaN(float64(ny)):
+			case math.IsNaN(ny):
 				return _undefined
-			case identical(ny, _positiveInf):
+			case identical(py, _positiveInf): // py is the valueFloat itself; see above
 				ret = true
 				goto end
 			}
-			if ny := big.NewFloat(float64(ny)); ny.IsInt() {
-				ny, _ := ny.Int(nil)
-				ret = (*big.Int)(nx).Cmp(ny) < 0
+			if bf := big.NewFloat(ny); bf.IsInt() {
+				bi, _ := bf.Int(nil)
+				ret = (*big.Int)(nx).Cmp(bi) < 0
 			} else {
-				ret = new(big.Float).SetInt((*big.Int)(nx)).Cmp(ny) < 0
+				ret = new(big.Float).SetInt((*big.Int)(nx)).Cmp(bf) < 0
 			}
 			goto end
-		case *valueBigInt:
+		}
+		if ny, ok := asBigInt(py); ok {
 			ret = (*big.Int)(nx).Cmp((*big.Int)(ny)) < 0
 			goto end
 		}
@@ -5840,7 +5838,7 @@ func (_throw) exec(vm *vm) {
 		val: v,
 	}
 
-	if o, ok := v.(*Object); ok {
+	if o, ok := asObject(v); ok {
 		if e, ok := o.self.(*errorObject); ok {
 			if len(e.stack) > 0 {
 				ex.stack = e.stack
@@ -5893,7 +5891,7 @@ type _newCall uint32
 func (n _newCall) exec(vm *vm) {
 	sp := vm.sp - int(n)
 	obj := vm.stack[sp-1]
-	ctorObj, ok := obj.(*Object)
+	ctorObj, ok := asObject(obj)
 	if !ok {
 		_new(n).exec(vm)
 		return
@@ -5941,7 +5939,7 @@ type _newFixup struct{}
 var newFixup _newFixup
 
 func (_newFixup) exec(vm *vm) {
-	if _, ok := vm.stack[vm.sp-1].(*Object); !ok {
+	if _, ok := asObject(vm.stack[vm.sp-1]); !ok {
 		vm.stack[vm.sp-1] = vm.stack[vm.sp]
 	}
 	vm.pc++
@@ -6064,22 +6062,29 @@ var typeof _typeof
 
 func (_typeof) exec(vm *vm) {
 	var r Value
-	switch v := vm.stack[vm.sp-1].(type) {
-	case valueUndefined, valueUnresolved:
+	v := vm.stack[vm.sp-1]
+	if _, ok := v.(memberUnresolved); ok {
+		// memberUnresolved shares kindUnresolved with valueUnresolved but is
+		// not a typeof operand; the original type switch fell to default.
+		panic(newTypeError("Compiler bug: unknown type: %T", v))
+	}
+	switch kindOf(v) {
+	case kindUndefined, kindUnresolved:
 		r = stringUndefined
-	case valueNull:
+	case kindNull:
 		r = stringObjectC
-	case *Object:
-		r = v.self.typeOf()
-	case valueBool:
+	case kindObject:
+		o, _ := asObject(v)
+		r = o.self.typeOf()
+	case kindBool:
 		r = stringBoolean
-	case String:
+	case kindASCII, kindUnicode, kindConcat, kindImported:
 		r = stringString
-	case valueInt, valueFloat:
+	case kindInt, kindFloat:
 		r = stringNumber
-	case *valueBigInt:
+	case kindBigInt:
 		r = stringBigInt
-	case *Symbol:
+	case kindSymbol:
 		r = stringSymbol
 	default:
 		panic(newTypeError("Compiler bug: unknown type: %T", v))
@@ -6673,13 +6678,13 @@ func (c *newDerivedClass) exec(vm *vm) {
 	var protoParent *Object
 	var superClass *Object
 	if o := vm.stack[vm.sp-1]; !isNullValue(o) {
-		if sc, ok := o.(*Object); !ok || sc.self.assertConstructor() == nil {
+		if sc, ok := asObject(o); !ok || sc.self.assertConstructor() == nil {
 			vm.throw(vm.r.NewTypeError("Class extends value is not a constructor or null"))
 			return
 		} else {
 			v := sc.self.getStr("prototype", nil)
 			if !isNullValue(v) {
-				if o, ok := v.(*Object); ok {
+				if o, ok := asObject(v); ok {
 					protoParent = o
 				} else {
 					vm.throw(vm.r.NewTypeError("Class extends value does not have valid prototype property"))
@@ -6887,7 +6892,7 @@ func (d *definePrivateGetter) exec(vm *vm) {
 	methods := d.getPrivateMethods(vm)
 	val := vm.stack[vm.sp-1]
 	method := vm.r.toObject(val)
-	p, _ := methods[d.idx].(*valueProperty)
+	p, _ := asProp(methods[d.idx])
 	if p == nil {
 		p = &valueProperty{
 			accessor: true,
@@ -6911,7 +6916,7 @@ func (d *definePrivateSetter) exec(vm *vm) {
 	methods := d.getPrivateMethods(vm)
 	val := vm.stack[vm.sp-1]
 	method := vm.r.toObject(val)
-	p, _ := methods[d.idx].(*valueProperty)
+	p, _ := asProp(methods[d.idx])
 	if p == nil {
 		p = &valueProperty{
 			accessor: true,
@@ -7001,7 +7006,7 @@ func (vm *vm) getPrivateProp(base Value, name unistring.String, typ *privateEnvT
 	} else {
 		panic(vm.r.NewTypeError("Cannot read private member #%s from an object whose class did not declare it", name))
 	}
-	if prop, ok := v.(*valueProperty); ok {
+	if prop, ok := asProp(v); ok {
 		if prop.getterFunc == nil {
 			panic(vm.r.NewTypeError("'#%s' was defined without a getter", name))
 		}
@@ -7028,7 +7033,7 @@ func (vm *vm) setPrivateProp(base Value, name unistring.String, typ *privateEnvT
 	if penv != nil {
 		if isMethod {
 			v := penv.methods[idx]
-			if prop, ok := v.(*valueProperty); ok {
+			if prop, ok := asProp(v); ok {
 				if prop.setterFunc != nil {
 					prop.set(base, val)
 				} else {

@@ -1035,3 +1035,29 @@ Codex Sol が見つけて本PRで修正した実際の落とし穴が1件ある�
 - 時間の goja 比は今回の実行で x1.24（共有VMのノイズ）
 - Test262: PASS 39,243 / FAIL 0
 - Codex Sol レビュー: Medium 指摘1件（上記 gomap_reflect の素通し。残置＋テストで固定して対応）、他の指摘なし
+
+## 値表現の段階5a: VM ホットパスの型スイッチ・アサーション置換（Issue #37）
+
+段階5は段階3・4が残した vm.go / vm_numeric.go が対象。監査済みの型スイッチ・アサーション133件（vm.go 128件、vm_numeric.go 5件）のうち125件を、段階1のアクセサ（asObject / asInt / asFloat / asProp / asBigInt）、kindOf スイッチ（toNumeric、_typeof、isIntOrFloat）、述語（isEmptyValue / isNullishValue）へ置換した。repr_guard_test.go のアサーション表記ラチェットは 262 → 144 に下がる。
+
+実装メモ: Claude Code Sonnet がセッション上限に達したため、段階4で記録した定石のフォールバックとして、監督側が決定的 AST 書き換えツール（comma-ok アサーションのみ、意味論同一）＋型スイッチ37件の手作業書き換えで適用し、監査の再実行・ビルド・全テスト・Test262 で検証した。
+
+残置（vm.go の表記8件、理由つき）:
+- toCallee のスイッチ: kindOf では memberUnresolved と valueUnresolved を区別できず（どちらも kindUnresolved）、asUnresolved アクセサもない。joptc/joptdelc/joptdelcP/_typeof の書き換えも同じ理由で memberUnresolved の正確なアサーションを残している
+- `o.self.(type)` スイッチ2件: Value ではなく objectImpl のスイッチ
+- concatStrings（スイッチ＋アサーション3件）: 具体的な文字列表現（*importedString / *concatString）の取り出しには段階1のアクセサがない
+- exceptionFromValue のスイッチ: オペランドは Value ではなく interface{}
+- _pushArrayItem / _pushArraySpread: パニックするアサーション自体がコンパイラ不変条件の検査（Codex Sol の Low 指摘で対応）
+
+計測中に見つけて差し戻した罠が2つある:
+- asString は *concatString を平坦化し unicodeString を包み直すため、addValues・cmp・callEval の文字列オペランドは素の .(String) アサーションのままにした（asString 化すると StringConcat で +111k、Sorting で +4k の allocs/op。差し戻し後は基準線どおり）。段階6では素の String を返すアクセサがこれらのサイトに必要
+- cmp の identical() には、非ボックス化した float ではなくボックス済みの px/py 自体を渡す（再ボックス化の回避）
+
+ミューテーションテスト: 書き換え箇所への mutant 6件のうち5件はユニットテストで検出。6件目（negValue の int 分岐の符号反転除去）はユニットテストでも Test262 でも検出できなかったため、安全網テスト TestStage5NegValueSafetyNet を追加して検出可能にした。
+
+結果（`just bench`、全16本の合計。基準線は段階4完了時点の main 9d9f693）:
+
+- jswani の allocs/op: 14,360,602 → 14,360,571（合計 -31。ホットパス対象の Mandelbrot / FannkuchRedux / NBody / SpectralNorm / Recursive はいずれも完全一致で不変）
+- 時間の goja 比は今回の実行で x1.33（共有VMのノイズ）
+- Test262: PASS 39,243 / FAIL 0
+- Codex Sol レビュー: Low 指摘1件（上記 _pushArrayItem のパニック型。アサーション残置で対応）、他の指摘なし
