@@ -55,4 +55,25 @@ func ResetOpCounts() {
 	opcount.mu.Lock()
 	opcount.counts = nil
 	opcount.mu.Unlock()
+	atomic.StoreUint64(&newFastCount, 0)
+	atomic.StoreUint64(&ctxSlimCount, 0)
+}
+
+// Call-path counters for Issue #35: how many `new` expressions took the
+// VM-internal _newCall fast path, and how many calls entered through
+// pushCtxSlim. They prove the fast paths are actually exercised (the
+// Issue #34 lesson), which instruction counts alone cannot show.
+var newFastCount, ctxSlimCount uint64
+
+func countNewFast() {
+	atomic.AddUint64(&newFastCount, 1)
+}
+
+func countCtxSlim() {
+	atomic.AddUint64(&ctxSlimCount, 1)
+}
+
+// CallPathCounts returns the current call-path counter values.
+func CallPathCounts() (newFast, ctxSlim uint64) {
+	return atomic.LoadUint64(&newFastCount), atomic.LoadUint64(&ctxSlimCount)
 }

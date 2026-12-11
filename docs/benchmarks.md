@@ -812,3 +812,78 @@ the total advance is 1 + skip — and two Medium notes (branch
 targets into skipped positions, error-pc/profiler observability)
 that are documented invariants of the design above. Test262
 stays at PASS 39,243 / FAIL 0.
+
+## Thirteenth speedup pass: function-call overhead (Issue #35)
+
+[Japanese version](benchmarks-ja.md)
+
+Profiling before the change (recorded on Issue #35):
+Recursive makes 385,894 calls per run, and the call entry/exit
+(call + vmCall + pushCtx + _ret + popCtx) accounts for roughly
+30% of its CPU; allocations are only 148/op, so the target is
+fixed cost, not allocation. BinaryTrees makes 271,718 ordinary
+calls plus 135,854 `new` expressions, and those went through
+the Go-side Construct -> __call path (argument restacking, a
+try frame, a sentinel frame and a nested runTryInner loop)
+instead of staying inside the VM.
+
+Two changes:
+
+1. **A VM-internal construct path for plain functions**
+   (`_newCall` / `_newFixup`). When the callee of a `new`
+   expression is a plain function (an exact `*funcObject` type
+   assertion), the instance is created exactly as construct()
+   does and the stack is arranged as [callee, this, args...],
+   entering the body through a vmCall-shaped entry. The rule
+   "a non-Object return value yields the instance" is applied
+   by `_newFixup` in the caller right after _ret, reading the
+   `this` slot (which no enterFunc variant ever overwrites).
+   Classes, generators, async functions, methods, native
+   functions, bound functions, proxies and variadic `new` keep
+   the existing path.
+2. **A slim pushCtx.** For plain functions whose Program
+   provably never touches the numeric slot state (fusedTmp /
+   slotGen) — `Program.noNumSlots`: numTmpDepth == 0 and a
+   non-dynamic scope — pushCtx skips the slice swap, pool
+   handling and slot-epoch allocation (`pushCtxSlim`), and
+   popCtx skips the pool blocks for slim frames. saveCtx /
+   restoreCtx are unchanged, so exception unwinding and epoch
+   monotonicity are preserved.
+
+Proof the paths are taken (opcount call-path counters,
+deterministic): BinaryTrees newFast = 135,854 (every `new`
+takes the fast path), ctxSlim = 271,709; Recursive ctxSlim =
+385,891 (nearly every call). Constructors with numeric bodies
+and itemCheck (which uses numeric mode) correctly stay off
+the slim path.
+
+Wall clock (alternating runs against base b2dd4a2, medians;
+shared VM, so indicative): BinaryTrees about -9 to -12%,
+allocs 679,456 -> 543,601 (-20.0%, exactly one allocation per
+construction — the extra allocation of the __call route).
+Recursive about -3% (same direction in all three rounds but
+small; a call micro-benchmark also shows only about -2 to
+-4%, i.e. the ctx swap is only part of the per-call fixed
+cost). A constructor micro-benchmark improves about -15 to
+-24%. The all-16 totals from `just bench` are recorded on
+Issue #5.
+
+Correctness: `jswani/tests/call_fastpath_test.go` adds 32
+semantic tests (return-value Object override, prototype
+replacement and non-object fallback, new.target including
+through a nested arrow function, throwing constructors and
+stack traces, arguments, class / generator / async / native /
+bound constructors, numeric<->plain mutual, sibling and
+recursive calls, exceptions across slim frames, and stack
+overflow under SetMaxCallStackSize). Mutation testing killed
+4 of 5 mutants (dropping _newFixup's Object check, dropping
+the newTarget assignment, disabling slim — caught by the
+counters — and removing pushCtxSlim's overflow check —
+caught by test timeout). The surviving mutant (dropping the
+isDynamic condition from noNumSlots) was analysed: dynamic
+-scope code never emits slot instructions (its own fused use
+raises fusedDepthMax and disables slim), and eval'd code is
+itself compiled as dynamic, so the guarded path appears
+unreachable; the condition stays as defence in depth. Codex
+Sol review raised no correctness findings. Test262 stays at
+PASS 39,243 / FAIL 0.

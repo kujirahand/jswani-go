@@ -1772,6 +1772,7 @@ func (e *compiledFunctionLiteral) compile() (prg *Program, name unistring.String
 
 	stashSize, stackSize := s.finaliseVarAlloc(0)
 	e.c.p.numTmpDepth = e.c.fusedDepthMax
+	e.c.p.noNumSlots = e.c.fusedDepthMax == 0 && !s.isDynamic()
 	e.c.p.fuseNumericOps()
 
 	if needInitThis && (!s.argsInStash || firstForwardRef != -1 || stackSize > 0) {
@@ -2487,7 +2488,7 @@ func (e *compiledNewExpr) emitGetter(putOnStack bool) {
 	if e.isVariadic {
 		e.c.emit(newVariadic, endVariadic)
 	} else {
-		e.c.emit(_new(len(e.args)))
+		e.c.emit(_newCall(len(e.args)), newFixup)
 	}
 	if !putOnStack {
 		e.c.emit(pop)
