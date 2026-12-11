@@ -20,6 +20,9 @@ coverage.xml
 *.coverprofile
 profile.cov
 
+# ECMAScript Test262 test suite (downloaded by `just test262-fetch`)
+jswani/testdata/test262/
+
 # Dependency directories (remove the comment below to include it)
 # vendor/
 
