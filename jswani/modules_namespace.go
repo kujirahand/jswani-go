@@ -130,7 +130,7 @@ func (no *namespaceObject) hasOwnPropertyStr(name unistring.String) bool {
 
 func (no *namespaceObject) getStr(name unistring.String, receiver Value) Value {
 	prop := no.getOwnPropStr(name)
-	if prop, ok := prop.(*valueProperty); ok {
+	if prop, ok := asProp(prop); ok {
 		if isEmptyValue(receiver) {
 			return prop.get(no.val)
 		}

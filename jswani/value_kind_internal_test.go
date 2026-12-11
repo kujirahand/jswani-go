@@ -254,3 +254,55 @@ func TestValueKindIdentical(t *testing.T) {
 		}()
 	}
 }
+
+// TestPublicValuePredicates pins the exported IsNumber / IsString /
+// IsBigInt helpers. Stage 3c rewrote them on top of kindOf and the
+// accessors; they have no in-repo callers (they are public API for
+// embedders), so no JS-level test can detect a regression in them —
+// a mutant dropping kindFloat from IsNumber survived the whole
+// suite including Test262 before this test existed.
+func TestPublicValuePredicates(t *testing.T) {
+	if !IsNumber(valueInt(1)) || !IsNumber(valueFloat(1.5)) {
+		t.Error("IsNumber must accept int and float")
+	}
+	for _, v := range []Value{_undefined, _null, valueTrue, asciiString("1"), NewSymbol("s"), (*valueBigInt)(big.NewInt(1))} {
+		if IsNumber(v) {
+			t.Errorf("IsNumber(%T) = true, want false", v)
+		}
+	}
+	if !IsString(asciiString("a")) || !IsString(unicodeString{0x3042}) {
+		t.Error("IsString must accept ascii and unicode strings")
+	}
+	if IsString(valueInt(1)) || IsString(_null) {
+		t.Error("IsString must reject non-strings")
+	}
+	if !IsBigInt((*valueBigInt)(big.NewInt(1))) || IsBigInt(valueInt(1)) {
+		t.Error("IsBigInt must accept only *valueBigInt")
+	}
+}
+
+// TestToPropertyKeyYieldMarker pins the one place where kindOf is wider
+// than the original type switch in stage 3c: *yieldMarker embeds
+// valueNull, so kindOf reports kindNull, but the original toPropertyKey
+// type switch did not list *yieldMarker and sent it through ToString().
+// The kindNull case in toPropertyKey therefore re-checks with
+// isNullValue (an exact dynamic-type comparison). A Codex Sol review
+// flagged this; the same review's related claims about
+// valueNull.SameAs/Equals and checkObjectCoercible were checked and do
+// not apply, because isNullValue/isUndefinedValue are interface ==
+// comparisons against the sentinels and already reject *yieldMarker.
+func TestToPropertyKeyYieldMarker(t *testing.T) {
+	var ym Value = &yieldMarker{}
+	if isNullValue(ym) || isUndefinedValue(ym) {
+		t.Error("the sentinel predicates must reject *yieldMarker")
+	}
+	if _null.SameAs(ym) || _null.StrictEquals(ym) || _null.Equals(ym) {
+		t.Error("valueNull comparisons against *yieldMarker must all be false")
+	}
+	if got := toPropertyKey(ym); got.String() != "null" {
+		t.Errorf("toPropertyKey(yieldMarker) = %#v, want the ToString() form \"null\"", got)
+	}
+	if got := toPropertyKey(_null); !identical(got, _null) {
+		t.Errorf("toPropertyKey(_null) should return _null itself, got %#v", got)
+	}
+}

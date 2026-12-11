@@ -1075,3 +1075,50 @@ stage 3a2):
   proxy asString site did not regress ObjectAccess).
 - Wall-clock goja ratio x1.26 in this run (shared-VM noise).
 - Test262: PASS 39,243 / FAIL 0.
+
+## Value representation stage 3c: runtime layer and value.go (issue #37)
+
+The last stage-3 layer: `runtime.go`, `value.go`, `compiler.go`,
+`compiler_expr.go` and `modules_namespace.go` — all 82 audited
+sites replaced, no residuals in this layer. The
+assertion-spelling ratchet drops from 344 to 262. What remains
+of the 613 pre-stage-3 spellings is: vm.go / vm_numeric.go (133,
+stage 5), the accessors' own bodies in value_kind.go (36), type
+switches on non-Value operands (compiler AST switches, object
+`self` switches), and the documented residuals of stages
+3a1-3b.
+
+One real trap, found by Codex Sol and fixed in this PR:
+`toPropertyKey` was rewritten to a `kindOf` switch, but
+`*yieldMarker` embeds `valueNull`, so it reports kindNull even
+though the original type switch did not list it and sent it
+through `ToString()`. The kindNull case now re-checks with
+`isNullValue` (an exact dynamic-type comparison), restoring
+exact equivalence; `TestToPropertyKeyYieldMarker` pins it. The
+same review claimed the same problem for
+`valueNull.SameAs`/`Equals` and `checkObjectCoercible`; those
+were verified not to apply, because
+`isNullValue`/`isUndefinedValue` are interface `==` comparisons
+against the sentinels and already reject `*yieldMarker`
+(empirically confirmed, and pinned by the same test).
+
+Mutation testing: 3 mutants. The valueInt.Equals float
+inversion was killed by the full suite. Adding kindConcat to
+toPropertyKey's self-returning set turned out to be an
+equivalent mutant, not a coverage gap (a concatString's
+ToString() returns itself, so both forms return the same
+value). Dropping kindFloat from the exported `IsNumber` helper
+survived everything — it has no in-repo callers, being public
+API for embedders — so `TestPublicValuePredicates` now pins
+`IsNumber` / `IsString` / `IsBigInt` directly, and the mutant
+is killed.
+
+Results (`just bench`, 16 programs, totals; baseline = after
+stage 3b):
+
+- jswani allocs/op: 14,390,472 -> 14,390,466 (-6, noise; no
+  benchmark moved by more than 50).
+- Wall-clock goja ratio x1.30 in this run (shared-VM noise).
+- Test262: PASS 39,243 / FAIL 0.
+- Codex Sol: the yieldMarker finding above (addressed); the
+  two refuted claims are recorded here and in the test comment.

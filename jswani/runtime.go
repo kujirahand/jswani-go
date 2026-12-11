@@ -434,7 +434,7 @@ func (e *Exception) Value() Value {
 }
 
 func (e *Exception) Unwrap() error {
-	if obj, ok := e.val.(*Object); ok {
+	if obj, ok := asObject(e.val); ok {
 		if obj.runtime.getGoError().self.hasInstance(obj) {
 			if val := obj.Get("value"); !isEmptyValue(val) {
 				e1, _ := val.Export().(error)
@@ -572,7 +572,7 @@ func (r *Runtime) NewTypeError(args ...interface{}) *Object {
 }
 
 func (r *Runtime) NewGoError(err error) *Object {
-	e := r.newError(r.getGoError(), err.Error()).(*Object)
+	e, _ := asObject(r.newError(r.getGoError(), err.Error()))
 	e.Set("value", err)
 	return e
 }
@@ -717,7 +717,7 @@ func (r *Runtime) newNativeConstructor(call func(ConstructorCall) *Object, name 
 	}
 
 	f.f = func(c FunctionCall) Value {
-		thisObj, _ := c.This.(*Object)
+		thisObj, _ := asObject(c.This)
 		if thisObj != nil {
 			res := call(ConstructorCall{
 				This:      thisObj,
@@ -908,17 +908,20 @@ func (r *Runtime) newPrimitiveObject(value Value, proto *Object, class string) *
 
 func (r *Runtime) builtin_Number(call FunctionCall) Value {
 	if len(call.Arguments) > 0 {
-		switch t := call.Arguments[0].(type) {
-		case *Object:
+		arg := call.Arguments[0]
+		switch kindOf(arg) {
+		case kindObject:
+			t, _ := asObject(arg)
 			primValue := t.toPrimitiveNumber()
-			if bigint, ok := primValue.(*valueBigInt); ok {
+			if bigint, ok := asBigInt(primValue); ok {
 				return bigint.numberValue()
 			}
 			return primValue.ToNumber()
-		case *valueBigInt:
+		case kindBigInt:
+			t, _ := asBigInt(arg)
 			return t.numberValue()
 		default:
-			return t.ToNumber()
+			return arg.ToNumber()
 		}
 	} else {
 		return valueInt(0)
@@ -928,18 +931,21 @@ func (r *Runtime) builtin_Number(call FunctionCall) Value {
 func (r *Runtime) builtin_newNumber(args []Value, proto *Object) *Object {
 	var v Value
 	if len(args) > 0 {
-		switch t := args[0].(type) {
-		case *Object:
+		arg := args[0]
+		switch kindOf(arg) {
+		case kindObject:
+			t, _ := asObject(arg)
 			primValue := t.toPrimitiveNumber()
-			if bigint, ok := primValue.(*valueBigInt); ok {
+			if bigint, ok := asBigInt(primValue); ok {
 				v = bigint.numberValue()
 			} else {
 				v = primValue.ToNumber()
 			}
-		case *valueBigInt:
+		case kindBigInt:
+			t, _ := asBigInt(arg)
 			v = t.numberValue()
 		default:
-			v = t.ToNumber()
+			v = arg.ToNumber()
 		}
 	} else {
 		v = intToValue(0)
@@ -1036,7 +1042,7 @@ func (r *Runtime) builtin_eval(call FunctionCall) Value {
 	if len(call.Arguments) == 0 {
 		return _undefined
 	}
-	if str, ok := call.Arguments[0].(String); ok {
+	if str, ok := asString(call.Arguments[0]); ok {
 		return r.eval(str, false, false)
 	}
 	return call.Arguments[0]
@@ -1072,20 +1078,18 @@ func (r *Runtime) toCallable(v Value) func(FunctionCall) Value {
 }
 
 func (r *Runtime) checkObjectCoercible(v Value) {
-	switch v.(type) {
-	case valueUndefined, valueNull:
+	if isUndefinedValue(v) || isNullValue(v) {
 		r.typeErrorResult(true, "Value is not object coercible")
 	}
 }
 
 func toInt8(v Value) int8 {
 	v = v.ToNumber()
-	if i, ok := v.(valueInt); ok {
+	if i, ok := asInt(v); ok {
 		return int8(i)
 	}
 
-	if f, ok := v.(valueFloat); ok {
-		f := float64(f)
+	if f, ok := asFloat(v); ok {
 		if !math.IsNaN(f) && !math.IsInf(f, 0) {
 			return int8(int64(f))
 		}
@@ -1095,12 +1099,11 @@ func toInt8(v Value) int8 {
 
 func toUint8(v Value) uint8 {
 	v = v.ToNumber()
-	if i, ok := v.(valueInt); ok {
+	if i, ok := asInt(v); ok {
 		return uint8(i)
 	}
 
-	if f, ok := v.(valueFloat); ok {
-		f := float64(f)
+	if f, ok := asFloat(v); ok {
 		if !math.IsNaN(f) && !math.IsInf(f, 0) {
 			return uint8(int64(f))
 		}
@@ -1110,7 +1113,7 @@ func toUint8(v Value) uint8 {
 
 func toUint8Clamp(v Value) uint8 {
 	v = v.ToNumber()
-	if i, ok := v.(valueInt); ok {
+	if i, ok := asInt(v); ok {
 		if i < 0 {
 			return 0
 		}
@@ -1120,8 +1123,7 @@ func toUint8Clamp(v Value) uint8 {
 		return 255
 	}
 
-	if num, ok := v.(valueFloat); ok {
-		num := float64(num)
+	if num, ok := asFloat(v); ok {
 		if !math.IsNaN(num) {
 			if num < 0 {
 				return 0
@@ -1149,12 +1151,11 @@ func toUint8Clamp(v Value) uint8 {
 
 func toInt16(v Value) int16 {
 	v = v.ToNumber()
-	if i, ok := v.(valueInt); ok {
+	if i, ok := asInt(v); ok {
 		return int16(i)
 	}
 
-	if f, ok := v.(valueFloat); ok {
-		f := float64(f)
+	if f, ok := asFloat(v); ok {
 		if !math.IsNaN(f) && !math.IsInf(f, 0) {
 			return int16(int64(f))
 		}
@@ -1185,48 +1186,47 @@ func floatToUint32(f float64) uint32 {
 
 func toUint16(v Value) uint16 {
 	v = v.ToNumber()
-	if i, ok := v.(valueInt); ok {
+	if i, ok := asInt(v); ok {
 		return uint16(i)
 	}
 
-	if f, ok := v.(valueFloat); ok {
-		return uint16(floatToUint32(float64(f)))
+	if f, ok := asFloat(v); ok {
+		return uint16(floatToUint32(f))
 	}
 	return 0
 }
 
 func toInt32(v Value) int32 {
 	v = v.ToNumber()
-	if i, ok := v.(valueInt); ok {
+	if i, ok := asInt(v); ok {
 		return int32(i)
 	}
 
-	if f, ok := v.(valueFloat); ok {
-		return int32(floatToUint32(float64(f)))
+	if f, ok := asFloat(v); ok {
+		return int32(floatToUint32(f))
 	}
 	return 0
 }
 
 func toUint32(v Value) uint32 {
 	v = v.ToNumber()
-	if i, ok := v.(valueInt); ok {
+	if i, ok := asInt(v); ok {
 		return uint32(i)
 	}
 
-	if f, ok := v.(valueFloat); ok {
-		return floatToUint32(float64(f))
+	if f, ok := asFloat(v); ok {
+		return floatToUint32(f)
 	}
 	return 0
 }
 
 func toInt64(v Value) int64 {
 	v = v.ToNumber()
-	if i, ok := v.(valueInt); ok {
-		return int64(i)
+	if i, ok := asInt(v); ok {
+		return i
 	}
 
-	if f, ok := v.(valueFloat); ok {
-		f := float64(f)
+	if f, ok := asFloat(v); ok {
 		if !math.IsNaN(f) && !math.IsInf(f, 0) {
 			return int64(f)
 		}
@@ -1236,12 +1236,11 @@ func toInt64(v Value) int64 {
 
 func toUint64(v Value) uint64 {
 	v = v.ToNumber()
-	if i, ok := v.(valueInt); ok {
+	if i, ok := asInt(v); ok {
 		return uint64(i)
 	}
 
-	if f, ok := v.(valueFloat); ok {
-		f := float64(f)
+	if f, ok := asFloat(v); ok {
 		if !math.IsNaN(f) && !math.IsInf(f, 0) {
 			return uint64(int64(f))
 		}
@@ -1251,12 +1250,11 @@ func toUint64(v Value) uint64 {
 
 func toInt(v Value) int {
 	v = v.ToNumber()
-	if i, ok := v.(valueInt); ok {
+	if i, ok := asInt(v); ok {
 		return int(i)
 	}
 
-	if f, ok := v.(valueFloat); ok {
-		f := float64(f)
+	if f, ok := asFloat(v); ok {
 		if !math.IsNaN(f) && !math.IsInf(f, 0) {
 			return int(f)
 		}
@@ -1266,12 +1264,11 @@ func toInt(v Value) int {
 
 func toUint(v Value) uint {
 	v = v.ToNumber()
-	if i, ok := v.(valueInt); ok {
+	if i, ok := asInt(v); ok {
 		return uint(i)
 	}
 
-	if f, ok := v.(valueFloat); ok {
-		f := float64(f)
+	if f, ok := asFloat(v); ok {
 		if !math.IsNaN(f) && !math.IsInf(f, 0) {
 			return uint(int64(f))
 		}
@@ -1304,26 +1301,28 @@ func toLength(v Value) int64 {
 func (r *Runtime) toLengthUint32(v Value) uint32 {
 	var intVal int64
 repeat:
-	switch num := v.(type) {
-	case valueInt:
-		intVal = int64(num)
-	case valueFloat:
+	switch kindOf(v) {
+	case kindInt:
+		num, _ := asInt(v)
+		intVal = num
+	case kindFloat:
+		num, _ := asFloat(v)
 		if !isFloatZeroValue(v) {
-			if i, ok := floatToInt(float64(num)); ok {
+			if i, ok := floatToInt(num); ok {
 				intVal = i
 			} else {
 				goto fail
 			}
 		}
-	case String:
+	case kindASCII, kindUnicode, kindConcat, kindImported:
+		num, _ := asString(v)
 		v = num.ToNumber()
 		goto repeat
 	default:
 		// Legacy behaviour as specified in https://tc39.es/ecma262/#sec-arraysetlength (see the note)
 		n2 := toUint32(v)
 		n1 := v.ToNumber()
-		if f, ok := n1.(valueFloat); ok {
-			f := float64(f)
+		if f, ok := asFloat(n1); ok {
 			if f != 0 || !math.Signbit(f) {
 				goto fail
 			}
@@ -2207,7 +2206,7 @@ func (r *Runtime) toReflectValue(v Value, dst reflect.Value, ctx *objectExportCt
 	}
 
 	if typ == typeObject {
-		if obj, ok := v.(*Object); ok {
+		if obj, ok := asObject(v); ok {
 			dst.Set(reflect.ValueOf(obj))
 			return nil
 		}
@@ -2253,7 +2252,7 @@ func (r *Runtime) toReflectValue(v Value, dst reflect.Value, ctx *objectExportCt
 	}
 
 	if typ == typeTime {
-		if obj, ok := v.(*Object); ok {
+		if obj, ok := asObject(v); ok {
 			if d, ok := obj.self.(*dateObject); ok {
 				dst.Set(reflect.ValueOf(d.time()))
 				return nil
@@ -2313,7 +2312,7 @@ func (r *Runtime) toReflectValue(v Value, dst reflect.Value, ctx *objectExportCt
 		dst.Set(reflect.ValueOf(toFloat32(v)).Convert(typ))
 		return nil
 	case reflect.Slice, reflect.Array:
-		if o, ok := v.(*Object); ok {
+		if o, ok := asObject(v); ok {
 			if v, exists := ctx.getTyped(o, typ); exists {
 				dst.Set(reflect.ValueOf(v))
 				return nil
@@ -2321,7 +2320,7 @@ func (r *Runtime) toReflectValue(v Value, dst reflect.Value, ctx *objectExportCt
 			return o.self.exportToArrayOrSlice(dst, typ, ctx)
 		}
 	case reflect.Map:
-		if o, ok := v.(*Object); ok {
+		if o, ok := asObject(v); ok {
 			if v, exists := ctx.getTyped(o, typ); exists {
 				dst.Set(reflect.ValueOf(v))
 				return nil
@@ -2329,7 +2328,7 @@ func (r *Runtime) toReflectValue(v Value, dst reflect.Value, ctx *objectExportCt
 			return o.self.exportToMap(dst, typ, ctx)
 		}
 	case reflect.Struct:
-		if o, ok := v.(*Object); ok {
+		if o, ok := asObject(v); ok {
 			t := reflect.PointerTo(typ)
 			if v, exists := ctx.getTyped(o, t); exists {
 				dst.Set(reflect.ValueOf(v).Elem())
@@ -2367,7 +2366,7 @@ func (r *Runtime) toReflectValue(v Value, dst reflect.Value, ctx *objectExportCt
 			return nil
 		}
 	case reflect.Ptr:
-		if o, ok := v.(*Object); ok {
+		if o, ok := asObject(v); ok {
 			if v, exists := ctx.getTyped(o, typ); exists {
 				dst.Set(reflect.ValueOf(v))
 				return nil
@@ -2420,7 +2419,7 @@ func (r *Runtime) wrapJSFunc(fn Callable, typ reflect.Type) func(args []reflect.
 		if err != nil {
 			if numOut > 0 && typ.Out(numOut-1) == reflectTypeError {
 				if ex, ok := err.(*Exception); ok {
-					if exo, ok := ex.val.(*Object); ok {
+					if exo, ok := asObject(ex.val); ok {
 						if v := exo.self.getStr("value", nil); !isEmptyValue(v) {
 							if v.ExportType().AssignableTo(reflectTypeError) {
 								err = v.Export().(error)
@@ -2600,7 +2599,7 @@ type Callable func(this Value, args ...Value) (Value, error)
 // Note, for classes this returns a callable and a 'true', however calling it will always result in a TypeError.
 // For classes use AssertConstructor().
 func AssertFunction(v Value) (Callable, bool) {
-	if obj, ok := v.(*Object); ok {
+	if obj, ok := asObject(v); ok {
 		if f, ok := obj.self.assertCallable(); ok {
 			return func(this Value, args ...Value) (ret Value, err error) {
 				err = obj.runtime.runWrapped(func() {
@@ -2622,7 +2621,7 @@ type Constructor func(newTarget *Object, args ...Value) (*Object, error)
 
 // AssertConstructor checks if the Value is a constructor and returns a Constructor.
 func AssertConstructor(v Value) (Constructor, bool) {
-	if obj, ok := v.(*Object); ok {
+	if obj, ok := asObject(v); ok {
 		if ctor := obj.self.assertConstructor(); ctor != nil {
 			return func(newTarget *Object, args ...Value) (ret *Object, err error) {
 				err = obj.runtime.runWrapped(func() {
@@ -2673,8 +2672,8 @@ func IsNull(v Value) bool {
 
 // IsNaN returns true if the supplied value is NaN.
 func IsNaN(v Value) bool {
-	f, ok := v.(valueFloat)
-	return ok && math.IsNaN(float64(f))
+	f, ok := asFloat(v)
+	return ok && math.IsNaN(f)
 }
 
 // IsInfinity returns true if the supplied is (+/-)Infinity
@@ -2683,8 +2682,8 @@ func IsInfinity(v Value) bool {
 }
 
 func IsNumber(v Value) bool {
-	switch v.(type) {
-	case valueInt, valueFloat:
+	switch kindOf(v) {
+	case kindInt, kindFloat:
 		return true
 	default:
 		return false
@@ -2692,12 +2691,12 @@ func IsNumber(v Value) bool {
 }
 
 func IsBigInt(v Value) bool {
-	_, ok := v.(*valueBigInt)
+	_, ok := asBigInt(v)
 	return ok
 }
 
 func IsString(v Value) bool {
-	_, ok := v.(String)
+	_, ok := asString(v)
 	return ok
 }
 
@@ -2750,7 +2749,7 @@ func (r *Runtime) try(f func()) error {
 }
 
 func (r *Runtime) toObject(v Value, args ...interface{}) *Object {
-	if obj, ok := v.(*Object); ok {
+	if obj, ok := asObject(v); ok {
 		return obj
 	}
 	if len(args) > 0 {
@@ -2822,10 +2821,17 @@ func createDataPropertyOrThrow(o *Object, p Value, v Value) {
 // path, *Symbol -> symbol path, anything else -> .string()).
 // *concatString is deliberately excluded: its ToString() may return its left operand rather than itself.
 func toPropertyKey(key Value) Value {
-	switch key.(type) {
-	case valueInt, valueFloat, valueBool, valueNull, valueUndefined, *valueBigInt, *Symbol,
-		asciiString, unicodeString, *importedString:
+	switch kindOf(key) {
+	case kindInt, kindFloat, kindBool, kindUndefined, kindBigInt, kindSymbol,
+		kindASCII, kindUnicode, kindImported:
 		return key
+	case kindNull:
+		// kindNull also matches *yieldMarker (it embeds valueNull), which
+		// the original type switch did not list; only a genuine valueNull
+		// is returned as-is, anything else takes the ToString path.
+		if isNullValue(key) {
+			return key
+		}
 	}
 	return key.ToString()
 }
@@ -2968,7 +2974,7 @@ func (r *Runtime) createAsyncFromSyncIterator(syncIter *iteratorRecord) *iterato
 	syncNext := syncIter.next
 
 	toIterResult := func(v Value) *Object {
-		if o, ok := v.(*Object); ok {
+		if o, ok := asObject(v); ok {
 			return o
 		}
 		panic(r.NewTypeError("iterator result is not an object"))
@@ -3214,7 +3220,7 @@ func isArray(object *Object) bool {
 }
 
 func isRegexp(v Value) bool {
-	if o, ok := v.(*Object); ok {
+	if o, ok := asObject(v); ok {
 		matcher := o.self.getSym(SymMatch, nil)
 		if !isEmptyValue(matcher) && !isUndefinedValue(matcher) {
 			return matcher.ToBoolean()
@@ -3535,7 +3541,7 @@ func strToIdx64(s unistring.String) int64 {
 }
 
 func assertCallable(v Value) (func(FunctionCall) Value, bool) {
-	if obj, ok := v.(*Object); ok {
+	if obj, ok := asObject(v); ok {
 		return obj.self.assertCallable()
 	}
 	return nil, false
@@ -3556,7 +3562,7 @@ func (r *Runtime) getPrototypeFromCtor(newTarget, defCtor, defProto *Object) *Ob
 		return defProto
 	}
 	proto := newTarget.self.getStr("prototype", nil)
-	if obj, ok := proto.(*Object); ok {
+	if obj, ok := asObject(proto); ok {
 		return obj
 	}
 	r.checkFunctionRealm(newTarget)
