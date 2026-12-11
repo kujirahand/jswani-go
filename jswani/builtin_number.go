@@ -53,7 +53,7 @@ func (r *Runtime) numberproto_toString(call FunctionCall) Value {
 			}
 		}
 		if t == r.global.NumberPrototype {
-			return asciiString("0")
+			return valStr(asciiString("0"))
 		}
 	}
 	if isEmptyValue(numVal) {
@@ -73,22 +73,22 @@ func (r *Runtime) numberproto_toString(call FunctionCall) Value {
 	num := numVal.ToFloat()
 
 	if math.IsNaN(num) {
-		return stringNaN
+		return valStr(stringNaN)
 	}
 
 	if math.IsInf(num, 1) {
-		return stringInfinity
+		return valStr(stringInfinity)
 	}
 
 	if math.IsInf(num, -1) {
-		return stringNegInfinity
+		return valStr(stringNegInfinity)
 	}
 
 	if radix == 10 {
-		return asciiString(fToStr(num, ftoa.ModeStandard, 0))
+		return valStr(asciiString(fToStr(num, ftoa.ModeStandard, 0)))
 	}
 
-	return asciiString(ftoa.FToBaseStr(num, radix))
+	return valStr(asciiString(ftoa.FToBaseStr(num, radix)))
 }
 
 func (r *Runtime) numberproto_toFixed(call FunctionCall) Value {
@@ -99,9 +99,9 @@ func (r *Runtime) numberproto_toFixed(call FunctionCall) Value {
 		panic(r.newError(r.getRangeError(), "toFixed() precision must be between 0 and 100"))
 	}
 	if math.IsNaN(num) {
-		return stringNaN
+		return valStr(stringNaN)
 	}
-	return asciiString(fToStr(num, ftoa.ModeFixed, int(prec)))
+	return valStr(asciiString(fToStr(num, ftoa.ModeFixed, int(prec))))
 }
 
 func (r *Runtime) numberproto_toExponential(call FunctionCall) Value {
@@ -109,51 +109,51 @@ func (r *Runtime) numberproto_toExponential(call FunctionCall) Value {
 	precVal := call.Argument(0)
 	var prec int64
 	if isUndefinedValue(precVal) {
-		return asciiString(fToStr(num, ftoa.ModeStandardExponential, 0))
+		return valStr(asciiString(fToStr(num, ftoa.ModeStandardExponential, 0)))
 	} else {
 		prec = precVal.ToInteger()
 	}
 
 	if math.IsNaN(num) {
-		return stringNaN
+		return valStr(stringNaN)
 	}
 	if math.IsInf(num, 1) {
-		return stringInfinity
+		return valStr(stringInfinity)
 	}
 	if math.IsInf(num, -1) {
-		return stringNegInfinity
+		return valStr(stringNegInfinity)
 	}
 
 	if prec < 0 || prec > 100 {
 		panic(r.newError(r.getRangeError(), "toExponential() precision must be between 0 and 100"))
 	}
 
-	return asciiString(fToStr(num, ftoa.ModeExponential, int(prec+1)))
+	return valStr(asciiString(fToStr(num, ftoa.ModeExponential, int(prec+1))))
 }
 
 func (r *Runtime) numberproto_toPrecision(call FunctionCall) Value {
 	numVal := r.toNumber(call.This)
 	precVal := call.Argument(0)
 	if isUndefinedValue(precVal) {
-		return numVal.toString()
+		return valStr(numVal.toString())
 	}
 	num := numVal.ToFloat()
 	prec := precVal.ToInteger()
 
 	if math.IsNaN(num) {
-		return stringNaN
+		return valStr(stringNaN)
 	}
 	if math.IsInf(num, 1) {
-		return stringInfinity
+		return valStr(stringInfinity)
 	}
 	if math.IsInf(num, -1) {
-		return stringNegInfinity
+		return valStr(stringNegInfinity)
 	}
 	if prec < 1 || prec > 100 {
 		panic(r.newError(r.getRangeError(), "toPrecision() precision must be between 1 and 100"))
 	}
 
-	return asciiString(fToStr(num, ftoa.ModePrecision, int(prec)))
+	return valStr(asciiString(fToStr(num, ftoa.ModePrecision, int(prec))))
 }
 
 func (r *Runtime) number_isFinite(call FunctionCall) Value {
@@ -206,7 +206,7 @@ func createNumberProtoTemplate() *objectTemplate {
 		return r.global.ObjectPrototype
 	}
 
-	t.putStr("constructor", func(r *Runtime) Value { return valueProp(r.getNumber(), true, false, true) })
+	t.putStr("constructor", func(r *Runtime) Value { return valueProp(valObj(r.getNumber()), true, false, true) })
 
 	t.putStr("toExponential", func(r *Runtime) Value { return r.methodProp(r.numberproto_toExponential, "toExponential", 1) })
 	t.putStr("toFixed", func(r *Runtime) Value { return r.methodProp(r.numberproto_toFixed, "toFixed", 1) })
@@ -263,23 +263,27 @@ func createNumberTemplate() *objectTemplate {
 		return r.getFunctionPrototype()
 	}
 	t.putStr("length", func(r *Runtime) Value { return valueProp(intToValue(1), false, false, true) })
-	t.putStr("name", func(r *Runtime) Value { return valueProp(asciiString("Number"), false, false, true) })
+	t.putStr("name", func(r *Runtime) Value { return valueProp(valStr(asciiString("Number")), false, false, true) })
 
-	t.putStr("prototype", func(r *Runtime) Value { return valueProp(r.getNumberPrototype(), false, false, false) })
+	t.putStr("prototype", func(r *Runtime) Value { return valueProp(valObj(r.getNumberPrototype()), false, false, false) })
 
-	t.putStr("EPSILON", func(r *Runtime) Value { return valueProp(_epsilon, false, false, false) })
+	t.putStr("EPSILON", func(r *Runtime) Value { return valueProp(valFloat(float64(_epsilon)), false, false, false) })
 	t.putStr("isFinite", func(r *Runtime) Value { return r.methodProp(r.number_isFinite, "isFinite", 1) })
 	t.putStr("isInteger", func(r *Runtime) Value { return r.methodProp(r.number_isInteger, "isInteger", 1) })
 	t.putStr("isNaN", func(r *Runtime) Value { return r.methodProp(r.number_isNaN, "isNaN", 1) })
 	t.putStr("isSafeInteger", func(r *Runtime) Value { return r.methodProp(r.number_isSafeInteger, "isSafeInteger", 1) })
-	t.putStr("MAX_SAFE_INTEGER", func(r *Runtime) Value { return valueProp(valueInt(maxInt-1), false, false, false) })
-	t.putStr("MIN_SAFE_INTEGER", func(r *Runtime) Value { return valueProp(valueInt(-(maxInt - 1)), false, false, false) })
-	t.putStr("MIN_VALUE", func(r *Runtime) Value { return valueProp(valueFloat(math.SmallestNonzeroFloat64), false, false, false) })
-	t.putStr("MAX_VALUE", func(r *Runtime) Value { return valueProp(valueFloat(math.MaxFloat64), false, false, false) })
+	t.putStr("MAX_SAFE_INTEGER", func(r *Runtime) Value { return valueProp(valInt(int64(valueInt(maxInt-1))), false, false, false) })
+	t.putStr("MIN_SAFE_INTEGER", func(r *Runtime) Value { return valueProp(valInt(int64(valueInt(-(maxInt - 1)))), false, false, false) })
+	t.putStr("MIN_VALUE", func(r *Runtime) Value {
+		return valueProp(valFloat(float64(valueFloat(math.SmallestNonzeroFloat64))), false, false, false)
+	})
+	t.putStr("MAX_VALUE", func(r *Runtime) Value {
+		return valueProp(valFloat(float64(valueFloat(math.MaxFloat64))), false, false, false)
+	})
 	t.putStr("NaN", func(r *Runtime) Value { return valueProp(_NaN, false, false, false) })
 	t.putStr("NEGATIVE_INFINITY", func(r *Runtime) Value { return valueProp(_negativeInf, false, false, false) })
-	t.putStr("parseFloat", func(r *Runtime) Value { return valueProp(r.getParseFloat(), true, false, true) })
-	t.putStr("parseInt", func(r *Runtime) Value { return valueProp(r.getParseInt(), true, false, true) })
+	t.putStr("parseFloat", func(r *Runtime) Value { return valueProp(valObj(r.getParseFloat()), true, false, true) })
+	t.putStr("parseInt", func(r *Runtime) Value { return valueProp(valObj(r.getParseInt()), true, false, true) })
 	t.putStr("POSITIVE_INFINITY", func(r *Runtime) Value { return valueProp(_positiveInf, false, false, false) })
 
 	return t

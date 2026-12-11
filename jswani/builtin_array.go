@@ -105,8 +105,8 @@ func (r *Runtime) generic_push(obj *Object, call FunctionCall) Value {
 		obj.self.setOwnIdx(valueInt(l+int64(i)), arg, true)
 	}
 	n := valueInt(nl)
-	obj.self.setOwnStr("length", n, true)
-	return n
+	obj.self.setOwnStr("length", valInt(int64(n)), true)
+	return valInt(int64(n))
 }
 
 func (r *Runtime) arrayproto_push(call FunctionCall) Value {
@@ -130,9 +130,9 @@ func (r *Runtime) arrayproto_push(call FunctionCall) Value {
 			if cur, ok := obj.self.(*arrayObject); ok && cur == a {
 				a.setLengthInt(uint32(nl), true)
 			} else {
-				obj.self.setOwnStr("length", valueInt(nl), true)
+				obj.self.setOwnStr("length", valInt(int64(valueInt(nl))), true)
 			}
-			return valueInt(nl)
+			return valInt(int64(valueInt(nl)))
 		}
 	}
 	return r.generic_push(obj, call)
@@ -147,7 +147,7 @@ func (r *Runtime) arrayproto_pop_generic(obj *Object) Value {
 	idx := valueInt(l - 1)
 	val := obj.self.getIdx(idx, nil)
 	obj.self.deleteIdx(idx, true)
-	obj.self.setOwnStr("length", idx, true)
+	obj.self.setOwnStr("length", valInt(int64(idx)), true)
 	return val
 }
 
@@ -216,7 +216,7 @@ func (r *Runtime) arrayproto_join(call FunctionCall) Value {
 	if r.pushToStringStack(o) {
 		// Circular reference detected, return empty string to avoid infinite recursion
 		// This matches the behavior of mainstream JavaScript engines (V8, SpiderMonkey)
-		return stringEmpty
+		return valStr(stringEmpty)
 	}
 	defer r.popFromStringStack()
 
@@ -228,7 +228,7 @@ func (r *Runtime) arrayproto_join(call FunctionCall) Value {
 		sep = asciiString(",")
 	}
 	if l == 0 {
-		return stringEmpty
+		return valStr(stringEmpty)
 	}
 
 	var buf StringBuilder
@@ -246,7 +246,7 @@ func (r *Runtime) arrayproto_join(call FunctionCall) Value {
 		}
 	}
 
-	return buf.String()
+	return valStr(buf.String())
 }
 
 func (r *Runtime) arrayproto_toString(call FunctionCall) Value {
@@ -265,12 +265,12 @@ func (r *Runtime) arrayproto_toString(call FunctionCall) Value {
 	if fObj, ok := asObject(f); ok {
 		if fcall, ok := fObj.self.assertCallable(); ok {
 			return fcall(FunctionCall{
-				This: array,
+				This: valObj(array),
 			})
 		}
 	}
 	return r.objectproto_toString(FunctionCall{
-		This: array,
+		This: valObj(array),
 	})
 }
 
@@ -294,7 +294,7 @@ func (r *Runtime) arrayproto_toLocaleString(call FunctionCall) Value {
 
 	if r.pushToStringStack(array) {
 		// Circular reference detected, return empty string to avoid infinite recursion
-		return stringEmpty
+		return valStr(stringEmpty)
 	}
 	defer r.popFromStringStack()
 
@@ -317,7 +317,7 @@ func (r *Runtime) arrayproto_toLocaleString(call FunctionCall) Value {
 		}
 	}
 
-	return buf.String()
+	return valStr(buf.String())
 }
 
 func isConcatSpreadable(obj *Object) bool {
@@ -352,11 +352,11 @@ func (r *Runtime) arrayproto_concat_append(a *Object, item Value) {
 func (r *Runtime) arrayproto_concat(call FunctionCall) Value {
 	obj := call.This.ToObject(r)
 	a := arraySpeciesCreate(obj, 0)
-	r.arrayproto_concat_append(a, call.This.ToObject(r))
+	r.arrayproto_concat_append(a, valObj(call.This.ToObject(r)))
 	for _, item := range call.Arguments {
 		r.arrayproto_concat_append(a, nilSafe(item))
 	}
-	return a
+	return valObj(a)
 }
 
 func (r *Runtime) arrayproto_slice(call FunctionCall) Value {
@@ -382,7 +382,7 @@ func (r *Runtime) arrayproto_slice(call FunctionCall) Value {
 			values := make([]Value, count)
 			copy(values, src.values[start:])
 			setArrayValues(dst, values)
-			return a
+			return valObj(a)
 		}
 	}
 
@@ -390,12 +390,12 @@ func (r *Runtime) arrayproto_slice(call FunctionCall) Value {
 	for start < end {
 		p := o.self.getIdx(valueInt(start), nil)
 		if !isEmptyValue(p) {
-			createDataPropertyOrThrow(a, valueInt(n), p)
+			createDataPropertyOrThrow(a, valInt(int64(valueInt(n))), p)
 		}
 		start++
 		n++
 	}
-	return a
+	return valObj(a)
 }
 
 func (r *Runtime) arrayproto_sort(call FunctionCall) Value {
@@ -449,7 +449,7 @@ func (r *Runtime) arrayproto_sort(call FunctionCall) Value {
 			o.self.deleteIdx(valueInt(i), true)
 		}
 	}
-	return o
+	return valObj(o)
 }
 
 func (r *Runtime) arrayproto_splice(call FunctionCall) Value {
@@ -511,7 +511,7 @@ func (r *Runtime) arrayproto_splice(call FunctionCall) Value {
 		for k := int64(0); k < actualDeleteCount; k++ {
 			from := valueInt(k + actualStart)
 			if o.self.hasPropertyIdx(from) {
-				createDataPropertyOrThrow(a, valueInt(k), nilSafe(o.self.getIdx(from, nil)))
+				createDataPropertyOrThrow(a, valInt(int64(valueInt(k))), nilSafe(o.self.getIdx(from, nil)))
 			}
 		}
 
@@ -550,7 +550,7 @@ func (r *Runtime) arrayproto_splice(call FunctionCall) Value {
 
 	o.self.setOwnStr("length", intToValue(newLength), true)
 
-	return a
+	return valObj(a)
 }
 
 func (r *Runtime) arrayproto_unshift(call FunctionCall) Value {
@@ -644,7 +644,7 @@ func (r *Runtime) arrayproto_indexOf(call FunctionCall) Value {
 		if o.self.hasPropertyIdx(idx) {
 			if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 				if searchElement.StrictEquals(val) {
-					return idx
+					return valInt(int64(idx))
 				}
 			}
 		}
@@ -741,7 +741,7 @@ func (r *Runtime) arrayproto_lastIndexOf(call FunctionCall) Value {
 		if o.self.hasPropertyIdx(idx) {
 			if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 				if searchElement.StrictEquals(val) {
-					return idx
+					return valInt(int64(idx))
 				}
 			}
 		}
@@ -756,13 +756,13 @@ func (r *Runtime) arrayproto_every(call FunctionCall) Value {
 	callbackFn := r.toCallable(call.Argument(0))
 	fc := FunctionCall{
 		This:      call.Argument(1),
-		Arguments: []Value{nil, nil, o},
+		Arguments: []Value{nil, nil, valObj(o)},
 	}
 	for k := int64(0); k < length; k++ {
 		idx := valueInt(k)
 		if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 			fc.Arguments[0] = val
-			fc.Arguments[1] = idx
+			fc.Arguments[1] = valInt(int64(idx))
 			if !callbackFn(fc).ToBoolean() {
 				return valueFalse
 			}
@@ -777,13 +777,13 @@ func (r *Runtime) arrayproto_some(call FunctionCall) Value {
 	callbackFn := r.toCallable(call.Argument(0))
 	fc := FunctionCall{
 		This:      call.Argument(1),
-		Arguments: []Value{nil, nil, o},
+		Arguments: []Value{nil, nil, valObj(o)},
 	}
 	for k := int64(0); k < length; k++ {
 		idx := valueInt(k)
 		if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 			fc.Arguments[0] = val
-			fc.Arguments[1] = idx
+			fc.Arguments[1] = valInt(int64(idx))
 			if callbackFn(fc).ToBoolean() {
 				return valueTrue
 			}
@@ -798,13 +798,13 @@ func (r *Runtime) arrayproto_forEach(call FunctionCall) Value {
 	callbackFn := r.toCallable(call.Argument(0))
 	fc := FunctionCall{
 		This:      call.Argument(1),
-		Arguments: []Value{nil, nil, o},
+		Arguments: []Value{nil, nil, valObj(o)},
 	}
 	for k := int64(0); k < length; k++ {
 		idx := valueInt(k)
 		if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 			fc.Arguments[0] = val
-			fc.Arguments[1] = idx
+			fc.Arguments[1] = valInt(int64(idx))
 			callbackFn(fc)
 		}
 	}
@@ -817,7 +817,7 @@ func (r *Runtime) arrayproto_map(call FunctionCall) Value {
 	callbackFn := r.toCallable(call.Argument(0))
 	fc := FunctionCall{
 		This:      call.Argument(1),
-		Arguments: []Value{nil, nil, o},
+		Arguments: []Value{nil, nil, valObj(o)},
 	}
 	a := arraySpeciesCreate(o, length)
 	if _, stdSrc := o.self.(*arrayObject); stdSrc {
@@ -827,23 +827,23 @@ func (r *Runtime) arrayproto_map(call FunctionCall) Value {
 				idx := valueInt(k)
 				if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 					fc.Arguments[0] = val
-					fc.Arguments[1] = idx
+					fc.Arguments[1] = valInt(int64(idx))
 					values[k] = callbackFn(fc)
 				}
 			}
 			setArrayValues(arr, values)
-			return a
+			return valObj(a)
 		}
 	}
 	for k := int64(0); k < length; k++ {
 		idx := valueInt(k)
 		if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 			fc.Arguments[0] = val
-			fc.Arguments[1] = idx
-			createDataPropertyOrThrow(a, idx, callbackFn(fc))
+			fc.Arguments[1] = valInt(int64(idx))
+			createDataPropertyOrThrow(a, valInt(int64(idx)), callbackFn(fc))
 		}
 	}
-	return a
+	return valObj(a)
 }
 
 func (r *Runtime) arrayproto_filter(call FunctionCall) Value {
@@ -854,7 +854,7 @@ func (r *Runtime) arrayproto_filter(call FunctionCall) Value {
 		a := arraySpeciesCreate(o, 0)
 		fc := FunctionCall{
 			This:      call.Argument(1),
-			Arguments: []Value{nil, nil, o},
+			Arguments: []Value{nil, nil, valObj(o)},
 		}
 		if _, stdSrc := o.self.(*arrayObject); stdSrc {
 			if arr := r.checkStdArrayObj(a); arr != nil {
@@ -863,14 +863,14 @@ func (r *Runtime) arrayproto_filter(call FunctionCall) Value {
 					idx := valueInt(k)
 					if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 						fc.Arguments[0] = val
-						fc.Arguments[1] = idx
+						fc.Arguments[1] = valInt(int64(idx))
 						if callbackFn(fc).ToBoolean() {
 							values = append(values, val)
 						}
 					}
 				}
 				setArrayValues(arr, values)
-				return a
+				return valObj(a)
 			}
 		}
 
@@ -879,14 +879,14 @@ func (r *Runtime) arrayproto_filter(call FunctionCall) Value {
 			idx := valueInt(k)
 			if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 				fc.Arguments[0] = val
-				fc.Arguments[1] = idx
+				fc.Arguments[1] = valInt(int64(idx))
 				if callbackFn(fc).ToBoolean() {
 					createDataPropertyOrThrow(a, intToValue(to), val)
 					to++
 				}
 			}
 		}
-		return a
+		return valObj(a)
 	} else {
 		r.typeErrorResult(true, "%s is not a function", call.Argument(0))
 	}
@@ -900,7 +900,7 @@ func (r *Runtime) arrayproto_reduce(call FunctionCall) Value {
 	if callbackFn, ok := callbackFn.self.assertCallable(); ok {
 		fc := FunctionCall{
 			This:      _undefined,
-			Arguments: []Value{nil, nil, nil, o},
+			Arguments: []Value{nil, nil, nil, valObj(o)},
 		}
 
 		var k int64
@@ -926,7 +926,7 @@ func (r *Runtime) arrayproto_reduce(call FunctionCall) Value {
 			idx := valueInt(k)
 			if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 				fc.Arguments[1] = val
-				fc.Arguments[2] = idx
+				fc.Arguments[2] = valInt(int64(idx))
 				fc.Arguments[0] = callbackFn(fc)
 			}
 		}
@@ -944,7 +944,7 @@ func (r *Runtime) arrayproto_reduceRight(call FunctionCall) Value {
 	if callbackFn, ok := callbackFn.self.assertCallable(); ok {
 		fc := FunctionCall{
 			This:      _undefined,
-			Arguments: []Value{nil, nil, nil, o},
+			Arguments: []Value{nil, nil, nil, valObj(o)},
 		}
 
 		k := length - 1
@@ -970,7 +970,7 @@ func (r *Runtime) arrayproto_reduceRight(call FunctionCall) Value {
 			idx := valueInt(k)
 			if val := o.self.getIdx(idx, nil); !isEmptyValue(val) {
 				fc.Arguments[1] = val
-				fc.Arguments[2] = idx
+				fc.Arguments[2] = valInt(int64(idx))
 				fc.Arguments[0] = callbackFn(fc)
 			}
 		}
@@ -1026,7 +1026,7 @@ func (r *Runtime) arrayproto_reverse(call FunctionCall) Value {
 	} else {
 		r.arrayproto_reverse_generic(o, 0)
 	}
-	return o
+	return valObj(o)
 }
 
 func (r *Runtime) arrayproto_shift(call FunctionCall) Value {
@@ -1063,7 +1063,7 @@ func (r *Runtime) arrayproto_shift(call FunctionCall) Value {
 
 	lv := valueInt(length - 1)
 	o.self.deleteIdx(lv, true)
-	o.self.setOwnStr("length", lv, true)
+	o.self.setOwnStr("length", valInt(int64(lv)), true)
 
 	return first
 }
@@ -1093,7 +1093,7 @@ func (r *Runtime) arrayproto_copyWithin(call FunctionCall) Value {
 		if count > 0 {
 			copy(arr.values[to:to+count], arr.values[from:from+count])
 		}
-		return o
+		return valObj(o)
 	}
 	if from < to && to < from+count {
 		dir = -1
@@ -1113,7 +1113,7 @@ func (r *Runtime) arrayproto_copyWithin(call FunctionCall) Value {
 		count--
 	}
 
-	return o
+	return valObj(o)
 }
 
 func (r *Runtime) arrayproto_entries(call FunctionCall) Value {
@@ -1141,7 +1141,7 @@ func (r *Runtime) arrayproto_fill(call FunctionCall) Value {
 			o.self.setOwnIdx(valueInt(k), value, true)
 		}
 	}
-	return o
+	return valObj(o)
 }
 
 func (r *Runtime) arrayproto_find(call FunctionCall) Value {
@@ -1150,12 +1150,12 @@ func (r *Runtime) arrayproto_find(call FunctionCall) Value {
 	predicate := r.toCallable(call.Argument(0))
 	fc := FunctionCall{
 		This:      call.Argument(1),
-		Arguments: []Value{nil, nil, o},
+		Arguments: []Value{nil, nil, valObj(o)},
 	}
 	for k := int64(0); k < l; k++ {
 		idx := valueInt(k)
 		kValue := o.self.getIdx(idx, nil)
-		fc.Arguments[0], fc.Arguments[1] = kValue, idx
+		fc.Arguments[0], fc.Arguments[1] = kValue, valInt(int64(idx))
 		if predicate(fc).ToBoolean() {
 			return kValue
 		}
@@ -1170,14 +1170,14 @@ func (r *Runtime) arrayproto_findIndex(call FunctionCall) Value {
 	predicate := r.toCallable(call.Argument(0))
 	fc := FunctionCall{
 		This:      call.Argument(1),
-		Arguments: []Value{nil, nil, o},
+		Arguments: []Value{nil, nil, valObj(o)},
 	}
 	for k := int64(0); k < l; k++ {
 		idx := valueInt(k)
 		kValue := o.self.getIdx(idx, nil)
-		fc.Arguments[0], fc.Arguments[1] = kValue, idx
+		fc.Arguments[0], fc.Arguments[1] = kValue, valInt(int64(idx))
 		if predicate(fc).ToBoolean() {
-			return idx
+			return valInt(int64(idx))
 		}
 	}
 
@@ -1190,12 +1190,12 @@ func (r *Runtime) arrayproto_findLast(call FunctionCall) Value {
 	predicate := r.toCallable(call.Argument(0))
 	fc := FunctionCall{
 		This:      call.Argument(1),
-		Arguments: []Value{nil, nil, o},
+		Arguments: []Value{nil, nil, valObj(o)},
 	}
 	for k := int64(l - 1); k >= 0; k-- {
 		idx := valueInt(k)
 		kValue := o.self.getIdx(idx, nil)
-		fc.Arguments[0], fc.Arguments[1] = kValue, idx
+		fc.Arguments[0], fc.Arguments[1] = kValue, valInt(int64(idx))
 		if predicate(fc).ToBoolean() {
 			return kValue
 		}
@@ -1210,14 +1210,14 @@ func (r *Runtime) arrayproto_findLastIndex(call FunctionCall) Value {
 	predicate := r.toCallable(call.Argument(0))
 	fc := FunctionCall{
 		This:      call.Argument(1),
-		Arguments: []Value{nil, nil, o},
+		Arguments: []Value{nil, nil, valObj(o)},
 	}
 	for k := int64(l - 1); k >= 0; k-- {
 		idx := valueInt(k)
 		kValue := o.self.getIdx(idx, nil)
-		fc.Arguments[0], fc.Arguments[1] = kValue, idx
+		fc.Arguments[0], fc.Arguments[1] = kValue, valInt(int64(idx))
 		if predicate(fc).ToBoolean() {
-			return idx
+			return valInt(int64(idx))
 		}
 	}
 
@@ -1233,19 +1233,19 @@ func (r *Runtime) arrayproto_flat(call FunctionCall) Value {
 	}
 	a := arraySpeciesCreate(o, 0)
 	r.flattenIntoArray(a, o, l, 0, depthNum, nil, nil)
-	return a
+	return valObj(a)
 }
 
 func (r *Runtime) flattenIntoArray(target, source *Object, sourceLen, start, depth int64, mapperFunction func(FunctionCall) Value, thisArg Value) int64 {
 	targetIndex, sourceIndex := start, int64(0)
 	for sourceIndex < sourceLen {
 		p := intToValue(sourceIndex)
-		if source.hasProperty(p.toString()) {
-			element := nilSafe(source.get(p, source))
+		if source.hasProperty(valStr(p.toString())) {
+			element := nilSafe(source.get(p, valObj(source)))
 			if mapperFunction != nil {
 				element = mapperFunction(FunctionCall{
 					This:      thisArg,
-					Arguments: []Value{element, p, source},
+					Arguments: []Value{element, p, valObj(source)},
 				})
 			}
 			var elementArray *Object
@@ -1280,7 +1280,7 @@ func (r *Runtime) arrayproto_flatMap(call FunctionCall) Value {
 	}
 	a := arraySpeciesCreate(o, 0)
 	r.flattenIntoArray(a, o, l, 0, 1, callbackFn, thisArg)
-	return a
+	return valObj(a)
 }
 
 func (r *Runtime) arrayproto_with(call FunctionCall) Value {
@@ -1311,7 +1311,7 @@ func (r *Runtime) arrayproto_with(call FunctionCall) Value {
 			}
 			a = append(a, fromValue)
 		}
-		return r.newArrayValues(a)
+		return valObj(r.newArrayValues(a))
 	} else {
 		a := r.newArrayLength(length)
 		for k := int64(0); k < length; k++ {
@@ -1322,9 +1322,9 @@ func (r *Runtime) arrayproto_with(call FunctionCall) Value {
 			} else {
 				fromValue = nilSafe(o.self.getIdx(pk, nil))
 			}
-			createDataPropertyOrThrow(a, pk, fromValue)
+			createDataPropertyOrThrow(a, valInt(int64(pk)), fromValue)
 		}
-		return a
+		return valObj(a)
 	}
 }
 
@@ -1339,16 +1339,16 @@ func (r *Runtime) arrayproto_toReversed(call FunctionCall) Value {
 			fromValue := src.values[from]
 			a = append(a, fromValue)
 		}
-		return r.newArrayValues(a)
+		return valObj(r.newArrayValues(a))
 	} else {
 		a := r.newArrayLength(length)
 		for k := int64(0); k < length; k++ {
 			pk := valueInt(k)
 			from := valueInt(length - k - 1)
 			fromValue := nilSafe(o.self.getIdx(from, nil))
-			createDataPropertyOrThrow(a, pk, fromValue)
+			createDataPropertyOrThrow(a, valInt(int64(pk)), fromValue)
 		}
-		return a
+		return valObj(a)
 	}
 }
 
@@ -1389,7 +1389,7 @@ func (r *Runtime) arrayproto_toSorted(call FunctionCall) Value {
 	}
 
 	sort.Stable(&ctx)
-	return ar
+	return valObj(ar)
 }
 
 func (r *Runtime) arrayproto_toSpliced(call FunctionCall) Value {
@@ -1421,7 +1421,7 @@ func (r *Runtime) arrayproto_toSpliced(call FunctionCall) Value {
 		if itemCount > 0 {
 			copy(values[actualStart:], call.Arguments[2:])
 		}
-		return r.newArrayValues(values)
+		return valObj(r.newArrayValues(values))
 	} else {
 		a := r.newArrayLength(newLength)
 		var i int64
@@ -1430,13 +1430,13 @@ func (r *Runtime) arrayproto_toSpliced(call FunctionCall) Value {
 		for i < actualStart {
 			pi := valueInt(i)
 			iValue := nilSafe(o.self.getIdx(pi, nil))
-			createDataPropertyOrThrow(a, pi, iValue)
+			createDataPropertyOrThrow(a, valInt(int64(pi)), iValue)
 			i++
 		}
 
 		if itemCount > 0 {
 			for _, item := range call.Arguments[2:] {
-				createDataPropertyOrThrow(a, valueInt(i), nilSafe(item))
+				createDataPropertyOrThrow(a, valInt(int64(valueInt(i))), nilSafe(item))
 				i++
 			}
 		}
@@ -1445,12 +1445,12 @@ func (r *Runtime) arrayproto_toSpliced(call FunctionCall) Value {
 			pi := valueInt(i)
 			from := valueInt(rl)
 			fromValue := nilSafe(o.self.getIdx(from, nil))
-			createDataPropertyOrThrow(a, pi, fromValue)
+			createDataPropertyOrThrow(a, valInt(int64(pi)), fromValue)
 			i++
 			rl++
 		}
 
-		return a
+		return valObj(a)
 	}
 }
 
@@ -1510,7 +1510,7 @@ func (r *Runtime) array_from(call FunctionCall) Value {
 	items := call.Argument(0)
 
 	var ctor func(args []Value, newTarget *Object) *Object
-	if !identical(call.This, r.global.Array) {
+	if !identical(call.This, valObj(r.global.Array)) {
 		if o, ok := asObject(call.This); ok {
 			if c := o.self.assertConstructor(); c != nil {
 				ctor = c
@@ -1518,7 +1518,7 @@ func (r *Runtime) array_from(call FunctionCall) Value {
 		}
 	}
 	var arr *Object
-	if usingIterator := toMethod(r.getV(items, SymIterator)); usingIterator != nil {
+	if usingIterator := toMethod(r.getV(items, valSym(SymIterator))); usingIterator != nil {
 		if ctor != nil {
 			arr = ctor([]Value{}, nil)
 		} else {
@@ -1537,7 +1537,7 @@ func (r *Runtime) array_from(call FunctionCall) Value {
 					})
 				}
 				setArrayValues(a, values)
-				return arr
+				return valObj(arr)
 			}
 		}
 		k := int64(0)
@@ -1567,23 +1567,23 @@ func (r *Runtime) array_from(call FunctionCall) Value {
 					values[k] = nilSafe(arrayLike.self.getIdx(valueInt(k), nil))
 				}
 				setArrayValues(a, values)
-				return arr
+				return valObj(arr)
 			}
 		}
 		for k := int64(0); k < l; k++ {
 			idx := valueInt(k)
 			item := arrayLike.self.getIdx(idx, nil)
 			if mapFn != nil {
-				item = mapFn(FunctionCall{This: t, Arguments: []Value{item, idx}})
+				item = mapFn(FunctionCall{This: t, Arguments: []Value{item, valInt(int64(idx))}})
 			} else {
 				item = nilSafe(item)
 			}
-			createDataPropertyOrThrow(arr, idx, item)
+			createDataPropertyOrThrow(arr, valInt(int64(idx)), item)
 		}
 		arr.self.setOwnStr("length", intToValue(l), true)
 	}
 
-	return arr
+	return valObj(arr)
 }
 
 // array_fromAsync implements Array.fromAsync (items [, mapfn [, thisArg ]]).
@@ -1598,7 +1598,7 @@ func (r *Runtime) array_fromAsync(call FunctionCall) Value {
 	pcap.try(func() {
 		r.arrayFromAsyncStart(call, pcap)
 	})
-	return pcap.promise
+	return valObj(pcap.promise)
 }
 
 // fromAsyncState drives one Array.fromAsync operation. The iterable path and
@@ -1634,7 +1634,7 @@ func (r *Runtime) arrayFromAsyncStart(call FunctionCall, pcap *promiseCapability
 	s := &fromAsyncState{r: r, pcap: pcap, mapFn: mapFn, thisArg: t}
 
 	var ctor func(args []Value, newTarget *Object) *Object
-	if !identical(call.This, r.global.Array) {
+	if !identical(call.This, valObj(r.global.Array)) {
 		if o, ok := asObject(call.This); ok {
 			if c := o.self.assertConstructor(); c != nil {
 				ctor = c
@@ -1644,9 +1644,9 @@ func (r *Runtime) arrayFromAsyncStart(call FunctionCall, pcap *promiseCapability
 
 	// GetMethod(items, @@asyncIterator), then GetMethod(items, @@iterator).
 	// A sync iterator is wrapped with CreateAsyncFromSyncIterator.
-	if asyncMethod := toMethod(r.getV(items, SymAsyncIterator)); asyncMethod != nil {
+	if asyncMethod := toMethod(r.getV(items, valSym(SymAsyncIterator))); asyncMethod != nil {
 		s.iter = r.getIterator(items, asyncMethod)
-	} else if syncMethod := toMethod(r.getV(items, SymIterator)); syncMethod != nil {
+	} else if syncMethod := toMethod(r.getV(items, valSym(SymIterator))); syncMethod != nil {
 		s.iter = r.createAsyncFromSyncIterator(r.getIterator(items, syncMethod))
 	}
 	if s.iter != nil {
@@ -1685,14 +1685,14 @@ func (s *fromAsyncState) await(v Value, onFulfilled, onRejected func(Value)) {
 		return
 	}
 	s.r.performPromiseThen(p.self.(*Promise),
-		s.r.newNativeFunc(func(call FunctionCall) Value {
+		valObj(s.r.newNativeFunc(func(call FunctionCall) Value {
 			s.pcap.try(func() { onFulfilled(call.Argument(0)) })
 			return nil
-		}, "", 1),
-		s.r.newNativeFunc(func(call FunctionCall) Value {
+		}, "", 1)),
+		valObj(s.r.newNativeFunc(func(call FunctionCall) Value {
 			s.pcap.try(func() { onRejected(call.Argument(0)) })
 			return nil
-		}, "", 1),
+		}, "", 1)),
 		nil)
 }
 
@@ -1700,7 +1700,7 @@ func (s *fromAsyncState) await(v Value, onFulfilled, onRejected func(Value)) {
 // The first call happens synchronously during the Array.fromAsync() call.
 func (s *fromAsyncState) stepIter() {
 	if s.k >= 1<<53-1 {
-		s.closeAndReject(s.r.NewTypeError("Maximum allowed index exceeded"))
+		s.closeAndReject(valObj(s.r.NewTypeError("Maximum allowed index exceeded")))
 		return
 	}
 	if s.iter.next == nil {
@@ -1708,7 +1708,7 @@ func (s *fromAsyncState) stepIter() {
 	}
 	var nextResult Value
 	ex := s.r.vm.try(func() {
-		nextResult = s.iter.next(FunctionCall{This: s.iter.iterator})
+		nextResult = s.iter.next(FunctionCall{This: valObj(s.iter.iterator)})
 	})
 	if ex != nil {
 		// IteratorStep threw; the iterator is not closed.
@@ -1733,7 +1733,7 @@ func (s *fromAsyncState) onNextResult(res Value) {
 	}
 	if done {
 		s.arr.self.setOwnStr("length", intToValue(s.k), true)
-		s.pcap.resolve(s.arr)
+		s.pcap.resolve(valObj(s.arr))
 		return
 	}
 	var value Value
@@ -1783,12 +1783,12 @@ func (s *fromAsyncState) defineIter(value Value) {
 // (and the mapped value, if any) before storing it.
 func (s *fromAsyncState) stepArrayLike() {
 	if s.k >= 1<<53-1 {
-		s.pcap.reject(s.r.NewTypeError("Maximum allowed index exceeded"))
+		s.pcap.reject(valObj(s.r.NewTypeError("Maximum allowed index exceeded")))
 		return
 	}
 	if s.k >= s.length {
 		s.arr.self.setOwnStr("length", intToValue(s.length), true)
-		s.pcap.resolve(s.arr)
+		s.pcap.resolve(valObj(s.arr))
 		return
 	}
 	idx := valueInt(s.k)
@@ -1811,7 +1811,7 @@ func (s *fromAsyncState) onArrayLikeElement(v Value) {
 	}
 	var mapped Value
 	ex := s.r.vm.try(func() {
-		mapped = s.mapFn(FunctionCall{This: s.thisArg, Arguments: []Value{v, valueInt(s.k)}})
+		mapped = s.mapFn(FunctionCall{This: s.thisArg, Arguments: []Value{v, valInt(int64(valueInt(s.k)))}})
 	})
 	if ex != nil {
 		s.pcap.reject(ex.val)
@@ -1823,7 +1823,7 @@ func (s *fromAsyncState) onArrayLikeElement(v Value) {
 // defineArrayLike stores value at index k and continues with the next element.
 func (s *fromAsyncState) defineArrayLike(v Value) {
 	ex := s.r.vm.try(func() {
-		createDataPropertyOrThrow(s.arr, valueInt(s.k), v)
+		createDataPropertyOrThrow(s.arr, valInt(int64(valueInt(s.k))), v)
 	})
 	if ex != nil {
 		s.pcap.reject(ex.val)
@@ -1857,7 +1857,7 @@ func (s *fromAsyncState) closeAndReject(reason Value) {
 	}
 	var retResult Value
 	ex = s.r.vm.try(func() {
-		retResult = retMethod(FunctionCall{This: iter.iterator})
+		retResult = retMethod(FunctionCall{This: valObj(iter.iterator)})
 	})
 	if ex != nil {
 		s.pcap.reject(reason)
@@ -1879,7 +1879,7 @@ func (r *Runtime) array_isArray(call FunctionCall) Value {
 
 func (r *Runtime) array_of(call FunctionCall) Value {
 	var ctor func(args []Value, newTarget *Object) *Object
-	if !identical(call.This, r.global.Array) {
+	if !identical(call.This, valObj(r.global.Array)) {
 		if o, ok := asObject(call.This); ok {
 			if c := o.self.assertConstructor(); c != nil {
 				ctor = c
@@ -1889,7 +1889,7 @@ func (r *Runtime) array_of(call FunctionCall) Value {
 	if ctor == nil {
 		values := make([]Value, len(call.Arguments))
 		copy(values, call.Arguments)
-		return r.newArrayValues(values)
+		return valObj(r.newArrayValues(values))
 	}
 	l := intToValue(int64(len(call.Arguments)))
 	arr := ctor([]Value{l}, nil)
@@ -1897,7 +1897,7 @@ func (r *Runtime) array_of(call FunctionCall) Value {
 		createDataPropertyOrThrow(arr, intToValue(int64(i)), nilSafe(val))
 	}
 	arr.self.setOwnStr("length", l, true)
-	return arr
+	return valObj(arr)
 }
 
 func (r *Runtime) arrayIterProto_next(call FunctionCall) Value {
@@ -1905,7 +1905,7 @@ func (r *Runtime) arrayIterProto_next(call FunctionCall) Value {
 	if iter, ok := thisObj.self.(*arrayIterObject); ok {
 		return iter.next()
 	}
-	panic(r.NewTypeError("Method Array Iterator.prototype.next called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+	panic(r.NewTypeError("Method Array Iterator.prototype.next called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 }
 
 func createArrayProtoTemplate() *objectTemplate {
@@ -1916,7 +1916,7 @@ func createArrayProtoTemplate() *objectTemplate {
 
 	t.putStr("length", func(r *Runtime) Value { return valueProp(_positiveZero, true, false, false) })
 
-	t.putStr("constructor", func(r *Runtime) Value { return valueProp(r.getArray(), true, false, true) })
+	t.putStr("constructor", func(r *Runtime) Value { return valueProp(valObj(r.getArray()), true, false, true) })
 
 	t.putStr("at", func(r *Runtime) Value { return r.methodProp(r.arrayproto_at, "at", 1) })
 	t.putStr("concat", func(r *Runtime) Value { return r.methodProp(r.arrayproto_concat, "concat", 1) })
@@ -1949,15 +1949,15 @@ func createArrayProtoTemplate() *objectTemplate {
 	t.putStr("sort", func(r *Runtime) Value { return r.methodProp(r.arrayproto_sort, "sort", 1) })
 	t.putStr("splice", func(r *Runtime) Value { return r.methodProp(r.arrayproto_splice, "splice", 2) })
 	t.putStr("toLocaleString", func(r *Runtime) Value { return r.methodProp(r.arrayproto_toLocaleString, "toLocaleString", 0) })
-	t.putStr("toString", func(r *Runtime) Value { return valueProp(r.getArrayToString(), true, false, true) })
+	t.putStr("toString", func(r *Runtime) Value { return valueProp(valObj(r.getArrayToString()), true, false, true) })
 	t.putStr("unshift", func(r *Runtime) Value { return r.methodProp(r.arrayproto_unshift, "unshift", 1) })
 	t.putStr("with", func(r *Runtime) Value { return r.methodProp(r.arrayproto_with, "with", 2) })
 	t.putStr("toReversed", func(r *Runtime) Value { return r.methodProp(r.arrayproto_toReversed, "toReversed", 0) })
 	t.putStr("toSorted", func(r *Runtime) Value { return r.methodProp(r.arrayproto_toSorted, "toSorted", 1) })
 	t.putStr("toSpliced", func(r *Runtime) Value { return r.methodProp(r.arrayproto_toSpliced, "toSpliced", 2) })
-	t.putStr("values", func(r *Runtime) Value { return valueProp(r.getArrayValues(), true, false, true) })
+	t.putStr("values", func(r *Runtime) Value { return valueProp(valObj(r.getArrayValues()), true, false, true) })
 
-	t.putSym(SymIterator, func(r *Runtime) Value { return valueProp(r.getArrayValues(), true, false, true) })
+	t.putSym(SymIterator, func(r *Runtime) Value { return valueProp(valObj(r.getArrayValues()), true, false, true) })
 	t.putSym(SymUnscopables, func(r *Runtime) Value {
 		bl := r.newBaseObject(nil, classObject)
 		bl.setOwnStr("copyWithin", valueTrue, true)
@@ -1978,7 +1978,7 @@ func createArrayProtoTemplate() *objectTemplate {
 		bl.setOwnStr("toSorted", valueTrue, true)
 		bl.setOwnStr("toSpliced", valueTrue, true)
 
-		return valueProp(bl.val, false, false, true)
+		return valueProp(valObj(bl.val), false, false, true)
 	})
 
 	return t
@@ -2016,10 +2016,10 @@ func (r *Runtime) getArray() *Object {
 
 func (r *Runtime) createArray(val *Object) objectImpl {
 	o := r.newNativeFuncConstructObj(val, r.builtin_newArray, "Array", r.getArrayPrototype(), 1)
-	o._putProp("from", r.newNativeFunc(r.array_from, "from", 1), true, false, true)
-	o._putProp("fromAsync", r.newNativeFunc(r.array_fromAsync, "fromAsync", 1), true, false, true)
-	o._putProp("isArray", r.newNativeFunc(r.array_isArray, "isArray", 1), true, false, true)
-	o._putProp("of", r.newNativeFunc(r.array_of, "of", 0), true, false, true)
+	o._putProp("from", valObj(r.newNativeFunc(r.array_from, "from", 1)), true, false, true)
+	o._putProp("fromAsync", valObj(r.newNativeFunc(r.array_fromAsync, "fromAsync", 1)), true, false, true)
+	o._putProp("isArray", valObj(r.newNativeFunc(r.array_isArray, "isArray", 1)), true, false, true)
+	o._putProp("of", valObj(r.newNativeFunc(r.array_of, "of", 0)), true, false, true)
 	r.putSpeciesReturnThis(o)
 
 	return o
@@ -2028,13 +2028,13 @@ func (r *Runtime) createArray(val *Object) objectImpl {
 func (r *Runtime) createArrayIterProto(val *Object) objectImpl {
 	o := newBaseObjectObj(val, r.getIteratorPrototype(), classObject)
 
-	o._putProp("next", r.newIteratorNextFunc(r.arrayIterProto_next, 0, func(iterator *Object) func(Value) (Value, bool) {
+	o._putProp("next", valObj(r.newIteratorNextFunc(r.arrayIterProto_next, 0, func(iterator *Object) func(Value) (Value, bool) {
 		if i, ok := iterator.self.(*arrayIterObject); ok {
 			return i.nextResult
 		}
 		return nil
-	}), true, false, true)
-	o._putSym(SymToStringTag, valueProp(asciiString(classArrayIterator), false, false, true))
+	})), true, false, true)
+	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classArrayIterator)), false, false, true))
 
 	return o
 }

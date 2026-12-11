@@ -62,7 +62,7 @@ func (r *Runtime) builtin_newDate(args []Value, proto *Object) *Object {
 }
 
 func (r *Runtime) builtin_date(FunctionCall) Value {
-	return asciiString(dateFormat(r.now()))
+	return valStr(asciiString(dateFormat(r.now())))
 }
 
 func (r *Runtime) date_parse(call FunctionCall) Value {
@@ -95,9 +95,9 @@ func (r *Runtime) dateproto_toString(call FunctionCall) Value {
 	obj := r.toObject(call.This)
 	if d, ok := obj.self.(*dateObject); ok {
 		if d.isSet() {
-			return asciiString(d.time().Format(dateTimeLayout))
+			return valStr(asciiString(d.time().Format(dateTimeLayout)))
 		} else {
-			return stringInvalidDate
+			return valStr(stringInvalidDate)
 		}
 	}
 	panic(r.NewTypeError("Method Date.prototype.toString is called on incompatible receiver"))
@@ -107,9 +107,9 @@ func (r *Runtime) dateproto_toUTCString(call FunctionCall) Value {
 	obj := r.toObject(call.This)
 	if d, ok := obj.self.(*dateObject); ok {
 		if d.isSet() {
-			return asciiString(d.timeUTC().Format(utcDateTimeLayout))
+			return valStr(asciiString(d.timeUTC().Format(utcDateTimeLayout)))
 		} else {
-			return stringInvalidDate
+			return valStr(stringInvalidDate)
 		}
 	}
 	panic(r.NewTypeError("Method Date.prototype.toUTCString is called on incompatible receiver"))
@@ -122,10 +122,10 @@ func (r *Runtime) dateproto_toISOString(call FunctionCall) Value {
 			utc := d.timeUTC()
 			year := utc.Year()
 			if year >= 0 && year <= 9999 {
-				return asciiString(utc.Format(isoDateTimeLayout))
+				return valStr(asciiString(utc.Format(isoDateTimeLayout)))
 			}
 			// extended year
-			return asciiString(fmt.Sprintf("%+07d-", year) + utc.Format(isoDateTimeLayout[5:]))
+			return valStr(asciiString(fmt.Sprintf("%+07d-", year) + utc.Format(isoDateTimeLayout[5:])))
 		} else {
 			panic(r.newError(r.getRangeError(), "Invalid time value"))
 		}
@@ -145,7 +145,7 @@ func (r *Runtime) dateproto_toJSON(call FunctionCall) Value {
 	if toISO, ok := asObject(obj.self.getStr("toISOString", nil)); ok {
 		if toISO, ok := toISO.self.assertCallable(); ok {
 			return toISO(FunctionCall{
-				This: obj,
+				This: valObj(obj),
 			})
 		}
 	}
@@ -170,9 +170,9 @@ func (r *Runtime) dateproto_toDateString(call FunctionCall) Value {
 	obj := r.toObject(call.This)
 	if d, ok := obj.self.(*dateObject); ok {
 		if d.isSet() {
-			return asciiString(d.time().Format(dateLayout))
+			return valStr(asciiString(d.time().Format(dateLayout)))
 		} else {
-			return stringInvalidDate
+			return valStr(stringInvalidDate)
 		}
 	}
 	panic(r.NewTypeError("Method Date.prototype.toDateString is called on incompatible receiver"))
@@ -182,9 +182,9 @@ func (r *Runtime) dateproto_toTimeString(call FunctionCall) Value {
 	obj := r.toObject(call.This)
 	if d, ok := obj.self.(*dateObject); ok {
 		if d.isSet() {
-			return asciiString(d.time().Format(timeLayout))
+			return valStr(asciiString(d.time().Format(timeLayout)))
 		} else {
-			return stringInvalidDate
+			return valStr(stringInvalidDate)
 		}
 	}
 	panic(r.NewTypeError("Method Date.prototype.toTimeString is called on incompatible receiver"))
@@ -194,9 +194,9 @@ func (r *Runtime) dateproto_toLocaleString(call FunctionCall) Value {
 	obj := r.toObject(call.This)
 	if d, ok := obj.self.(*dateObject); ok {
 		if d.isSet() {
-			return asciiString(d.time().Format(datetimeLayout_en_GB))
+			return valStr(asciiString(d.time().Format(datetimeLayout_en_GB)))
 		} else {
-			return stringInvalidDate
+			return valStr(stringInvalidDate)
 		}
 	}
 	panic(r.NewTypeError("Method Date.prototype.toLocaleString is called on incompatible receiver"))
@@ -206,9 +206,9 @@ func (r *Runtime) dateproto_toLocaleDateString(call FunctionCall) Value {
 	obj := r.toObject(call.This)
 	if d, ok := obj.self.(*dateObject); ok {
 		if d.isSet() {
-			return asciiString(d.time().Format(dateLayout_en_GB))
+			return valStr(asciiString(d.time().Format(dateLayout_en_GB)))
 		} else {
-			return stringInvalidDate
+			return valStr(stringInvalidDate)
 		}
 	}
 	panic(r.NewTypeError("Method Date.prototype.toLocaleDateString is called on incompatible receiver"))
@@ -218,9 +218,9 @@ func (r *Runtime) dateproto_toLocaleTimeString(call FunctionCall) Value {
 	obj := r.toObject(call.This)
 	if d, ok := obj.self.(*dateObject); ok {
 		if d.isSet() {
-			return asciiString(d.time().Format(timeLayout_en_GB))
+			return valStr(asciiString(d.time().Format(timeLayout_en_GB)))
 		} else {
-			return stringInvalidDate
+			return valStr(stringInvalidDate)
 		}
 	}
 	panic(r.NewTypeError("Method Date.prototype.toLocaleTimeString is called on incompatible receiver"))
@@ -978,10 +978,10 @@ func createDateTemplate() *objectTemplate {
 		return r.getFunctionPrototype()
 	}
 
-	t.putStr("name", func(r *Runtime) Value { return valueProp(asciiString("Date"), false, false, true) })
+	t.putStr("name", func(r *Runtime) Value { return valueProp(valStr(asciiString("Date")), false, false, true) })
 	t.putStr("length", func(r *Runtime) Value { return valueProp(intToValue(7), false, false, true) })
 
-	t.putStr("prototype", func(r *Runtime) Value { return valueProp(r.getDatePrototype(), false, false, false) })
+	t.putStr("prototype", func(r *Runtime) Value { return valueProp(valObj(r.getDatePrototype()), false, false, false) })
 
 	t.putStr("parse", func(r *Runtime) Value { return r.methodProp(r.date_parse, "parse", 1) })
 	t.putStr("UTC", func(r *Runtime) Value { return r.methodProp(r.date_UTC, "UTC", 7) })
@@ -1007,7 +1007,7 @@ func createDateProtoTemplate() *objectTemplate {
 		return r.global.ObjectPrototype
 	}
 
-	t.putStr("constructor", func(r *Runtime) Value { return valueProp(r.getDate(), true, false, true) })
+	t.putStr("constructor", func(r *Runtime) Value { return valueProp(valObj(r.getDate()), true, false, true) })
 
 	t.putStr("toString", func(r *Runtime) Value { return r.methodProp(r.dateproto_toString, "toString", 0) })
 	t.putStr("toDateString", func(r *Runtime) Value { return r.methodProp(r.dateproto_toDateString, "toDateString", 0) })
@@ -1049,17 +1049,17 @@ func createDateProtoTemplate() *objectTemplate {
 	t.putStr("setUTCMonth", func(r *Runtime) Value { return r.methodProp(r.dateproto_setUTCMonth, "setUTCMonth", 2) })
 	t.putStr("setFullYear", func(r *Runtime) Value { return r.methodProp(r.dateproto_setFullYear, "setFullYear", 3) })
 	t.putStr("setUTCFullYear", func(r *Runtime) Value { return r.methodProp(r.dateproto_setUTCFullYear, "setUTCFullYear", 3) })
-	t.putStr("toUTCString", func(r *Runtime) Value { return valueProp(r.getDateproto_toUTCString(), true, false, true) })
+	t.putStr("toUTCString", func(r *Runtime) Value { return valueProp(valObj(r.getDateproto_toUTCString()), true, false, true) })
 	t.putStr("toISOString", func(r *Runtime) Value { return r.methodProp(r.dateproto_toISOString, "toISOString", 0) })
 	t.putStr("toJSON", func(r *Runtime) Value { return r.methodProp(r.dateproto_toJSON, "toJSON", 1) })
 
 	// Annex B
 	t.putStr("getYear", func(r *Runtime) Value { return r.methodProp(r.dateproto_getYear, "getYear", 0) })
 	t.putStr("setYear", func(r *Runtime) Value { return r.methodProp(r.dateproto_setYear, "setYear", 1) })
-	t.putStr("toGMTString", func(r *Runtime) Value { return valueProp(r.getDateproto_toUTCString(), true, false, true) })
+	t.putStr("toGMTString", func(r *Runtime) Value { return valueProp(valObj(r.getDateproto_toUTCString()), true, false, true) })
 
 	t.putSym(SymToPrimitive, func(r *Runtime) Value {
-		return valueProp(r.newNativeFunc(r.dateproto_toPrimitive, "[Symbol.toPrimitive]", 1), false, false, true)
+		return valueProp(valObj(r.newNativeFunc(r.dateproto_toPrimitive, "[Symbol.toPrimitive]", 1)), false, false, true)
 	})
 
 	return t

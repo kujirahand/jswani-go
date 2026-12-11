@@ -37,7 +37,7 @@ func (v *valueBigInt) string() unistring.String {
 }
 
 func (v *valueBigInt) ToString() Value {
-	return v
+	return valBig(v)
 }
 
 func (v *valueBigInt) String() string {
@@ -67,7 +67,7 @@ func (v *valueBigInt) ToBoolean() bool {
 }
 
 func (v *valueBigInt) ToObject(r *Runtime) *Object {
-	return r.newPrimitiveObject(v, r.getBigIntPrototype(), classObject)
+	return r.newPrimitiveObject(valBig(v), r.getBigIntPrototype(), classObject)
 }
 
 func (v *valueBigInt) SameAs(other Value) bool {
@@ -280,7 +280,7 @@ func (r *Runtime) bigintproto_toString(call FunctionCall) Value {
 		}
 	}
 
-	return asciiString(x.Text(radixMV))
+	return valStr(asciiString(x.Text(radixMV)))
 }
 
 func (r *Runtime) bigint_asIntN(call FunctionCall) Value {
@@ -290,9 +290,9 @@ func (r *Runtime) bigint_asIntN(call FunctionCall) Value {
 	twoToBits := new(big.Int).Lsh(big1, uint(bits))
 	mod := new(big.Int).Mod((*big.Int)(bigint), twoToBits)
 	if bits > 0 && mod.Cmp(new(big.Int).Lsh(big1, uint(bits-1))) >= 0 {
-		return (*valueBigInt)(mod.Sub(mod, twoToBits))
+		return valBig((*valueBigInt)(mod.Sub(mod, twoToBits)))
 	} else {
-		return (*valueBigInt)(mod)
+		return valBig((*valueBigInt)(mod))
 	}
 }
 
@@ -300,7 +300,7 @@ func (r *Runtime) bigint_asUintN(call FunctionCall) Value {
 	bits := r.toIndex(call.Argument(0).ToNumber())
 	bigint := (*big.Int)(toBigInt(call.Argument(1)))
 	ret := new(big.Int).Mod(bigint, new(big.Int).Lsh(big1, uint(bits)))
-	return (*valueBigInt)(ret)
+	return valBig((*valueBigInt)(ret))
 }
 
 var (
@@ -321,9 +321,9 @@ func createBigIntTemplate() *objectTemplate {
 		return r.getFunctionPrototype()
 	}
 
-	t.putStr("name", func(r *Runtime) Value { return valueProp(asciiString("BigInt"), false, false, true) })
+	t.putStr("name", func(r *Runtime) Value { return valueProp(valStr(asciiString("BigInt")), false, false, true) })
 	t.putStr("length", func(r *Runtime) Value { return valueProp(intToValue(1), false, false, true) })
-	t.putStr("prototype", func(r *Runtime) Value { return valueProp(r.getBigIntPrototype(), false, false, false) })
+	t.putStr("prototype", func(r *Runtime) Value { return valueProp(valObj(r.getBigIntPrototype()), false, false, false) })
 
 	t.putStr("asIntN", func(r *Runtime) Value { return r.methodProp(r.bigint_asIntN, "asIntN", 2) })
 	t.putStr("asUintN", func(r *Runtime) Value { return r.methodProp(r.bigint_asUintN, "asUintN", 2) })
@@ -336,12 +336,12 @@ func (r *Runtime) builtin_BigInt(call FunctionCall) Value {
 		v := call.Argument(0)
 		switch kindOf(v) {
 		case kindBigInt, kindInt, kindFloat, kindObject:
-			return numberToBigInt(v)
+			return valBig(numberToBigInt(v))
 		default:
-			return toBigInt(v)
+			return valBig(toBigInt(v))
 		}
 	}
-	return (*valueBigInt)(big0)
+	return valBig((*valueBigInt)(big0))
 }
 
 func (r *Runtime) builtin_newBigInt(_ []Value, _ *Object) *Object {
@@ -369,12 +369,12 @@ func createBigIntProtoTemplate() *objectTemplate {
 	// spec (those belong to the BigInt constructor function). Defining them
 	// here as non-writable would also shadow user assignments such as
 	// BigInt.prototype.length = 2 (see Test262 Array/fromAsync BigInt test).
-	t.putStr("constructor", func(r *Runtime) Value { return valueProp(r.getBigInt(), true, false, true) })
+	t.putStr("constructor", func(r *Runtime) Value { return valueProp(valObj(r.getBigInt()), true, false, true) })
 
 	t.putStr("toLocaleString", func(r *Runtime) Value { return r.methodProp(r.bigintproto_toString, "toLocaleString", 0) })
 	t.putStr("toString", func(r *Runtime) Value { return r.methodProp(r.bigintproto_toString, "toString", 0) })
 	t.putStr("valueOf", func(r *Runtime) Value { return r.methodProp(r.bigintproto_valueOf, "valueOf", 0) })
-	t.putSym(SymToStringTag, func(r *Runtime) Value { return valueProp(asciiString("BigInt"), false, false, true) })
+	t.putSym(SymToStringTag, func(r *Runtime) Value { return valueProp(valStr(asciiString("BigInt")), false, false, true) })
 
 	return t
 }

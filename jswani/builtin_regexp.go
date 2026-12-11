@@ -321,12 +321,12 @@ func (r *Runtime) builtin_RegExp(call FunctionCall) Value {
 	if patternIsRegExp && isUndefinedValue(flags) {
 		if obj, ok := asObject(call.Argument(0)); ok {
 			patternConstructor := obj.self.getStr("constructor", nil)
-			if identical(patternConstructor, r.global.RegExp) {
+			if identical(patternConstructor, valObj(r.global.RegExp)) {
 				return pattern
 			}
 		}
 	}
-	return r.newRegExp(pattern, flags, r.getRegExpPrototype()).val
+	return valObj(r.newRegExp(pattern, flags, r.getRegExpPrototype()).val)
 }
 
 func (r *Runtime) regexp_escape(call FunctionCall) Value {
@@ -349,7 +349,7 @@ func (r *Runtime) regexp_escape(call FunctionCall) Value {
 			encodeForRegExpEscape(&sb, c)
 		}
 	}
-	return sb.String()
+	return valStr(sb.String())
 }
 
 func encodeForRegExpEscape(sb *StringBuilder, c rune) {
@@ -485,7 +485,7 @@ func (r *Runtime) regexpproto_toString(call FunctionCall) Value {
 		if this.pattern.sticky {
 			sb.WriteRune('y')
 		}
-		return sb.String()
+		return valStr(sb.String())
 	}
 	pattern := nilSafe(obj.self.getStr("source", nil)).toString()
 	flags := nilSafe(obj.self.getStr("flags", nil)).toString()
@@ -494,7 +494,7 @@ func (r *Runtime) regexpproto_toString(call FunctionCall) Value {
 	sb.WriteString(pattern)
 	sb.WriteRune('/')
 	sb.WriteString(flags)
-	return sb.String()
+	return valStr(sb.String())
 }
 
 func (r *regexpObject) writeEscapedSource(sb *StringBuilder) bool {
@@ -548,11 +548,11 @@ func (r *Runtime) regexpproto_getSource(call FunctionCall) Value {
 	if this, ok := r.toObject(call.This).self.(*regexpObject); ok {
 		var sb StringBuilder
 		if this.writeEscapedSource(&sb) {
-			return sb.String()
+			return valStr(sb.String())
 		}
-		return this.source
-	} else if identical(call.This, r.global.RegExpPrototype) {
-		return asciiString("(?:)")
+		return valStr(this.source)
+	} else if identical(call.This, valObj(r.global.RegExpPrototype)) {
+		return valStr(asciiString("(?:)"))
 	} else {
 		panic(r.NewTypeError("Method RegExp.prototype.source getter called on incompatible receiver"))
 	}
@@ -565,7 +565,7 @@ func (r *Runtime) regexpproto_getGlobal(call FunctionCall) Value {
 		} else {
 			return valueFalse
 		}
-	} else if identical(call.This, r.global.RegExpPrototype) {
+	} else if identical(call.This, valObj(r.global.RegExpPrototype)) {
 		return _undefined
 	} else {
 		panic(r.NewTypeError("Method RegExp.prototype.global getter called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: call.This})))
@@ -579,7 +579,7 @@ func (r *Runtime) regexpproto_getMultiline(call FunctionCall) Value {
 		} else {
 			return valueFalse
 		}
-	} else if identical(call.This, r.global.RegExpPrototype) {
+	} else if identical(call.This, valObj(r.global.RegExpPrototype)) {
 		return _undefined
 	} else {
 		panic(r.NewTypeError("Method RegExp.prototype.multiline getter called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: call.This})))
@@ -593,7 +593,7 @@ func (r *Runtime) regexpproto_getDotAll(call FunctionCall) Value {
 		} else {
 			return valueFalse
 		}
-	} else if identical(call.This, r.global.RegExpPrototype) {
+	} else if identical(call.This, valObj(r.global.RegExpPrototype)) {
 		return _undefined
 	} else {
 		panic(r.NewTypeError("Method RegExp.prototype.dotAll getter called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: call.This})))
@@ -607,7 +607,7 @@ func (r *Runtime) regexpproto_getIgnoreCase(call FunctionCall) Value {
 		} else {
 			return valueFalse
 		}
-	} else if identical(call.This, r.global.RegExpPrototype) {
+	} else if identical(call.This, valObj(r.global.RegExpPrototype)) {
 		return _undefined
 	} else {
 		panic(r.NewTypeError("Method RegExp.prototype.ignoreCase getter called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: call.This})))
@@ -621,7 +621,7 @@ func (r *Runtime) regexpproto_getUnicode(call FunctionCall) Value {
 		} else {
 			return valueFalse
 		}
-	} else if identical(call.This, r.global.RegExpPrototype) {
+	} else if identical(call.This, valObj(r.global.RegExpPrototype)) {
 		return _undefined
 	} else {
 		panic(r.NewTypeError("Method RegExp.prototype.unicode getter called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: call.This})))
@@ -635,7 +635,7 @@ func (r *Runtime) regexpproto_getSticky(call FunctionCall) Value {
 		} else {
 			return valueFalse
 		}
-	} else if identical(call.This, r.global.RegExpPrototype) {
+	} else if identical(call.This, valObj(r.global.RegExpPrototype)) {
 		return _undefined
 	} else {
 		panic(r.NewTypeError("Method RegExp.prototype.sticky getter called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: call.This})))
@@ -705,12 +705,12 @@ func (r *Runtime) regexpproto_getFlags(call FunctionCall) Value {
 		sb.WriteByte('y')
 	}
 
-	return asciiString(sb.String())
+	return valStr(asciiString(sb.String()))
 }
 
 func (r *Runtime) regExpExec(execFn func(FunctionCall) Value, rxObj *Object, arg Value) Value {
 	res := execFn(FunctionCall{
-		This:      rxObj,
+		This:      valObj(rxObj),
 		Arguments: []Value{arg},
 	})
 
@@ -735,7 +735,7 @@ func (r *Runtime) getGlobalRegexpMatches(rxObj *Object, s String, fullUnicode bo
 		matchStr := nilSafe(r.toObject(res).self.getIdx(valueInt(0), nil)).toString()
 		if matchStr.Length() == 0 {
 			thisIndex := toLength(rxObj.self.getStr("lastIndex", nil))
-			rxObj.self.setOwnStr("lastIndex", valueInt(advanceStringIndex64(s, thisIndex, fullUnicode)), true)
+			rxObj.self.setOwnStr("lastIndex", valInt(int64(valueInt(advanceStringIndex64(s, thisIndex, fullUnicode)))), true)
 		}
 	}
 
@@ -757,7 +757,7 @@ func (r *Runtime) regexpproto_stdMatcherGeneric(rxObj *Object, s String) Value {
 			matchStr := nilSafe(obj.self.getIdx(valueInt(0), nil)).ToString()
 			ar = append(ar, matchStr)
 		}
-		return r.newArrayValues(ar)
+		return valObj(r.newArrayValues(ar))
 	}
 
 	return regExpExec(rxObj, s)
@@ -795,9 +795,9 @@ func (r *Runtime) regexpproto_stdMatcher(call FunctionCall) Value {
 		}
 		a := make([]Value, 0, len(results))
 		for _, result := range results {
-			a = append(a, s.Substring(result.indexes[0], result.indexes[1]))
+			a = append(a, valStr(s.Substring(result.indexes[0], result.indexes[1])))
 		}
-		return r.newArrayValues(a)
+		return valObj(r.newArrayValues(a))
 	} else {
 		return rx.exec(s)
 	}
@@ -833,8 +833,8 @@ func (r *Runtime) regexpproto_stdMatcherAll(call FunctionCall) Value {
 	// behaviour; replacing it needs a semantics decision, not a
 	// mechanical rewrite.
 	c := r.speciesConstructorObj(call.This.(*Object), r.getRegExp())
-	matcher := r.toConstructor(c)([]Value{call.This, flags}, nil)
-	matcher.self.setOwnStr("lastIndex", valueInt(toLength(thisObj.self.getStr("lastIndex", nil))), true)
+	matcher := r.toConstructor(valObj(c))([]Value{call.This, valStr(flags)}, nil)
+	matcher.self.setOwnStr("lastIndex", valInt(int64(valueInt(toLength(thisObj.self.getStr("lastIndex", nil))))), true)
 	flagsStr := flags.String()
 	global := strings.Contains(flagsStr, "g")
 	fullUnicode := strings.Contains(flagsStr, "u")
@@ -857,7 +857,7 @@ func (r *Runtime) createRegExpStringIterator(matcher *Object, s String, global, 
 	ri.prototype = r.getRegExpStringIteratorPrototype()
 	ri.init()
 
-	return o
+	return valObj(o)
 }
 
 type regExpStringIterObject struct {
@@ -872,7 +872,7 @@ func regExpExec(r *Object, s String) Value {
 	exec := r.self.getStr("exec", nil)
 	if execObject, ok := asObject(exec); ok {
 		if execFn, ok := execObject.self.assertCallable(); ok {
-			return r.runtime.regExpExec(execFn, r, s)
+			return r.runtime.regExpExec(execFn, r, valStr(s))
 		}
 	}
 	if rx, ok := r.self.(*regexpObject); ok {
@@ -899,7 +899,7 @@ func (ri *regExpStringIterObject) nextResult(Value) (Value, bool) {
 	matchStr := nilSafe(ri.val.runtime.toObject(match).self.getIdx(valueInt(0), nil)).toString()
 	if matchStr.Length() == 0 {
 		thisIndex := toLength(ri.matcher.self.getStr("lastIndex", nil))
-		ri.matcher.self.setOwnStr("lastIndex", valueInt(advanceStringIndex64(ri.s, thisIndex, ri.fullUnicode)), true)
+		ri.matcher.self.setOwnStr("lastIndex", valInt(int64(valueInt(advanceStringIndex64(ri.s, thisIndex, ri.fullUnicode)))), true)
 	}
 	return match, true
 }
@@ -938,16 +938,16 @@ func (r *Runtime) regexpproto_stdSplitterGeneric(splitter *Object, s String, lim
 		lim = toLength(limit)
 	}
 	if lim == 0 {
-		return r.newArrayValues(a)
+		return valObj(r.newArrayValues(a))
 	}
 	size := s.Length()
 	p := 0
 
 	if size == 0 {
 		if isNullValue(regExpExec(splitter, s)) {
-			a = append(a, s)
+			a = append(a, valStr(s))
 		}
-		return r.newArrayValues(a)
+		return valObj(r.newArrayValues(a))
 	}
 
 	q := p
@@ -962,9 +962,9 @@ func (r *Runtime) regexpproto_stdSplitterGeneric(splitter *Object, s String, lim
 			if e == int64(p) {
 				q = advanceStringIndex(s, q, unicodeMatching)
 			} else {
-				a = append(a, s.Substring(p, q))
+				a = append(a, valStr(s.Substring(p, q)))
 				if int64(len(a)) == lim {
-					return r.newArrayValues(a)
+					return valObj(r.newArrayValues(a))
 				}
 				if e > int64(size) {
 					p = size
@@ -975,15 +975,15 @@ func (r *Runtime) regexpproto_stdSplitterGeneric(splitter *Object, s String, lim
 				for i := int64(1); i <= numberOfCaptures; i++ {
 					a = append(a, nilSafe(z.self.getIdx(valueInt(i), nil)))
 					if int64(len(a)) == lim {
-						return r.newArrayValues(a)
+						return valObj(r.newArrayValues(a))
 					}
 				}
 				q = p
 			}
 		}
 	}
-	a = append(a, s.Substring(p, size))
-	return r.newArrayValues(a)
+	a = append(a, valStr(s.Substring(p, size)))
+	return valObj(r.newArrayValues(a))
 }
 
 func advanceStringIndex(s String, pos int, unicode bool) int {
@@ -1037,7 +1037,7 @@ func (r *Runtime) regexpproto_stdSplitter(call FunctionCall) Value {
 		if !strings.Contains(flagsStr, "y") {
 			flags = flags.Concat(asciiString("y"))
 		}
-		splitter = r.toConstructor(c)([]Value{rxObj, flags}, nil)
+		splitter = r.toConstructor(valObj(c))([]Value{valObj(rxObj), valStr(flags)}, nil)
 		search = r.checkStdRegexp(splitter)
 		if search == nil {
 			return r.regexpproto_stdSplitterGeneric(splitter, s, limitValue, strings.Contains(flagsStr, "u"))
@@ -1051,7 +1051,7 @@ func (r *Runtime) regexpproto_stdSplitter(call FunctionCall) Value {
 	}
 
 	if limit == 0 {
-		return r.newArrayValues(nil)
+		return valObj(r.newArrayValues(nil))
 	}
 
 	targetLength := s.Length()
@@ -1062,7 +1062,7 @@ func (r *Runtime) regexpproto_stdSplitter(call FunctionCall) Value {
 	results := pattern.findAllSubmatchIndex(s, 0, -1, false)
 	if targetLength == 0 {
 		if len(results) == 0 {
-			valueArray = append(valueArray, s)
+			valueArray = append(valueArray, valStr(s))
 		}
 		goto RETURN
 	}
@@ -1076,11 +1076,11 @@ func (r *Runtime) regexpproto_stdSplitter(call FunctionCall) Value {
 		}
 
 		if lastIndex != result.indexes[0] {
-			valueArray = append(valueArray, s.Substring(lastIndex, result.indexes[0]))
+			valueArray = append(valueArray, valStr(s.Substring(lastIndex, result.indexes[0])))
 			found++
 		} else if lastIndex == result.indexes[0] {
 			if lastIndex != -1 {
-				valueArray = append(valueArray, stringEmpty)
+				valueArray = append(valueArray, valStr(stringEmpty))
 				found++
 			}
 		}
@@ -1095,7 +1095,7 @@ func (r *Runtime) regexpproto_stdSplitter(call FunctionCall) Value {
 			offset := index * 2
 			var value Value
 			if result.indexes[offset] != -1 {
-				value = s.Substring(result.indexes[offset], result.indexes[offset+1])
+				value = valStr(s.Substring(result.indexes[offset], result.indexes[offset+1]))
 			} else {
 				value = _undefined
 			}
@@ -1109,14 +1109,14 @@ func (r *Runtime) regexpproto_stdSplitter(call FunctionCall) Value {
 
 	if found != limit {
 		if lastIndex != targetLength {
-			valueArray = append(valueArray, s.Substring(lastIndex, targetLength))
+			valueArray = append(valueArray, valStr(s.Substring(lastIndex, targetLength)))
 		} else {
-			valueArray = append(valueArray, stringEmpty)
+			valueArray = append(valueArray, valStr(stringEmpty))
 		}
 	}
 
 RETURN:
-	return r.newArrayValues(valueArray)
+	return valObj(r.newArrayValues(valueArray))
 }
 
 func (r *Runtime) regexpproto_stdReplacerGeneric(rxObj *Object, s, replaceStr String, rcall func(FunctionCall) Value) Value {
@@ -1147,7 +1147,7 @@ func (r *Runtime) regexpproto_stdReplacerGeneric(rxObj *Object, s, replaceStr St
 		} else {
 			captures = make([]Value, 0, nCaptures+1)
 		}
-		captures = append(captures, matched)
+		captures = append(captures, valStr(matched))
 		for n := int64(1); n <= nCaptures; n++ {
 			capN := nilSafe(obj.self.getIdx(valueInt(n), nil))
 			if !isUndefinedValue(capN) {
@@ -1157,7 +1157,7 @@ func (r *Runtime) regexpproto_stdReplacerGeneric(rxObj *Object, s, replaceStr St
 		}
 		var replacement String
 		if rcall != nil {
-			captures = append(captures, intToValue(int64(position)), s)
+			captures = append(captures, intToValue(int64(position)), valStr(s))
 			if namedCaptures := nilSafe(obj.self.getStr("groups", nil)); !isUndefinedValue(namedCaptures) {
 				captures = append(captures, namedCaptures)
 			}
@@ -1200,7 +1200,7 @@ func (r *Runtime) regexpproto_stdReplacerGeneric(rxObj *Object, s, replaceStr St
 	if nextSourcePosition < lengthS {
 		resultBuf.WriteString(s.Substring(nextSourcePosition, lengthS))
 	}
-	return resultBuf.String()
+	return valStr(resultBuf.String())
 }
 
 func writeSubstitution(s String, position int, numCaptures int, getCapture func(int) String, getNamedCapture func(String) String, replaceStr String, buf *StringBuilder) {
@@ -1310,19 +1310,19 @@ func (r *Runtime) regExpStringIteratorProto_next(call FunctionCall) Value {
 	if iter, ok := thisObj.self.(*regExpStringIterObject); ok {
 		return iter.next()
 	}
-	panic(r.NewTypeError("Method RegExp String Iterator.prototype.next called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+	panic(r.NewTypeError("Method RegExp String Iterator.prototype.next called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 }
 
 func (r *Runtime) createRegExpStringIteratorPrototype(val *Object) objectImpl {
 	o := newBaseObjectObj(val, r.getIteratorPrototype(), classObject)
 
-	o._putProp("next", r.newIteratorNextFunc(r.regExpStringIteratorProto_next, 0, func(iterator *Object) func(Value) (Value, bool) {
+	o._putProp("next", valObj(r.newIteratorNextFunc(r.regExpStringIteratorProto_next, 0, func(iterator *Object) func(Value) (Value, bool) {
 		if i, ok := iterator.self.(*regExpStringIterObject); ok {
 			return i.nextResult
 		}
 		return nil
-	}), true, false, true)
-	o._putSym(SymToStringTag, valueProp(asciiString(classRegExpStringIterator), false, false, true))
+	})), true, false, true)
+	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classRegExpStringIterator)), false, false, true))
 
 	return o
 }
@@ -1346,7 +1346,7 @@ func (r *Runtime) getRegExp() *Object {
 		r.newNativeFuncAndConstruct(ret, r.builtin_RegExp,
 			r.wrapNativeConstruct(r.builtin_newRegExp, ret, proto), proto, "RegExp", intToValue(2))
 		rx := ret.self
-		rx._putProp("escape", r.newNativeFunc(r.regexp_escape, "escape", 1), true, false, true)
+		rx._putProp("escape", valObj(r.newNativeFunc(r.regexp_escape, "escape", 1)), true, false, true)
 		r.putSpeciesReturnThis(rx)
 	}
 	return ret
@@ -1360,57 +1360,57 @@ func (r *Runtime) getRegExpPrototype() *Object {
 		r.global.RegExpPrototype = ret
 		r.global.stdRegexpProto = o
 
-		o._putProp("constructor", r.getRegExp(), true, false, true)
-		o._putProp("compile", r.newNativeFunc(r.regexpproto_compile, "compile", 2), true, false, true)
-		o._putProp("exec", r.newNativeFunc(r.regexpproto_exec, "exec", 1), true, false, true)
-		o._putProp("test", r.newNativeFunc(r.regexpproto_test, "test", 1), true, false, true)
-		o._putProp("toString", r.newNativeFunc(r.regexpproto_toString, "toString", 0), true, false, true)
-		o.setOwnStr("source", &valueProperty{
+		o._putProp("constructor", valObj(r.getRegExp()), true, false, true)
+		o._putProp("compile", valObj(r.newNativeFunc(r.regexpproto_compile, "compile", 2)), true, false, true)
+		o._putProp("exec", valObj(r.newNativeFunc(r.regexpproto_exec, "exec", 1)), true, false, true)
+		o._putProp("test", valObj(r.newNativeFunc(r.regexpproto_test, "test", 1)), true, false, true)
+		o._putProp("toString", valObj(r.newNativeFunc(r.regexpproto_toString, "toString", 0)), true, false, true)
+		o.setOwnStr("source", valProp(&valueProperty{
 			configurable: true,
 			getterFunc:   r.newNativeFunc(r.regexpproto_getSource, "get source", 0),
 			accessor:     true,
-		}, false)
-		o.setOwnStr("global", &valueProperty{
+		}), false)
+		o.setOwnStr("global", valProp(&valueProperty{
 			configurable: true,
 			getterFunc:   r.newNativeFunc(r.regexpproto_getGlobal, "get global", 0),
 			accessor:     true,
-		}, false)
-		o.setOwnStr("multiline", &valueProperty{
+		}), false)
+		o.setOwnStr("multiline", valProp(&valueProperty{
 			configurable: true,
 			getterFunc:   r.newNativeFunc(r.regexpproto_getMultiline, "get multiline", 0),
 			accessor:     true,
-		}, false)
-		o.setOwnStr("dotAll", &valueProperty{
+		}), false)
+		o.setOwnStr("dotAll", valProp(&valueProperty{
 			configurable: true,
 			getterFunc:   r.newNativeFunc(r.regexpproto_getDotAll, "get dotAll", 0),
 			accessor:     true,
-		}, false)
-		o.setOwnStr("ignoreCase", &valueProperty{
+		}), false)
+		o.setOwnStr("ignoreCase", valProp(&valueProperty{
 			configurable: true,
 			getterFunc:   r.newNativeFunc(r.regexpproto_getIgnoreCase, "get ignoreCase", 0),
 			accessor:     true,
-		}, false)
-		o.setOwnStr("unicode", &valueProperty{
+		}), false)
+		o.setOwnStr("unicode", valProp(&valueProperty{
 			configurable: true,
 			getterFunc:   r.newNativeFunc(r.regexpproto_getUnicode, "get unicode", 0),
 			accessor:     true,
-		}, false)
-		o.setOwnStr("sticky", &valueProperty{
+		}), false)
+		o.setOwnStr("sticky", valProp(&valueProperty{
 			configurable: true,
 			getterFunc:   r.newNativeFunc(r.regexpproto_getSticky, "get sticky", 0),
 			accessor:     true,
-		}, false)
-		o.setOwnStr("flags", &valueProperty{
+		}), false)
+		o.setOwnStr("flags", valProp(&valueProperty{
 			configurable: true,
 			getterFunc:   r.newNativeFunc(r.regexpproto_getFlags, "get flags", 0),
 			accessor:     true,
-		}, false)
+		}), false)
 
-		o._putSym(SymMatch, valueProp(r.newNativeFunc(r.regexpproto_stdMatcher, "[Symbol.match]", 1), true, false, true))
-		o._putSym(SymMatchAll, valueProp(r.newNativeFunc(r.regexpproto_stdMatcherAll, "[Symbol.matchAll]", 1), true, false, true))
-		o._putSym(SymSearch, valueProp(r.newNativeFunc(r.regexpproto_stdSearch, "[Symbol.search]", 1), true, false, true))
-		o._putSym(SymSplit, valueProp(r.newNativeFunc(r.regexpproto_stdSplitter, "[Symbol.split]", 2), true, false, true))
-		o._putSym(SymReplace, valueProp(r.newNativeFunc(r.regexpproto_stdReplacer, "[Symbol.replace]", 2), true, false, true))
+		o._putSym(SymMatch, valueProp(valObj(r.newNativeFunc(r.regexpproto_stdMatcher, "[Symbol.match]", 1)), true, false, true))
+		o._putSym(SymMatchAll, valueProp(valObj(r.newNativeFunc(r.regexpproto_stdMatcherAll, "[Symbol.matchAll]", 1)), true, false, true))
+		o._putSym(SymSearch, valueProp(valObj(r.newNativeFunc(r.regexpproto_stdSearch, "[Symbol.search]", 1)), true, false, true))
+		o._putSym(SymSplit, valueProp(valObj(r.newNativeFunc(r.regexpproto_stdSplitter, "[Symbol.split]", 2)), true, false, true))
+		o._putSym(SymReplace, valueProp(valObj(r.newNativeFunc(r.regexpproto_stdReplacer, "[Symbol.replace]", 2)), true, false, true))
 		o.guard("exec", "global", "multiline", "ignoreCase", "unicode", "sticky")
 	}
 	return ret
