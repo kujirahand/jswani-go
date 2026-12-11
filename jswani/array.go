@@ -358,31 +358,44 @@ func (a *arrayObject) hasPropertyIdx(idx valueInt) bool {
 func (a *arrayObject) expand(idx uint32) bool {
 	targetLen := idx + 1
 	if targetLen > uint32(len(a.values)) {
-		if targetLen < uint32(cap(a.values)) {
+		// The sparse-migration check comes first: whether the array
+		// should become sparse depends on the index and the density,
+		// not on whether the backing array happens to have spare
+		// capacity. Checking only in the realloc branch would make
+		// the decision depend on the growth history (the append-based
+		// growth below rounds capacity up, which would otherwise
+		// suppress migration that used to happen).
+		if idx > 4096 && (a.objCount == 0 || idx/uint32(a.objCount) > 10) {
+			//log.Println("Switching standard->sparse")
+			sa := &sparseArrayObject{
+				baseObject:     a.baseObject,
+				length:         a.length,
+				propValueCount: a.propValueCount,
+			}
+			sa.setValues(a.values, a.objCount+1)
+			sa.val.self = sa
+			sa.lengthProp.writable = a.lengthProp.writable
+			sa._put("length", &sa.lengthProp)
+			return false
+		}
+		if bits.UintSize == 32 {
+			if targetLen >= math.MaxInt32 {
+				panic(a.val.runtime.NewTypeError("Array index overflows int"))
+			}
+		}
+		if targetLen <= uint32(cap(a.values)) {
 			a.values = a.values[:targetLen]
 		} else {
-			if idx > 4096 && (a.objCount == 0 || idx/uint32(a.objCount) > 10) {
-				//log.Println("Switching standard->sparse")
-				sa := &sparseArrayObject{
-					baseObject:     a.baseObject,
-					length:         a.length,
-					propValueCount: a.propValueCount,
-				}
-				sa.setValues(a.values, a.objCount+1)
-				sa.val.self = sa
-				sa.lengthProp.writable = a.lengthProp.writable
-				sa._put("length", &sa.lengthProp)
-				return false
+			tl := int(targetLen)
+			// Grow through append (runtime growslice) instead of
+			// make+copy: makeslice zeroed the whole new slice,
+			// including the part that copy then overwrote.
+			// growslice copies the old elements once and zeroes
+			// only the newly exposed ones.
+			if tl-len(a.values) == 1 {
+				a.values = append(a.values, nil)
 			} else {
-				if bits.UintSize == 32 {
-					if targetLen >= math.MaxInt32 {
-						panic(a.val.runtime.NewTypeError("Array index overflows int"))
-					}
-				}
-				tl := int(targetLen)
-				newValues := make([]Value, tl, growCap(tl, len(a.values), cap(a.values)))
-				copy(newValues, a.values)
-				a.values = newValues
+				a.values = append(a.values, make([]Value, tl-len(a.values))...)
 			}
 		}
 	}
