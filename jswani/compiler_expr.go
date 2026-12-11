@@ -538,15 +538,15 @@ func (e *compiledSuperDotExpr) emitSetter(valueExpr compiledExpr, putOnStack boo
 	e.addSrcMap()
 	if putOnStack {
 		if e.c.scope.strict {
-			e.c.emit(setPropRecvStrict(e.name))
+			e.c.emit(newSetPropRecvStrict(e.name))
 		} else {
-			e.c.emit(setPropRecv(e.name))
+			e.c.emit(newSetPropRecv(e.name))
 		}
 	} else {
 		if e.c.scope.strict {
-			e.c.emit(setPropRecvStrictP(e.name))
+			e.c.emit(newSetPropRecvStrictP(e.name))
 		} else {
-			e.c.emit(setPropRecvP(e.name))
+			e.c.emit(newSetPropRecvP(e.name))
 		}
 	}
 }
@@ -558,9 +558,9 @@ func (e *compiledSuperDotExpr) emitUnary(prepare, body func(), postfix, putOnSta
 		body()
 		e.addSrcMap()
 		if e.c.scope.strict {
-			e.c.emit(setPropRecvStrictP(e.name))
+			e.c.emit(newSetPropRecvStrictP(e.name))
 		} else {
-			e.c.emit(setPropRecvP(e.name))
+			e.c.emit(newSetPropRecvP(e.name))
 		}
 	} else {
 		if !postfix {
@@ -572,9 +572,9 @@ func (e *compiledSuperDotExpr) emitUnary(prepare, body func(), postfix, putOnSta
 			body()
 			e.addSrcMap()
 			if e.c.scope.strict {
-				e.c.emit(setPropRecvStrict(e.name))
+				e.c.emit(newSetPropRecvStrict(e.name))
 			} else {
-				e.c.emit(setPropRecv(e.name))
+				e.c.emit(newSetPropRecv(e.name))
 			}
 		} else {
 			e.c.emit(loadUndef)
@@ -587,9 +587,9 @@ func (e *compiledSuperDotExpr) emitUnary(prepare, body func(), postfix, putOnSta
 			body()
 			e.addSrcMap()
 			if e.c.scope.strict {
-				e.c.emit(setPropRecvStrictP(e.name))
+				e.c.emit(newSetPropRecvStrictP(e.name))
 			} else {
-				e.c.emit(setPropRecvP(e.name))
+				e.c.emit(newSetPropRecvP(e.name))
 			}
 		}
 	}
@@ -943,15 +943,15 @@ func (e *compiledDotExpr) emitSetter(valueExpr compiledExpr, putOnStack bool) {
 	e.addSrcMap()
 	if e.c.scope.strict {
 		if putOnStack {
-			e.c.emit(setPropStrict(e.name))
+			e.c.emit(newSetPropStrict(e.name))
 		} else {
-			e.c.emit(setPropStrictP(e.name))
+			e.c.emit(newSetPropStrictP(e.name))
 		}
 	} else {
 		if putOnStack {
-			e.c.emit(setProp(e.name))
+			e.c.emit(newSetProp(e.name))
 		} else {
-			e.c.emit(setPropP(e.name))
+			e.c.emit(newSetPropP(e.name))
 		}
 	}
 }
@@ -964,9 +964,9 @@ func (e *compiledDotExpr) emitUnary(prepare, body func(), postfix, putOnStack bo
 		body()
 		e.addSrcMap()
 		if e.c.scope.strict {
-			e.c.emit(setPropStrictP(e.name))
+			e.c.emit(newSetPropStrictP(e.name))
 		} else {
-			e.c.emit(setPropP(e.name))
+			e.c.emit(newSetPropP(e.name))
 		}
 	} else {
 		if !postfix {
@@ -979,9 +979,9 @@ func (e *compiledDotExpr) emitUnary(prepare, body func(), postfix, putOnStack bo
 			body()
 			e.addSrcMap()
 			if e.c.scope.strict {
-				e.c.emit(setPropStrict(e.name))
+				e.c.emit(newSetPropStrict(e.name))
 			} else {
-				e.c.emit(setProp(e.name))
+				e.c.emit(newSetProp(e.name))
 			}
 		} else {
 			e.c.emit(loadUndef)
@@ -995,9 +995,9 @@ func (e *compiledDotExpr) emitUnary(prepare, body func(), postfix, putOnStack bo
 			body()
 			e.addSrcMap()
 			if e.c.scope.strict {
-				e.c.emit(setPropStrictP(e.name))
+				e.c.emit(newSetPropStrictP(e.name))
 			} else {
-				e.c.emit(setPropP(e.name))
+				e.c.emit(newSetPropP(e.name))
 			}
 		}
 	}
