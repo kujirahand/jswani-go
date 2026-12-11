@@ -739,3 +739,76 @@ test, and reverting to make+copy is caught by measurement
 panic) was addressed by moving that check ahead of the
 capacity branch. Test262 stays at PASS 39,243 / FAIL 0.
 This completes PR-1 through PR-3 for Issue #36.
+## Twelfth speedup pass: numeric instruction fusion (Issue #52, stage 1)
+
+[Japanese version](benchmarks-ja.md)
+
+Stage 1 of the instruction-fusion work: instead of changing the
+dispatch mechanism (the ninth pass showed that does not pay off in
+Go), the number of executed instructions is reduced. A peephole
+pass (`Program.fuseNumericOps`, run after `finaliseVarAlloc`)
+rewrites the `loadNumSlot` / `_n*` / `storeNumSlot` sequences the
+numeric expression compiler emits into single 3-address
+instructions (`_nOp3`, `_nCmp3`) that read operands directly from
+numeric slots and optionally store the result back to a slot. The
+fused instruction replaces the first instruction of the sequence
+and skips the rest via a skip count, so no pc positions move and
+jump targets / srcMap stay valid; the patterns only match the
+exact sequences emitted inside numeric trees, whose interior
+positions are never branch targets. Semantics are shared with the
+unfused instructions by extracting the computation cores
+(`numericBinaryVals`, `numericCmpVals`, `numericNegVal`,
+`numericPlusVal`): evaluation and conversion order, valueOf side
+effects (both slot operands are fetched before any conversion),
+-0, NaN, BigInt errors, the epoch check on slot reads
+(`numSlot`/`setNumSlot` are used unchanged) and the assignment
+value push all behave exactly as before. Fused forms: slot+slot,
+tmp+slot and tmp+tmp binary ops, unary neg/plus, comparisons with
+a slot right operand, each with an optional fused store. Not
+fused: left-slot + right-subtree (the loads are not adjacent),
+stack/stash numeric forms, and plain var-to-var copies.
+
+Instruction counts (opcount build tag, deterministic; one run of
+each program, before -> after):
+
+- Mandelbrot: 10,517,918 -> 6,845,738 instructions (-34.9%).
+  `_nOp3` executed 1,963,816 times and `_nCmp3` 244,052 times;
+  loadNumSlot 3,663,380 -> 489,404 (-86.6%), storeNumSlot
+  986,308 -> 488,104 (-50.5%). The remaining storeNumSlot traffic
+  is mostly plain var-to-var copies (`zr = tr`), which are not
+  operator sequences.
+- PartialSums: 3,714,478 -> 2,889,124 (-22.2%).
+- NBody: 8,512,407 -> 7,662,180 (-10.0%).
+- SpectralNorm: 20,485,876 -> 20,085,676 (-2.0%).
+- FannkuchRedux: 24,876,923 -> 24,836,603 (-0.2%; its cost is
+  element access and stack loads, which are stage 2 of #52).
+
+Wall-clock (interleaved A/B runs of base 6bbf792 vs this change,
+`-benchmem -benchtime 3x/5x`, on the shared VM whose load swings
+wall-clock by 2-3x between batches): Mandelbrot improved by
+roughly 20-26% in the least contended batches, PartialSums by
+roughly 11-44% depending on the batch; the other three were
+within noise to moderately better. Allocations are unchanged
+everywhere (fusion removes value copies between slots, which
+never allocated): e.g. Mandelbrot stays at 2,610 allocs/op and
+FannkuchRedux at 57,015 allocs/op.
+
+Correctness: `jswani/tests/numeric_fusion_test.go` adds semantic
+tests for every fused pattern and the edge cases above (including
+valueOf mutating a not-yet-converted local, throwing valueOf,
+ternary/switch/try-catch control flow around fused sequences);
+the same suite also passes with the pass disabled, which pins
+the equivalence. `jswani/tests/numeric_fusion_opcount_test.go`
+(build tag `jswani_opcount`) proves the fused instructions
+actually execute (_nOp3 8,040 / _nCmp3 1,020 on a
+Mandelbrot-shaped script) and fails when the pass is disabled —
+the #34 lesson. Mutation testing: 5/5 mutants killed (swapped
+binary operands in _nOp3, disabled fused store, removed _nCmp3
+skip, dropped store push in the peephole, bypassed slot epoch
+check). Codex Sol review raised one Critical (pc advance in
+_nOp3) that was verified to be a false positive — `setFusedTmp`,
+which _nOp3 calls on every path, already advances pc by 1, so
+the total advance is 1 + skip — and two Medium notes (branch
+targets into skipped positions, error-pc/profiler observability)
+that are documented invariants of the design above. Test262
+stays at PASS 39,243 / FAIL 0.

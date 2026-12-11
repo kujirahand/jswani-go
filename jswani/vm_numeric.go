@@ -56,8 +56,13 @@ func (t _nConst) exec(vm *vm) {
 }
 
 func (vm *vm) numericBinary(idx uint32, op byte) {
-	left, right := vm.fusedTmp[idx], vm.fusedTmp[idx+1]
+	res := vm.numericBinaryVals(vm.fusedTmp[idx], vm.fusedTmp[idx+1], op)
+	vm.setFusedTmp(idx, res)
+}
 
+// numericBinaryVals computes a binary arithmetic operation on tagged
+// operands. It is shared by numericBinary and the fused _nOp3.
+func (vm *vm) numericBinaryVals(left, right fusedTmpVal, op byte) fusedTmpVal {
 	if left.isFloat && right.isFloat {
 		var f float64
 		switch op {
@@ -70,8 +75,7 @@ func (vm *vm) numericBinary(idx uint32, op byte) {
 		case '/':
 			f = left.f / right.f
 		}
-		vm.setFusedTmp(idx, fusedTmpVal{f: f, isFloat: true})
-		return
+		return fusedTmpVal{f: f, isFloat: true}
 	}
 
 	var v Value
@@ -85,7 +89,7 @@ func (vm *vm) numericBinary(idx uint32, op byte) {
 	case '/':
 		v = vm.divValues(left.value(), right.value())
 	}
-	vm.setFusedTmp(idx, numericTmp(v))
+	return numericTmp(v)
 }
 
 // divValues is the generic path of the _div instruction, returning the
@@ -199,12 +203,15 @@ type _nNeg struct {
 }
 
 func (t _nNeg) exec(vm *vm) {
-	v := vm.fusedTmp[t.idx]
+	vm.setFusedTmp(t.idx, numericNegVal(vm.fusedTmp[t.idx]))
+}
+
+// numericNegVal negates a tagged operand.
+func numericNegVal(v fusedTmpVal) fusedTmpVal {
 	if v.isFloat {
-		vm.setFusedTmp(t.idx, fusedTmpVal{f: -v.f, isFloat: true})
-		return
+		return fusedTmpVal{f: -v.f, isFloat: true}
 	}
-	vm.setFusedTmp(t.idx, numericTmp(negValue(v.value())))
+	return numericTmp(negValue(v.value()))
 }
 
 type _nPlus struct {
@@ -217,7 +224,15 @@ func (t _nPlus) exec(vm *vm) {
 		vm.pc++
 		return
 	}
-	vm.setFusedTmp(t.idx, numericTmp(v.value().ToNumber()))
+	vm.setFusedTmp(t.idx, numericPlusVal(v))
+}
+
+// numericPlusVal applies unary plus to a tagged operand.
+func numericPlusVal(v fusedTmpVal) fusedTmpVal {
+	if v.isFloat {
+		return v
+	}
+	return numericTmp(v.value().ToNumber())
 }
 
 // numericLess mirrors _op_lt: operands are converted with
@@ -239,11 +254,19 @@ type _nCmp struct {
 }
 
 func (t _nCmp) exec(vm *vm) {
-	left, right := vm.fusedTmp[t.idx], vm.fusedTmp[t.idx+1]
+	if numericCmpVals(vm.fusedTmp[t.idx], vm.fusedTmp[t.idx+1], t.op) {
+		vm.push(valueTrue)
+	} else {
+		vm.push(valueFalse)
+	}
+	vm.pc++
+}
 
+// numericCmpVals evaluates a relational operator on tagged operands.
+func numericCmpVals(left, right fusedTmpVal, op nCmpOp) bool {
 	var result bool
 	if left.isFloat && right.isFloat {
-		switch t.op {
+		switch op {
 		case nCmpLT:
 			result = left.f < right.f
 		case nCmpLE:
@@ -255,7 +278,7 @@ func (t _nCmp) exec(vm *vm) {
 		}
 	} else {
 		a, b := left.value(), right.value()
-		switch t.op {
+		switch op {
 		case nCmpLT:
 			result, _ = numericLess(a, b)
 		case nCmpLE:
@@ -270,13 +293,7 @@ func (t _nCmp) exec(vm *vm) {
 			}
 		}
 	}
-
-	if result {
-		vm.push(valueTrue)
-	} else {
-		vm.push(valueFalse)
-	}
-	vm.pc++
+	return result
 }
 
 type _nBox struct {
@@ -452,4 +469,77 @@ func (s storeNumStash) exec(vm *vm) {
 	if !s.pop {
 		vm.push(v)
 	}
+}
+
+// --- Fused 3-address numeric instructions (Issue #52 stage 1) ---
+//
+// Produced by Program.fuseNumericOps. Each replaces the first
+// instruction of a loadNumSlot/_n*/storeNumSlot sequence and skips the
+// remaining ones.
+
+const (
+	nSrcTmp  byte = 0 // fusedTmp index
+	nSrcSlot byte = 1 // numeric slot absolute index
+)
+
+func (vm *vm) numericSrc(kind byte, idx uint32) fusedTmpVal {
+	if kind == nSrcSlot {
+		return vm.numSlot(idx)
+	}
+	return vm.fusedTmp[idx]
+}
+
+type _nOp3 struct {
+	op    byte   // '+', '-', '*', '/'; 'n' = neg, 'p' = plus (unary, uses a only)
+	dst   uint32 // fusedTmp index receiving the result when store < 0
+	aKind byte
+	aIdx  uint32
+	bKind byte
+	bIdx  uint32
+	store int32 // -1: write to fusedTmp[dst]; >= 0: setNumSlot(store, result)
+	push  bool  // only when store >= 0: also push the result
+	skip  int   // following instructions replaced by this one
+}
+
+func (t _nOp3) exec(vm *vm) {
+	a := vm.numericSrc(t.aKind, t.aIdx)
+	var res fusedTmpVal
+	switch t.op {
+	case 'n':
+		res = numericNegVal(a)
+	case 'p':
+		res = numericPlusVal(a)
+	default:
+		res = vm.numericBinaryVals(a, vm.numericSrc(t.bKind, t.bIdx), t.op)
+	}
+	if t.store >= 0 {
+		vm.setNumSlot(uint32(t.store), res)
+		if t.push {
+			vm.push(res.value())
+		}
+	} else {
+		vm.setFusedTmp(t.dst, res)
+	}
+	vm.pc += t.skip
+}
+
+type _nCmp3 struct {
+	op    nCmpOp
+	aKind byte
+	aIdx  uint32
+	bKind byte
+	bIdx  uint32
+	skip  int
+}
+
+func (t _nCmp3) exec(vm *vm) {
+	a := vm.numericSrc(t.aKind, t.aIdx)
+	b := vm.numericSrc(t.bKind, t.bIdx)
+	if numericCmpVals(a, b, t.op) {
+		vm.push(valueTrue)
+	} else {
+		vm.push(valueFalse)
+	}
+	vm.pc++
+	vm.pc += t.skip
 }

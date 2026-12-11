@@ -343,3 +343,16 @@ docs/benchmarks.md, "Ninth speedup pass (reverted)".
   by about 4% in the quiet batch. Dictionary-mode links such
   as Object.prototype are deliberately not cached.
 - Full record: docs/benchmarks.md, "Tenth speedup pass".
+
+## Twelfth speedup pass: numeric instruction fusion (Issue #52, stage 1)
+
+- A peephole pass fuses the numeric compiler's
+  loadNumSlot/_n*/storeNumSlot sequences into 3-address
+  instructions that read numeric slots directly, cutting
+  Mandelbrot's executed instructions by 34.9% (loadNumSlot
+  -86.6%, storeNumSlot -50.5%), PartialSums by 22.2% and
+  NBody by 10.0%, with wall-clock gains of roughly 20-26%
+  for Mandelbrot in quiet batches and allocations unchanged.
+  FannkuchRedux is unaffected (-0.2% of instructions); its
+  load fusion is stage 2 of Issue #52.
+- Full record: docs/benchmarks.md, "Twelfth speedup pass".

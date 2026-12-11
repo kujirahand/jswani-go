@@ -336,3 +336,15 @@ PR #45・#47・#48 は巻き戻し、PR-0 のカウンタだけを基盤
   マイクロベンチは静かなバッチで約4%改善。Object.prototype
   のような辞書モードのリンクは意図的に対象外。
 - 記録の全文は docs/benchmarks-ja.md の「高速化 第10弾」。
+
+## 第12弾: 数値演算の命令融合（Issue #52、段階1）
+
+- 数値式コンパイラの loadNumSlot/_n*/storeNumSlot の並びを、
+  数値スロットを直接読む3番地命令へピープホール融合し、
+  Mandelbrot の実行命令数を34.9%削減（loadNumSlot -86.6%、
+  storeNumSlot -50.5%）、PartialSums は22.2%、NBody は
+  10.0%削減。壁時計は Mandelbrot で空いたバッチで約
+  20〜26%改善し、アロケーションは不変。FannkuchRedux は
+  ほぼ不変（命令数-0.2%）で、そのロード融合は Issue #52
+  の段階2。
+- 記録の全文は docs/benchmarks-ja.md の「高速化 第12弾」。

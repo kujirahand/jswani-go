@@ -1195,6 +1195,7 @@ func (c *compiler) compileModule(module *SourceTextModuleRecord) {
 	}
 
 	scope.finaliseVarAlloc(0)
+	c.p.fuseNumericOps()
 	m := &newModule{
 		moduleCore: module,
 		newAsyncFunc: newAsyncFunc{
@@ -1375,6 +1376,7 @@ func (c *compiler) compile(in *ast.Program, strict, inGlobal bool, evalVm *vm) {
 	}
 
 	scope.finaliseVarAlloc(0)
+	c.p.fuseNumericOps()
 	c.stringCache = nil
 }
 

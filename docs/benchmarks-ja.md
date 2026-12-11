@@ -726,3 +726,72 @@ Sol レビューの指摘（32bit で容量分岐が overflow panic を
 回避しうる）は、検査を容量分岐の前へ移して対応した。
 Test262 は PASS 39,243／FAIL 0 を維持。これで Issue #36
 の PR-1〜PR-3 はすべて完了。
+## 高速化 第12弾: 数値演算の命令融合（Issue #52、段階1）
+
+[English version](benchmarks.md)
+
+命令融合の段階1。ディスパッチ方式は変えず（第9弾で Go では
+割に合わないと判明）、実行命令数そのものを減らす。ピープ
+ホールパス（`Program.fuseNumericOps`、`finaliseVarAlloc` の
+後に実行）が、数値式コンパイラの出す `loadNumSlot` / `_n*` /
+`storeNumSlot` の並びを、オペランドを数値スロットから直接
+読む単一の3番地命令（`_nOp3`、`_nCmp3`）へ書き換え、結果の
+スロットへの書き戻しも融合する。融合命令は並びの先頭位置に
+置かれ、残りは skip 数で飛ばすため、pc 位置は一切動かず、
+ジャンプ先・srcMap は有効なまま。パターンは数値ツリー内に
+生成される正確な並びにだけ一致し、その内部位置が分岐先に
+なることはない。意味論は計算コア（`numericBinaryVals`、
+`numericCmpVals`、`numericNegVal`、`numericPlusVal`）を
+従来命令と共有することで同一に保つ: 評価・変換順序、
+valueOf の副作用（両スロットオペランドは変換前に取得する）、
+-0、NaN、BigInt のエラー、スロット読み取りの epoch 検査
+（`numSlot`/`setNumSlot` は無変更で使用）、代入値の push が
+すべて従来どおり。融合対象は slot+slot、tmp+slot、tmp+tmp
+の二項演算、単項 neg/plus、右辺がスロットの比較で、各々に
+任意の store 融合が付く。対象外: 左スロット＋右サブツリー
+（ロードが隣接しない）、stack/stash 形式の数値命令、単なる
+変数間コピー。
+
+命令数（opcount ビルドタグ、決定的指標。各プログラム1回
+実行、変更前→変更後）:
+
+- Mandelbrot: 10,517,918 → 6,845,738 命令（-34.9%）。
+  `_nOp3` は 1,963,816 回、`_nCmp3` は 244,052 回実行。
+  loadNumSlot 3,663,380 → 489,404（-86.6%）、storeNumSlot
+  986,308 → 488,104（-50.5%）。残る storeNumSlot の大半は
+  `zr = tr` のような単なる変数間コピーで、演算の並びでは
+  ない。
+- PartialSums: 3,714,478 → 2,889,124（-22.2%）。
+- NBody: 8,512,407 → 7,662,180（-10.0%）。
+- SpectralNorm: 20,485,876 → 20,085,676（-2.0%）。
+- FannkuchRedux: 24,876,923 → 24,836,603（-0.2%。支配
+  コストは要素アクセスとスタックロードで、#52 の段階2の
+  領域）。
+
+壁時計（ベース 6bbf792 と本変更を交互に実行、`-benchmem
+-benchtime 3x/5x`。共有VMの負荷でバッチ間に2〜3倍振れる）:
+Mandelbrot は最も空いたバッチで約20〜26%改善、PartialSums
+はバッチにより約11〜44%改善、他3本はノイズ範囲〜 moderate
+な改善。アロケーションは全ベンチで不変（融合が消すのは
+スロット間の値コピーで、もともと確保を伴わない）。例:
+Mandelbrot は 2,610 allocs/op のまま、FannkuchRedux も
+57,015 allocs/op のまま。
+
+正しさの担保: `jswani/tests/numeric_fusion_test.go` に全
+融合パターンと上記境界ケースの意味論テストを追加（変換前の
+ローカルを書き換える valueOf、例外を投げる valueOf、融合
+並びを囲む三項演算子/switch/try-catch の制御フロー含む）。
+同じスイートはパスを無効化しても合格し、等価性を固定する。
+`jswani/tests/numeric_fusion_opcount_test.go`（ビルドタグ
+`jswani_opcount`）は融合命令が実際に実行されること
+（Mandelbrot 型スクリプトで _nOp3 8,040 回／_nCmp3
+1,020 回）を証明し、パスを無効化すると失敗する――#34 の
+教訓。ミューテーションテストは5件全検出（_nOp3 のオペ
+ランド入れ替え、融合 store の無効化、_nCmp3 の skip 除去、
+ピープホールの store push 落とし、スロット epoch 検査の
+迂回）。Codex Sol レビューの Critical 指摘1件（_nOp3 の
+pc 進行）は実コードで検証し誤検出と確認した（_nOp3 が全
+経路で呼ぶ `setFusedTmp` が pc を1進めるため、合計は
+1 + skip）。Medium 2件（飛ばす位置への分岐、エラー pc /
+profiler の観測可能性）は上記の設計上の不変条件として
+記録する。Test262 は PASS 39,243／FAIL 0 を維持。
