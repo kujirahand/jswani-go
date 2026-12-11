@@ -497,7 +497,7 @@ func (sr *setRecord) iterateKeys(step func(Value) bool) {
 
 func (r *Runtime) getSetRecord(value Value) *setRecord {
 	// 1. If obj is not an Object, throw a TypeError exception.
-	o, ok := value.(*Object)
+	o, ok := asObject(value)
 	if !ok {
 		panic(r.NewTypeError("value is not an Object"))
 	}

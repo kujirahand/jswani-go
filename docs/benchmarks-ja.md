@@ -936,3 +936,21 @@ main 5a6087c）:
 - 時間の合計は共有VMのノイズ範囲（この実行では goja 比 x1.25、基準線の実行では x1.31）
 - Test262: PASS 39,243 / FAIL 0
 - ミューテーションテスト: 3件全て検出（JSON の BigInt toJSON ケースと Object.prototype.toString の null/undefined 入れ替えは Test262 が検出、asString の concat ケースはユニットテストが検出）
+
+## 値表現の段階3a2: ビルトイン層その2（Issue #37）
+
+残りの `builtin_*.go`（typedarrays、bigint、symbol、regexp、number、function、date、proxy、math、boolean、error、promise、weakmap、set、asyncgenerator）。監査済み81件のうち79件を置換した。アサーション表記のラチェットは 535 → 449 に下がる。
+
+意図的な残置が2件あり、どちらも「アサーション自体が検査になっている」単独形である。
+
+- `bigintproto_toString`: `thisBigIntValue` は `objectGoReflect` の valueOf から BigInt 以外を返しうるもので、アサーションのパニックが現在の失敗挙動である
+- `regexpproto_stdMatcherAll`: `call.This` が `*Object` である保証はなく（toObject はプリミティブをボックス化する）、アサーションのパニックが現在の失敗挙動である。どちらの置換にも機械的な書き換えではなく意味論の判断が要るため、両箇所にコメントを付けた
+
+特筆する書き換えが1件ある。`functionproto_bind` の length 処理は、型スイッチの中で `valueFloat` を `_positiveInf` / `_negativeInf` / `_negativeZero` の番兵と比較していた。これを `asFloat` で得た `float64` と `math.Inf(+-1)`・`0` の比較に変えた。Go の浮動小数点等価では `case 0` が両符号のゼロに一致し、`_negativeZero` への IEEE 比較と等価であるため、この書き換えは等価である。Codex Sol もレビューで等価性を確認し、本PRへの指摘はなかった。
+
+結果（`just bench`、全16本の合計。基準線 = 段階3a1後）:
+
+- jswani の allocs/op: 14,390,477 → 14,390,509（+32、ノイズ。50を超えて動いたベンチはない）
+- 時間の goja 比はこの実行で x1.28（共有VMノイズ）
+- Test262: PASS 39,243 / FAIL 0
+- ミューテーションテスト: 3件全て検出（BigInt Equals の int ケース、Symbol.keyFor の ok 反転、Date の primitive-to-time の int ずれ。いずれも全スイートが検出）

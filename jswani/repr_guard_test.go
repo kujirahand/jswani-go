@@ -192,7 +192,7 @@ func joinHits(hs []guardHit) string {
 // monotonic: each stage-3 PR lowers it, and it must never be raised.
 var reValueAssert = regexp.MustCompile(`\.\((?:type|\*?Object|valueInt|valueFloat|\*?valueProperty|\*?valueBigInt|\*?Symbol|valueBool|String|valueUndefined|valueNull|asciiString|unicodeString|\*?concatString|\*?importedString|\*?mappedProperty|\*?yieldMarker|valueUnresolved)\)`)
 
-const maxValueAssertions = 535
+const maxValueAssertions = 449
 
 func TestReprGuardValueAssertions(t *testing.T) {
 	total := 0

@@ -46,7 +46,7 @@ func (ctx *typedArraySortCtx) Less(i, j int) bool {
 			Arguments: []Value{x, y},
 		}).ToNumber()
 		ctx.needValidate = true
-		if i, ok := res.(valueInt); ok {
+		if i, ok := asInt(res); ok {
 			return i < 0
 		}
 		f := res.ToFloat()
@@ -187,7 +187,7 @@ func (r *Runtime) arrayBufferProto_transferToFixedLength(call FunctionCall) Valu
 }
 
 func (r *Runtime) arrayBuffer_isView(call FunctionCall) Value {
-	if o, ok := call.Argument(0).(*Object); ok {
+	if o, ok := asObject(call.Argument(0)); ok {
 		if _, ok := o.self.(*dataViewObject); ok {
 			return valueTrue
 		}
@@ -207,7 +207,7 @@ func (r *Runtime) newDataView(args []Value, newTarget *Object) *Object {
 		bufArg = args[0]
 	}
 	var buffer *arrayBufferObject
-	if o, ok := bufArg.(*Object); ok {
+	if o, ok := asObject(bufArg); ok {
 		if b, ok := o.self.(*arrayBufferObject); ok {
 			buffer = b
 		}
@@ -1260,7 +1260,7 @@ func (r *Runtime) typedArrayProto_values(call FunctionCall) Value {
 }
 
 func (r *Runtime) typedArrayProto_toStringTag(call FunctionCall) Value {
-	if obj, ok := call.This.(*Object); ok {
+	if obj, ok := asObject(call.This); ok {
 		if ta, ok := obj.self.(*typedArrayObject); ok {
 			return nilSafe(ta.defaultCtor.self.getStr("name", nil))
 		}
@@ -1335,7 +1335,7 @@ func (r *Runtime) typedArrayProto_toSorted(call FunctionCall) Value {
 	var compareFn func(FunctionCall) Value
 	arg := call.Argument(0)
 	if !isUndefinedValue(arg) {
-		if arg, ok := arg.(*Object); ok {
+		if arg, ok := asObject(arg); ok {
 			compareFn, _ = arg.self.assertCallable()
 		}
 		if compareFn == nil {
@@ -1438,7 +1438,7 @@ func (r *Runtime) typedArrayCreate(ctor *Object, args ...Value) *typedArrayObjec
 	if ta, ok := o.self.(*typedArrayObject); ok {
 		ta.viewedArrayBuf.ensureNotDetached(true)
 		if len(args) == 1 {
-			if l, ok := args[0].(valueInt); ok {
+			if l, ok := asInt(args[0]); ok {
 				if ta.length < int(l) {
 					panic(r.NewTypeError("Derived TypedArray constructor created an array which was too small"))
 				}
@@ -1575,7 +1575,7 @@ func (r *Runtime) _newTypedArray(args []Value, newTarget *Object, taCtor typedAr
 		panic(r.needNew("TypedArray"))
 	}
 	if len(args) > 0 {
-		if obj, ok := args[0].(*Object); ok {
+		if obj, ok := asObject(args[0]); ok {
 			switch o := obj.self.(type) {
 			case *arrayBufferObject:
 				return r._newTypedArrayFromArrayBuffer(o, args, newTarget, taCtor, proto)
@@ -1644,7 +1644,7 @@ func (r *Runtime) newBigUint64Array(args []Value, newTarget, proto *Object) *Obj
 }
 
 func (r *Runtime) uint8Array_fromHex(call FunctionCall) Value {
-	s, ok := call.Argument(0).(String)
+	s, ok := asString(call.Argument(0))
 	if !ok {
 		panic(r.NewTypeError("Uint8Array.fromHex requires a string"))
 	}
@@ -1657,7 +1657,7 @@ func (r *Runtime) uint8Array_fromHex(call FunctionCall) Value {
 
 func (r *Runtime) uint8Array_fromBase64(call FunctionCall) Value {
 	// 1. If string is not a String, throw a TypeError exception.
-	s, ok := call.Argument(0).(String)
+	s, ok := asString(call.Argument(0))
 	if !ok {
 		panic(r.NewTypeError("Uint8Array.fromBase64 requires a string"))
 	}
@@ -1681,12 +1681,12 @@ func (r *Runtime) parseFromBase64Options(options Value) (decodeMap *[256]byte, l
 	if isEmptyValue(options) || isUndefinedValue(options) {
 		return &base64DecodeMap, base64LastChunkHandlingLoose
 	}
-	opts, ok := options.(*Object)
+	opts, ok := asObject(options)
 	if !ok {
 		panic(r.NewTypeError("Options is not an object"))
 	}
 	if v := opts.self.getStr("alphabet", nil); !isEmptyValue(v) && !isUndefinedValue(v) {
-		str, ok := v.(String)
+		str, ok := asString(v)
 		if ok {
 			switch str.String() {
 			case "base64":
@@ -1702,7 +1702,7 @@ func (r *Runtime) parseFromBase64Options(options Value) (decodeMap *[256]byte, l
 		decodeMap = &base64DecodeMap
 	}
 	if v := opts.self.getStr("lastChunkHandling", nil); !isEmptyValue(v) && !isUndefinedValue(v) {
-		str, ok := v.(String)
+		str, ok := asString(v)
 		if ok {
 			switch str.String() {
 			case "loose":
@@ -1741,7 +1741,7 @@ func (r *Runtime) parseToBase64Encoding(options Value) *stdbase64.Encoding {
 		return stdbase64.StdEncoding
 	}
 	// 3. Let opts be ? GetOptionsObject(options).
-	opts, ok := options.(*Object)
+	opts, ok := asObject(options)
 	if !ok {
 		panic(r.NewTypeError("Options is not an object"))
 	}
@@ -1750,7 +1750,7 @@ func (r *Runtime) parseToBase64Encoding(options Value) *stdbase64.Encoding {
 	// 5. If alphabet is undefined, set alphabet to "base64".
 	alphabet := "base64"
 	if !isUndefinedValue(alphabetVal) {
-		str, ok := alphabetVal.(String)
+		str, ok := asString(alphabetVal)
 		if ok {
 			alphabet = str.String()
 		}
@@ -1788,7 +1788,7 @@ func (r *Runtime) uint8ArrayProto_setFromHex(call FunctionCall) Value {
 	// 2. Perform ? ValidateUint8Array(into).
 	ta := r.validateUint8Array(call.This)
 	// 3. If string is not a String, throw a TypeError exception.
-	s, ok := call.Argument(0).(String)
+	s, ok := asString(call.Argument(0))
 	if !ok {
 		panic(r.NewTypeError("Uint8Array.prototype.setFromHex requires a string"))
 	}
@@ -1812,7 +1812,7 @@ func (r *Runtime) uint8ArrayProto_setFromBase64(call FunctionCall) Value {
 	// 2. Perform ? ValidateUint8Array(ta).
 	ta := r.validateUint8Array(call.This)
 	// 3. If string is not a String, throw a TypeError exception.
-	s, ok := call.Argument(0).(String)
+	s, ok := asString(call.Argument(0))
 	if !ok {
 		panic(r.NewTypeError("Uint8Array.prototype.setFromBase64 requires a string"))
 	}
@@ -2282,7 +2282,7 @@ func (r *Runtime) getArrayBuffer() *Object {
 //
 // [ValidateUint8Array(ta)]: https://tc39.es/ecma262/multipage/indexed-collections.html#sec-validateuint8array
 func (r *Runtime) validateUint8Array(v Value) *typedArrayObject {
-	if obj, ok := v.(*Object); ok {
+	if obj, ok := asObject(v); ok {
 		if ta, ok := obj.self.(*typedArrayObject); ok {
 			if _, ok := ta.typedArray.(*uint8Array); ok {
 				// Don't call ensureNotDetached.

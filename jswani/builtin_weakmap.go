@@ -196,12 +196,14 @@ func (r *Runtime) weakMapProto_set(call FunctionCall) Value {
 // getWeakMapRefs returns the weakMapRefs of v, or nil if v cannot be held weakly
 // (https://tc39.es/ecma262/#sec-canbeheldweakly) or, unless create is true, if v has never been used as a weak key.
 func (r *Runtime) getWeakMapRefs(v Value, create bool) *weakMapRefs {
-	switch v := v.(type) {
-	case *Object:
-		return v.getWeakMapRefs(create)
-	case *Symbol:
-		if !r.isRegisteredSymbol(v) {
-			return v.getWeakMapRefs(create)
+	switch kindOf(v) {
+	case kindObject:
+		o, _ := asObject(v)
+		return o.getWeakMapRefs(create)
+	case kindSymbol:
+		s, _ := asSymbol(v)
+		if !r.isRegisteredSymbol(s) {
+			return s.getWeakMapRefs(create)
 		}
 	}
 	return nil

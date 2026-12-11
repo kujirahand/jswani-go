@@ -187,15 +187,15 @@ NaNLoop:
 }
 
 func pow(x, y Value) Value {
-	if x, ok := x.(valueInt); ok {
-		if y, ok := y.(valueInt); ok && y >= 0 {
+	if x, ok := asInt(x); ok {
+		if y, ok := asInt(y); ok && y >= 0 {
 			if y == 0 {
 				return intToValue(1)
 			}
 			if x == 0 {
 				return intToValue(0)
 			}
-			ip := ipow(int64(x), int64(y))
+			ip := ipow(x, y)
 			if ip != 0 {
 				return intToValue(ip)
 			}
@@ -296,11 +296,12 @@ func (r *Runtime) math_sumPrecise(call FunctionCall) Value {
 			panic(r.newError(r.getRangeError(), "Too many values"))
 		}
 		var n float64
-		switch next := next.(type) {
-		case valueInt:
-			n = float64(next)
-		case valueFloat:
-			n = float64(next)
+		switch kindOf(next) {
+		case kindInt:
+			i, _ := asInt(next)
+			n = float64(i)
+		case kindFloat:
+			n, _ = asFloat(next)
 		default:
 			panic(r.NewTypeError("Value is not a number"))
 		}
@@ -457,8 +458,8 @@ func (r *Runtime) math_tanh(call FunctionCall) Value {
 
 func (r *Runtime) math_trunc(call FunctionCall) Value {
 	arg := call.Argument(0)
-	if i, ok := arg.(valueInt); ok {
-		return i
+	if _, ok := asInt(arg); ok {
+		return arg
 	}
 	return floatToValue(math.Trunc(arg.ToFloat()))
 }

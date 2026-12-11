@@ -27,11 +27,11 @@ func (r *Runtime) builtin_symbol(call FunctionCall) Value {
 }
 
 func (r *Runtime) symbolproto_tostring(call FunctionCall) Value {
-	sym, ok := call.This.(*Symbol)
+	sym, ok := asSymbol(call.This)
 	if !ok {
-		if obj, ok := call.This.(*Object); ok {
+		if obj, ok := asObject(call.This); ok {
 			if v, ok := obj.self.(*primitiveValueObject); ok {
-				if sym1, ok := v.pValue.(*Symbol); ok {
+				if sym1, ok := asSymbol(v.pValue); ok {
 					sym = sym1
 				}
 			}
@@ -44,14 +44,14 @@ func (r *Runtime) symbolproto_tostring(call FunctionCall) Value {
 }
 
 func (r *Runtime) symbolproto_valueOf(call FunctionCall) Value {
-	_, ok := call.This.(*Symbol)
+	_, ok := asSymbol(call.This)
 	if ok {
 		return call.This
 	}
 
-	if obj, ok := call.This.(*Object); ok {
+	if obj, ok := asObject(call.This); ok {
 		if v, ok := obj.self.(*primitiveValueObject); ok {
-			if sym, ok := v.pValue.(*Symbol); ok {
+			if sym, ok := asSymbol(v.pValue); ok {
 				return sym
 			}
 		}
@@ -82,7 +82,7 @@ func (r *Runtime) isRegisteredSymbol(s *Symbol) bool {
 
 func (r *Runtime) symbol_keyfor(call FunctionCall) Value {
 	arg := call.Argument(0)
-	sym, ok := arg.(*Symbol)
+	sym, ok := asSymbol(arg)
 	if !ok {
 		panic(r.NewTypeError("%s is not a symbol", arg.String()))
 	}
@@ -95,12 +95,12 @@ func (r *Runtime) symbol_keyfor(call FunctionCall) Value {
 }
 
 func (r *Runtime) thisSymbolValue(v Value) *Symbol {
-	if sym, ok := v.(*Symbol); ok {
+	if sym, ok := asSymbol(v); ok {
 		return sym
 	}
-	if obj, ok := v.(*Object); ok {
+	if obj, ok := asObject(v); ok {
 		if pVal, ok := obj.self.(*primitiveValueObject); ok {
-			if sym, ok := pVal.pValue.(*Symbol); ok {
+			if sym, ok := asSymbol(pVal.pValue); ok {
 				return sym
 			}
 		}

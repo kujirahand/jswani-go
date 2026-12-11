@@ -281,7 +281,7 @@ func (r *Runtime) newRegExp(patternVal, flagsVal Value, proto *Object) *regexpOb
 	var pattern String
 	var flags string
 	if isRegexp(patternVal) { // this may have side effects so need to call it anyway
-		if obj, ok := patternVal.(*Object); ok {
+		if obj, ok := asObject(patternVal); ok {
 			if rx, ok := obj.self.(*regexpObject); ok {
 				if isEmptyValue(flagsVal) || isUndefinedValue(flagsVal) {
 					return rx.clone()
@@ -319,7 +319,7 @@ func (r *Runtime) builtin_RegExp(call FunctionCall) Value {
 	patternIsRegExp := isRegexp(pattern)
 	flags := call.Argument(1)
 	if patternIsRegExp && isUndefinedValue(flags) {
-		if obj, ok := call.Argument(0).(*Object); ok {
+		if obj, ok := asObject(call.Argument(0)); ok {
 			patternConstructor := obj.self.getStr("constructor", nil)
 			if identical(patternConstructor, r.global.RegExp) {
 				return pattern
@@ -330,7 +330,7 @@ func (r *Runtime) builtin_RegExp(call FunctionCall) Value {
 }
 
 func (r *Runtime) regexp_escape(call FunctionCall) Value {
-	s, ok := call.Argument(0).(String)
+	s, ok := asString(call.Argument(0))
 	if !ok {
 		panic(r.NewTypeError("RegExp.escape requires a string argument"))
 	}
@@ -401,7 +401,7 @@ func (r *Runtime) regexpproto_compile(call FunctionCall) Value {
 		)
 		patternVal := call.Argument(0)
 		flagsVal := call.Argument(1)
-		if o, ok := patternVal.(*Object); ok {
+		if o, ok := asObject(patternVal); ok {
 			if p, ok := o.self.(*regexpObject); ok {
 				if !isUndefinedValue(flagsVal) {
 					panic(r.NewTypeError("Cannot supply flags when constructing one RegExp from another"))
@@ -715,7 +715,7 @@ func (r *Runtime) regExpExec(execFn func(FunctionCall) Value, rxObj *Object, arg
 	})
 
 	if !isNullValue(res) {
-		if _, ok := res.(*Object); !ok {
+		if _, ok := asObject(res); !ok {
 			panic(r.NewTypeError("RegExp exec method returned something other than an Object or null"))
 		}
 	}
@@ -827,6 +827,11 @@ func (r *Runtime) regexpproto_stdMatcherAll(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	s := call.Argument(0).toString()
 	flags := nilSafe(thisObj.self.getStr("flags", nil)).toString()
+	// Stage 3 (issue #37) residual: this assertion is the check itself.
+	// call.This is not guaranteed to be an *Object here (toObject above
+	// boxes primitives), and the assertion panic is the current failure
+	// behaviour; replacing it needs a semantics decision, not a
+	// mechanical rewrite.
 	c := r.speciesConstructorObj(call.This.(*Object), r.getRegExp())
 	matcher := r.toConstructor(c)([]Value{call.This, flags}, nil)
 	matcher.self.setOwnStr("lastIndex", valueInt(toLength(thisObj.self.getStr("lastIndex", nil))), true)
@@ -865,7 +870,7 @@ type regExpStringIterObject struct {
 // RegExpExec as defined in 21.2.5.2.1
 func regExpExec(r *Object, s String) Value {
 	exec := r.self.getStr("exec", nil)
-	if execObject, ok := exec.(*Object); ok {
+	if execObject, ok := asObject(exec); ok {
 		if execFn, ok := execObject.self.assertCallable(); ok {
 			return r.runtime.regExpExec(execFn, r, s)
 		}

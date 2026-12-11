@@ -66,7 +66,7 @@ func (r *Runtime) functionproto_toString(call FunctionCall) Value {
 }
 
 func (r *Runtime) functionproto_hasInstance(call FunctionCall) Value {
-	if o, ok := call.This.(*Object); ok {
+	if o, ok := asObject(call.This); ok {
 		if _, ok = o.self.assertCallable(); ok {
 			return r.toBoolean(o.self.hasInstance(call.Argument(0)))
 		}
@@ -162,21 +162,23 @@ func (r *Runtime) functionproto_bind(call FunctionCall) Value {
 	var l = _positiveZero
 	if obj.self.hasOwnPropertyStr("length") {
 		var li int64
-		switch lenProp := nilSafe(obj.self.getStr("length", nil)).(type) {
-		case valueInt:
+		lenProp := nilSafe(obj.self.getStr("length", nil))
+		switch kindOf(lenProp) {
+		case kindInt:
 			li = lenProp.ToInteger()
-		case valueFloat:
-			switch lenProp {
-			case _positiveInf:
+		case kindFloat:
+			lenF, _ := asFloat(lenProp)
+			switch lenF {
+			case math.Inf(+1):
 				l = lenProp
 				goto lenNotInt
-			case _negativeInf:
+			case math.Inf(-1):
 				goto lenNotInt
-			case _negativeZero:
+			case 0:
 				// no-op, li == 0
 			default:
-				if !math.IsNaN(float64(lenProp)) {
-					li = int64(lenProp)
+				if !math.IsNaN(lenF) {
+					li = int64(lenF)
 				} // else li = 0
 			}
 		}
@@ -191,7 +193,7 @@ func (r *Runtime) functionproto_bind(call FunctionCall) Value {
 lenNotInt:
 	name := obj.self.getStr("name", nil)
 	nameStr := stringBound_
-	if s, ok := name.(String); ok {
+	if s, ok := asString(name); ok {
 		nameStr = nameStr.Concat(s)
 	}
 
@@ -323,7 +325,7 @@ func (r *Runtime) getAsyncFunction() *Object {
 }
 
 func (r *Runtime) builtin_genproto_next(call FunctionCall) Value {
-	if o, ok := call.This.(*Object); ok {
+	if o, ok := asObject(call.This); ok {
 		if gen, ok := o.self.(*generatorObject); ok {
 			return gen.next(call.Argument(0))
 		}
@@ -332,7 +334,7 @@ func (r *Runtime) builtin_genproto_next(call FunctionCall) Value {
 }
 
 func (r *Runtime) builtin_genproto_return(call FunctionCall) Value {
-	if o, ok := call.This.(*Object); ok {
+	if o, ok := asObject(call.This); ok {
 		if gen, ok := o.self.(*generatorObject); ok {
 			return gen._return(call.Argument(0))
 		}
@@ -341,7 +343,7 @@ func (r *Runtime) builtin_genproto_return(call FunctionCall) Value {
 }
 
 func (r *Runtime) builtin_genproto_throw(call FunctionCall) Value {
-	if o, ok := call.This.(*Object); ok {
+	if o, ok := asObject(call.This); ok {
 		if gen, ok := o.self.(*generatorObject); ok {
 			return gen.throw(call.Argument(0))
 		}
