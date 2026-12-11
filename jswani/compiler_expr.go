@@ -1772,6 +1772,7 @@ func (e *compiledFunctionLiteral) compile() (prg *Program, name unistring.String
 
 	stashSize, stackSize := s.finaliseVarAlloc(0)
 	e.c.p.numTmpDepth = e.c.fusedDepthMax
+	e.c.p.fuseNumericOps()
 
 	if needInitThis && (!s.argsInStash || firstForwardRef != -1 || stackSize > 0) {
 		code[preambleLen-delta] = initStashP(code[preambleLen-delta].(initStash))
@@ -2364,6 +2365,7 @@ func (e *compiledClassLiteral) compileFieldsAndStaticBlocks(elements []clsElemen
 		s.deleteBinding(thisBinding)
 	}
 	stashSize, stackSize := s.finaliseVarAlloc(0)
+	e.c.p.fuseNumericOps()
 	e.c.assert(stackSize == 0, e.offset, "stackSize != 0 in initFields")
 	if stashSize > 0 {
 		e.c.assert(stashSize == 1, e.offset, "stashSize != 1 in initFields")
