@@ -19,6 +19,11 @@ test-short *args:
 test-all *args: test262-fetch
     go test ./... {{args}}
 
+# 用意されている全テストをキャッシュなしで実行（通常 + レース検出、Test262 を含む）
+test-full *args: test262-fetch
+    go test -count=1 -timeout 30m ./... {{args}}
+    go test -count=1 -race -timeout 30m ./... {{args}}
+
 # レース検出付きでユニットテストを実行
 test-race *args:
     go test -short -race ./... {{args}}
