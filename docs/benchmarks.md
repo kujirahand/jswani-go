@@ -682,3 +682,60 @@ dropping `ensurePropOrder()`, and dropping
 the fast path entirely restores NSieve allocations to
 1,139,464 (caught by measurement). Test262 stays at
 PASS 39,243 / FAIL 0.
+
+## Eleventh speedup pass, part 3: cheaper expand growth (Issue #36, PR-3)
+
+`arrayObject.expand` now regrows through append (the
+runtime's growslice) instead of `make`+`copy`. The old code
+zeroed the whole new slice with `make([]Value, tl,
+growCap(...))`, including the part that the following `copy`
+immediately overwrote. Re-profiling on post-PR-2 main put
+`expand` at 8.35% cum for NSieve (74% of that in the copy,
+23% in makeslice) and 10.06% for ArrayOps. growslice copies
+the old elements once and zeroes only the newly exposed
+ones. Two accompanying changes: the sparse-migration check
+moved ahead of the capacity branch (migration should depend
+on the index and density, not on spare capacity — with
+append growth rounding capacity up, leaving the check in
+the realloc branch would have suppressed migrations that
+used to happen), and the capacity branch boundary changed
+from `<` to `<=` (no realloc when `targetLen == cap`).
+
+Interleaved measurement against main (5acfa05,
+`-benchmem -benchtime=20x`; B/op and allocs are
+deterministic, while wall time on the shared VM is
+dominated by ±2x noise and is indicative only):
+
+- NSieve: B/op 40,149,492 → 24,493,468 (-39.0%), allocs
+  930,335 → 930,208 (unchanged). Re-profiling shows
+  `expand` cum halved, 8.35% → 4.18%. Median time over
+  dedicated rounds was about -1.5% (within noise).
+- ArrayOps: B/op 131,661,770 → 97,837,393 (-25.7%),
+  allocs 2,565,374 → 2,565,192 (unchanged).
+- Corroboration on a Mac (Apple Silicon, Go 1.27.3)
+  reproduced the same B/op values as on the VM, and time
+  improved consistently if modestly there: about -2.1%
+  for NSieve and -1.2% for ArrayOps.
+
+The allocated-bytes drop comes from the growth curve and
+size-class rounding being handled by the runtime. Allocs
+staying flat shows the win is not fewer reallocations but
+removing the per-realloc waste (zeroing the whole slice
+and then overwriting most of it).
+
+Correctness: six semantic tests in
+`jswani/tests/expand_growth_test.go` (bulk push, capacity
+boundary with shrink-and-regrow, around the sparse
+threshold, preset length, frozen arrays, jump growth) —
+they also pass on the baseline, pinning that behaviour did
+not change. An internal test,
+`TestExpandInternalExactLength`, pins `len(values)` to
+exactly targetLen. Mutation checks: disabling the sparse
+check is caught by `TestSparseArraySwitch`, overshooting
+the multi-element append length is caught by the internal
+test, and reverting to make+copy is caught by measurement
+(B/op returns to the old values). A Sol review finding
+(the capacity branch could bypass the 32-bit overflow
+panic) was addressed by moving that check ahead of the
+capacity branch. Test262 stays at PASS 39,243 / FAIL 0.
+This completes PR-1 through PR-3 for Issue #36.
