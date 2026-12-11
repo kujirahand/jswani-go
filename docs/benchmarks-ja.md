@@ -64,3 +64,26 @@ Issue #5 の最適化を行う前の測定値です。
 相対変化です。変更前に出力を保存し
 （`go test -bench . -benchmem -run '^$' ./benchmarks > before.txt`）、
 変更後に `benchstat before.txt after.txt` などで比較してください。
+
+## goja との比較（2026-12-11）
+
+`benchmarks/compare/` モジュールで、同じプログラムを goja
+（github.com/dop251/goja、このフォークの大元）でも実行しました。
+両エンジンは同じ実行の中でペアのサブベンチマークとして測定しています。
+
+| ベンチマーク | jswani (ms) | goja (ms) |
+| --- | ---: | ---: |
+| BinaryTrees | 234 | 253 |
+| FannkuchRedux | 309 | 296 |
+| Mandelbrot | 351 | 440 |
+| NBody | 361 | 348 |
+| NSieve | 314 | 319 |
+| PartialSums | 98 | 104 |
+| Recursive | 65 | 67 |
+| SpectralNorm | 276 | 270 |
+
+現状の両エンジンはほぼ互角です。アロケーション数はほぼ完全に一致し
+（同じ系統のため）、時間もどちらが速いか数%の範囲でしか違いません。
+これはこの VM の実行ごとのばらつきの範囲内で、例外は Mandelbrot
+くらいです。つまり、フォークはまだ goja から性能面で分岐しておらず、
+Issue #5 はここが出発点になります。

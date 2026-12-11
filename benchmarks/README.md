@@ -10,7 +10,7 @@ written as standalone, deterministic JavaScript programs, plus a Go harness
 | File | Algorithm | Known from |
 | --- | --- | --- |
 | `binary-trees.js` | Allocate and walk many binary trees | Computer Language Benchmarks Game |
-| `fannkuch-redux.js` | Pancake flipping over permutations (n = 9) | Computer Language Benchmarks Game |
+| `fannkuch-redux.js` | Pancake flipping over permutations (n = 8) | Computer Language Benchmarks Game |
 | `mandelbrot.js` | Mandelbrot set, byte checksum instead of PBM output | Computer Language Benchmarks Game |
 | `n-body.js` | Jovian planet N-body simulation | Computer Language Benchmarks Game |
 | `nsieve.js` | Sieve of Eratosthenes | SunSpider (`access-nsieve`) |
@@ -44,3 +44,15 @@ Run a single program with the CLI:
 ```sh
 go run ./cmd/jswani benchmarks/n-body.js
 ```
+
+## Comparing with goja
+
+The `compare/` subdirectory is a separate Go module that runs the same
+programs on jswani and on goja (github.com/dop251/goja), side by side:
+
+```sh
+cd benchmarks/compare
+go test -bench . -benchmem -run '^$' .
+```
+
+It is a separate module so the main module does not depend on goja.
