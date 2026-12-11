@@ -44,24 +44,34 @@ test-tc39-passed *args: test262-fetch
 test-tc39-failed *args: test262-fetch
     go test -v -run TestTC39 ./jswani {{args}} | sed -En 's/^.*FAIL: TestTC39\/tc39\/(test\/.*.js).*$/"\1": true,/p'
 
-# ベンチマークを実行
-bench pattern='.':
-    go test -bench={{pattern}} -benchmem -run='^$' ./...
+# jswani・goja・quickjs の比較結果をルートの bench.csv に出力
+bench file='bench.csv':
+    #!/usr/bin/env bash
+    set -eo pipefail
+    tmpdir="$(mktemp -d)"
+    trap 'rm -rf "$tmpdir"' EXIT
+    tool="$tmpdir/benchcsv"
+    go build -o "$tool" ./benchmarks/tools/benchcsv
+    (cd benchmarks/compare && go test -bench . -benchmem -run '^$' .) | "$tool" -o {{file}}
+    go run ./benchmarks/tools/benchmd {{file}} bench.md
+    echo "wrote {{file}}"
+    echo "wrote bench.md"
 
-# ベンチマーク結果を CSV で出力（jswani 単体、compare モジュールのビルド不要）
+# jswani 単体の結果を CSV に出力
 bench-csv file='bench.csv':
     #!/usr/bin/env bash
-    set -o pipefail
+    set -eo pipefail
     go test -bench . -benchmem -run '^$' ./benchmarks | go run ./benchmarks/tools/benchcsv -o {{file}}
     echo "wrote {{file}}"
 
-# 比較ベンチマーク結果を CSV で出力（エンジン選択は BENCH_ENGINES=jswani,goja 等）
+# エンジンを選択して比較結果を CSV に出力
 bench-compare-csv file='bench-compare.csv':
     #!/usr/bin/env bash
-    set -o pipefail
-    tool="$(mktemp -d)/benchcsv"
-    go build -o "$tool" ./benchmarks/tools/benchcsv
-    (cd benchmarks/compare && go test -bench . -benchmem -run '^$' .) | "$tool" -o {{file}}
+    set -eo pipefail
+    tmpdir="$(mktemp -d)"
+    trap 'rm -rf "$tmpdir"' EXIT
+    go build -o "$tmpdir/benchcsv" ./benchmarks/tools/benchcsv
+    (cd benchmarks/compare && go test -bench . -benchmem -run '^$' .) | "$tmpdir/benchcsv" -o {{file}}
     echo "wrote {{file}}"
 
 # 2つのベンチマーク CSV を比較し allocs の劣化を表示

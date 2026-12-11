@@ -394,8 +394,11 @@ PASS
   名前はエラー、重複は除かれ、スモークテストも同じ選択に従う。
   選択は実行時のものなので、compare モジュールをビルドせずに
   jswani を測る役割は引き続き `./benchmarks` パッケージが担う。
-- justfile レシピ: `just bench-csv [file]`、
-  `just bench-compare-csv [file]`、
+- `just bench [file]` は比較結果を既定で `bench.csv` に出力し、
+  プロジェクトルートに `bench.md` を生成する。表は ms/op と
+  jswani に対する倍率を示し、total は各項目の ms/op の合計。
+  既存の CSV からは `go run ./benchmarks/tools/benchmd bench.csv bench.md` で生成できる。
+- その他のレシピには `just bench-csv [file]`、`just bench-compare-csv [file]`、
   `just bench-diff <before.csv> <after.csv> [threshold]`。
 - このVMでエンドツーエンドに検証済み: jswani 単体の CSV は
   全16ベンチを含み、`BENCH_ENGINES=jswani,goja` は quickjs 行

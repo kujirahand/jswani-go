@@ -398,8 +398,11 @@ PASS
   dropped, and the smoke test follows the same selection.
   Selection is run-time only — measuring jswani without building
   the compare module remains the `./benchmarks` package's job.
-- justfile recipes: `just bench-csv [file]`,
-  `just bench-compare-csv [file]` and
+- `just bench [file]` writes comparison results to `bench.csv` by default
+  and generates `bench.md` in the project root. The Markdown table shows
+  ms/op and ratios relative to jswani; its total sums ms/op across benchmarks.
+  To render an existing CSV, run `go run ./benchmarks/tools/benchmd bench.csv bench.md`.
+- Other recipes include `just bench-csv [file]`, `just bench-compare-csv [file]` and
   `just bench-diff <before.csv> <after.csv> [threshold]`.
 - Verified end to end on this VM: the jswani-only CSV contains
   all 16 benchmarks, `BENCH_ENGINES=jswani,goja` produces
