@@ -64,6 +64,28 @@ relative change on the same machine. Save the output before a change
 (`go test -bench . -benchmem -run '^$' ./benchmarks > before.txt`) and
 compare afterwards, e.g. with `benchstat before.txt after.txt`.
 
+## Node.js comparison (2026-12-11)
+
+The same eight programs run under Node.js v24.22.1 (V8), measured with a
+`vm`-context runner: 3 warmup runs, median of 10 runs, fresh context per
+run. jswani figures are the baseline above.
+
+| Benchmark | jswani (ms) | Node.js (ms) | Node is faster by |
+| --- | ---: | ---: | ---: |
+| BinaryTrees | 199 | 4.7 | ~42x |
+| FannkuchRedux | 317 | 8.5 | ~37x |
+| Mandelbrot | 265 | 4.3 | ~62x |
+| NBody | 272 | 15.8 | ~17x |
+| NSieve | 225 | 8.2 | ~27x |
+| PartialSums | 96 | 34.1 | ~2.8x |
+| Recursive | 62 | 4.3 | ~14x |
+| SpectralNorm | 272 | 5.3 | ~51x |
+
+V8 is a JIT engine, so a large gap is expected; the table shows where it
+is largest (tight floating-point and allocation loops) and smallest
+(`Math.*`-heavy partial-sums, where both engines spend most of the time
+in the same libm routines).
+
 Raw output of the baseline run:
 
 ```

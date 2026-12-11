@@ -66,6 +66,28 @@ Issue #5 の最適化を行う前の測定値です。
 （`go test -bench . -benchmem -run '^$' ./benchmarks > before.txt`）、
 変更後に `benchstat before.txt after.txt` などで比較してください。
 
+## Node.js との比較（2026-12-11）
+
+同じ8本のプログラムを Node.js v24.22.1（V8）で実行した結果です。
+`vm` コンテキストで毎回新しいコンテキストを作り、ウォームアップ3回＋
+10回の中央値で測定しました。jswani の数値は上記のベースラインです。
+
+| ベンチマーク | jswani (ms) | Node.js (ms) | Node の速さ |
+| --- | ---: | ---: | ---: |
+| BinaryTrees | 199 | 4.7 | 約42倍 |
+| FannkuchRedux | 317 | 8.5 | 約37倍 |
+| Mandelbrot | 265 | 4.3 | 約62倍 |
+| NBody | 272 | 15.8 | 約17倍 |
+| NSieve | 225 | 8.2 | 約27倍 |
+| PartialSums | 96 | 34.1 | 約2.8倍 |
+| Recursive | 62 | 4.3 | 約14倍 |
+| SpectralNorm | 272 | 5.3 | 約51倍 |
+
+V8 は JIT エンジンなので大きな差がつくのは想定内です。表からは、差が
+最も大きい場所（タイトな浮動小数点ループとアロケーションのループ）と、
+最も小さい場所（`Math.*` 中心の partial-sums。両エンジンとも時間の
+大半を同じ libm ルーチンで過ごす）が読み取れます。
+
 ベースライン測定の生出力:
 
 ```
