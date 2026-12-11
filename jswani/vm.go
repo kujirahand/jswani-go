@@ -963,6 +963,280 @@ func (vm *vm) run() {
 			case opLoadVal:
 				vm.push(code[pc].(loadVal).v)
 				vm.pc++
+
+			// Generic arithmetic: the int/float fast paths are written
+			// out here; everything else (conversion, strings, BigInt,
+			// errors) is delegated to exec before anything is mutated.
+			case opAdd:
+				right, left := vm.stack[vm.sp-1], vm.stack[vm.sp-2]
+				if li, ok := left.(valueInt); ok {
+					if ri, ok := right.(valueInt); ok {
+						vm.sp--
+						vm.stack[vm.sp-1] = intToValue(int64(li) + int64(ri))
+						vm.pc++
+						break
+					}
+				}
+				if lf, ok := numericFloat(left); ok {
+					if rf, ok := numericFloat(right); ok {
+						vm.sp--
+						vm.stack[vm.sp-1] = floatToValue(lf + rf)
+						vm.pc++
+						break
+					}
+				}
+				code[pc].exec(vm)
+			case opSub:
+				right, left := vm.stack[vm.sp-1], vm.stack[vm.sp-2]
+				if li, ok := left.(valueInt); ok {
+					if ri, ok := right.(valueInt); ok {
+						vm.sp--
+						vm.stack[vm.sp-1] = intToValue(int64(li) - int64(ri))
+						vm.pc++
+						break
+					}
+				}
+				if lf, ok := numericFloat(left); ok {
+					if rf, ok := numericFloat(right); ok {
+						vm.sp--
+						vm.stack[vm.sp-1] = floatToValue(lf - rf)
+						vm.pc++
+						break
+					}
+				}
+				code[pc].exec(vm)
+			case opMul:
+				right, left := vm.stack[vm.sp-1], vm.stack[vm.sp-2]
+				if li, ok := left.(valueInt); ok {
+					if ri, ok := right.(valueInt); ok {
+						vm.sp--
+						vm.stack[vm.sp-1] = mulInts(li, ri)
+						vm.pc++
+						break
+					}
+				}
+				if lf, ok := numericFloat(left); ok {
+					if rf, ok := numericFloat(right); ok {
+						vm.sp--
+						vm.stack[vm.sp-1] = floatToValue(lf * rf)
+						vm.pc++
+						break
+					}
+				}
+				code[pc].exec(vm)
+			case opDiv:
+				right, left := vm.stack[vm.sp-1], vm.stack[vm.sp-2]
+				if !isIntOrFloat(left) || !isIntOrFloat(right) {
+					code[pc].exec(vm)
+					break
+				}
+				// Both operands are numbers, so _div skips toNumeric and
+				// the BigInt checks and divValues is the same code.
+				res := vm.divValues(left, right)
+				vm.sp--
+				vm.stack[vm.sp-1] = res
+				vm.pc++
+			case opMod:
+				right, left := vm.stack[vm.sp-1], vm.stack[vm.sp-2]
+				if li, ok := left.(valueInt); ok {
+					if ri, ok := right.(valueInt); ok {
+						var res Value
+						if ri == 0 {
+							res = _NaN
+						} else if r := li % ri; r == 0 && li < 0 {
+							res = _negativeZero
+						} else {
+							res = intToValue(int64(r))
+						}
+						vm.sp--
+						vm.stack[vm.sp-1] = res
+						vm.pc++
+						break
+					}
+				}
+				if lf, ok := numericFloat(left); ok {
+					if rf, ok := numericFloat(right); ok {
+						vm.sp--
+						vm.stack[vm.sp-1] = floatToValue(math.Mod(lf, rf))
+						vm.pc++
+						break
+					}
+				}
+				code[pc].exec(vm)
+			case opInc:
+				switch n := vm.stack[vm.sp-1].(type) {
+				case valueInt:
+					vm.stack[vm.sp-1] = intToValue(int64(n + 1))
+					vm.pc++
+				case valueFloat:
+					vm.stack[vm.sp-1] = valueFloat(float64(n) + 1)
+					vm.pc++
+				default:
+					code[pc].exec(vm)
+				}
+			case opDec:
+				switch n := vm.stack[vm.sp-1].(type) {
+				case valueInt:
+					vm.stack[vm.sp-1] = intToValue(int64(n - 1))
+					vm.pc++
+				case valueFloat:
+					vm.stack[vm.sp-1] = valueFloat(float64(n) - 1)
+					vm.pc++
+				default:
+					code[pc].exec(vm)
+				}
+			case opOpLt:
+				left, right := vm.stack[vm.sp-2], vm.stack[vm.sp-1]
+				if !isIntOrFloat(left) || !isIntOrFloat(right) {
+					code[pc].exec(vm)
+					break
+				}
+				if r := cmp(left, right); r == _undefined {
+					vm.stack[vm.sp-2] = valueFalse
+				} else {
+					vm.stack[vm.sp-2] = r
+				}
+				vm.sp--
+				vm.pc++
+			case opOpLte:
+				left, right := vm.stack[vm.sp-2], vm.stack[vm.sp-1]
+				if !isIntOrFloat(left) || !isIntOrFloat(right) {
+					code[pc].exec(vm)
+					break
+				}
+				if r := cmp(right, left); r == _undefined || r == valueTrue {
+					vm.stack[vm.sp-2] = valueFalse
+				} else {
+					vm.stack[vm.sp-2] = valueTrue
+				}
+				vm.sp--
+				vm.pc++
+			case opOpGt:
+				left, right := vm.stack[vm.sp-2], vm.stack[vm.sp-1]
+				if !isIntOrFloat(left) || !isIntOrFloat(right) {
+					code[pc].exec(vm)
+					break
+				}
+				if r := cmp(right, left); r == _undefined {
+					vm.stack[vm.sp-2] = valueFalse
+				} else {
+					vm.stack[vm.sp-2] = r
+				}
+				vm.sp--
+				vm.pc++
+			case opOpGte:
+				left, right := vm.stack[vm.sp-2], vm.stack[vm.sp-1]
+				if !isIntOrFloat(left) || !isIntOrFloat(right) {
+					code[pc].exec(vm)
+					break
+				}
+				if r := cmp(left, right); r == _undefined || r == valueTrue {
+					vm.stack[vm.sp-2] = valueFalse
+				} else {
+					vm.stack[vm.sp-2] = valueTrue
+				}
+				vm.sp--
+				vm.pc++
+
+			// Numeric expression instructions (Issue #21).
+			case opToNum:
+				vm.setFusedTmp(uint32(w.a), numericTmp(vm.pop()))
+			case opNConst:
+				vm.setFusedTmp(uint32(w.a), fusedTmpVal{f: code[pc].(_nConst).f, isFloat: true})
+			case opNAdd:
+				vm.numericBinary(uint32(w.a), '+')
+			case opNSub:
+				vm.numericBinary(uint32(w.a), '-')
+			case opNMul:
+				vm.numericBinary(uint32(w.a), '*')
+			case opNDiv:
+				vm.numericBinary(uint32(w.a), '/')
+			case opNNeg:
+				idx := uint32(w.a)
+				v := vm.fusedTmp[idx]
+				if v.isFloat {
+					vm.setFusedTmp(idx, fusedTmpVal{f: -v.f, isFloat: true})
+				} else {
+					vm.setFusedTmp(idx, numericTmp(negValue(v.value())))
+				}
+			case opNPlus:
+				idx := uint32(w.a)
+				v := vm.fusedTmp[idx]
+				if v.isFloat {
+					vm.pc++
+				} else {
+					vm.setFusedTmp(idx, numericTmp(v.value().ToNumber()))
+				}
+			case opNCmp:
+				idx := uint32(w.a)
+				left, right := vm.fusedTmp[idx], vm.fusedTmp[idx+1]
+				if !left.isFloat || !right.isFloat {
+					// Conversions can run user code; keep one copy of that logic.
+					code[pc].exec(vm)
+					break
+				}
+				var result bool
+				switch nCmpOp(w.b) {
+				case nCmpLT:
+					result = left.f < right.f
+				case nCmpLE:
+					result = left.f <= right.f
+				case nCmpGT:
+					result = left.f > right.f
+				case nCmpGE:
+					result = left.f >= right.f
+				}
+				if result {
+					vm.push(valueTrue)
+				} else {
+					vm.push(valueFalse)
+				}
+				vm.pc++
+			case opNBox:
+				vm.push(vm.fusedTmp[w.a].value())
+				vm.pc++
+			case opLoadNumSlot:
+				vm.setFusedTmp(uint32(w.b), vm.numSlot(uint32(w.a)))
+			case opStoreNumSlot, opStoreNumSlotP:
+				v := vm.fusedTmp[w.b]
+				vm.setNumSlot(uint32(w.a), v)
+				if w.op == opStoreNumSlot {
+					vm.push(v.value())
+				}
+			case opLoadNumStack:
+				vm.setFusedTmp(uint32(w.b), numericTmp(nilSafe(vm.stack[vm.sb+vm.args+int(w.a)])))
+
+			// Fused (a*b) +/- X instructions.
+			case opMulToTmp:
+				idx := uint32(w.a)
+				a, b := vm.stack[vm.sp-2], vm.stack[vm.sp-1]
+				vm.sp -= 2
+				if ai, ok := a.(valueInt); ok {
+					if bi, ok := b.(valueInt); ok {
+						r := mulInts(ai, bi)
+						if ri, ok := r.(valueInt); ok {
+							vm.setFusedTmp(idx, fusedTmpVal{f: float64(ri), isFloat: true})
+						} else {
+							vm.setFusedTmp(idx, fusedTmpVal{v: r})
+						}
+						break
+					}
+				}
+				if af, ok := numericFloat(a); ok {
+					if bf, ok := numericFloat(b); ok {
+						vm.setFusedTmp(idx, fusedTmpVal{f: af * bf, isFloat: true})
+						break
+					}
+				}
+				vm.setFusedTmp(idx, fusedTmpVal{v: mulValues(a, b)})
+			case opTmpAdd:
+				vm.tmpAddSub(uint32(w.a), false)
+			case opTmpSub:
+				vm.tmpAddSub(uint32(w.a), true)
+			case opTmpAddMul:
+				vm.tmpAddSubMul(uint32(w.a), false)
+			case opTmpSubMul:
+				vm.tmpAddSubMul(uint32(w.a), true)
 			default:
 				code[pc].exec(vm)
 			}

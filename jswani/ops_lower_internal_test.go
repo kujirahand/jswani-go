@@ -280,3 +280,66 @@ func TestNativeOpsSemantics(t *testing.T) {
 		})
 	}
 }
+
+// isArithOp reports whether op is one of the arithmetic, comparison,
+// numeric (Issue #21) or fused opcodes converted in PR-3.
+func isArithOp(op uint16) bool {
+	return op >= opAdd && op <= opTmpSubMul
+}
+
+// TestNativeNumericOpsSemantics pins the behaviour of the arithmetic,
+// comparison, numeric-expression and fused instructions converted to native
+// opcodes in PR-3. Each script runs through both the legacy loop and the ops
+// loop and must produce the fixed expected value. Evaluation order (valueOf
+// side effects) is covered because Issue #21 found ordering bugs here.
+func TestNativeNumericOpsSemantics(t *testing.T) {
+	const objHelper = `var l = []; function o(n, v) { return {valueOf: function() { l.push(n); return v; }}; } `
+	cases := []struct{ name, src, want string }{
+		{"orderMulAdd", objHelper + `var r = o("a", 2) * o("b", 3) + o("c", 4) * o("d", 5); l.join("") + ":" + r`, "abcd:26"},
+		{"orderMulAddTail", objHelper + `var r = o("a", 2) * o("b", 3) + o("c", 4); l.join("") + ":" + r`, "abc:10"},
+		{"orderMulSub", objHelper + `var r = o("x", 1) - o("y", 2) * o("z", 3); l.join("") + ":" + r`, "yzx:-5"},
+		{"orderAddSub", objHelper + `var r = o("a", 1) + o("b", 2) - o("c", 3); l.join("") + ":" + r`, "abc:0"},
+		{"orderCompare", objHelper + `var r = [o("a", 1) < o("b", 2), o("c", 1) > o("d", 2), o("e", 2) <= o("f", 2), o("g", 1) >= o("h", 2)]; l.join("") + ":" + r.join(",")`, "abcdefgh:true,false,true,false"},
+		{"intFloatMix", `function f(a, b, c, d) { return [a + b, c / 2, a * 0.25, c - b, c % d].join(","); } f(1, 0.5, 7, 2.5)`, "1.5,3.5,0.25,6.5,2"},
+		{"largeIntegers", `function f(a, b) { return a + b; } f(2147483647, 1) + "," + f(9007199254740991, 1) + "," + f(-2147483648, -1)`, "2147483648,9007199254740992,-2147483649"},
+		{"nanInfinity", `function f(x, y) { return [x + y, x * y, x / y, x - y, x % y].join(","); } f(Infinity, 0) + "|" + f(NaN, 1) + "|" + f(1, 0)`, "Infinity,NaN,Infinity,Infinity,NaN|NaN,NaN,NaN,NaN,NaN|1,0,Infinity,1,NaN"},
+		{"negativeZero", `function f(a, b) { return 1 / (a * b) + "," + 1 / (a % b) + "," + 1 / (-a); } f(0, -1) + "|" + f(-4, 2)`, "-Infinity,Infinity,-Infinity|-0.125,-Infinity,0.25"},
+		{"stringPlus", `function f(a, b) { return a + b; } function h(a, b) { return a - b; } f("a", 1) + "," + f(1, "a") + "," + f(1, 2) + "," + f("1", 2) + "," + f(1.5, "x") + "," + f(null, 1) + "," + f(undefined, 1) + "," + f(true, 1) + "," + h("5", 2) + "," + h("a", 2)`, "a1,1a,3,12,1.5x,1,NaN,2,3,NaN"},
+		{"stringInTree", `function g(a, b, c) { return a * b + c; } g(2, 3, "x") + "," + g("2", "3", 1)`, "6x,7"},
+		{"fusedMulTmp", `function f(a, b, c, d) { return [a * b + c, a * b - c, a * b + c * d, a * b - c * d].join(","); } f(2, 3, 4, 5) + "|" + f(0.5, 3, "x", 2) + "|" + f(46341, 46341, 1, 1) + "|" + f(4294967296, 4294967296, 1, 1)`,
+			"10,2,26,-14|1.5x,NaN,NaN,NaN|2147488282,2147488280,2147488282,2147488280|18446744073709552000,18446744073709552000,18446744073709552000,18446744073709552000"},
+		{"unary", `function f(a) { return [-a * 2 + 1, +a / 2].join(","); } f(3) + "|" + f("4") + "|" + f(0) + "|" + f(1.5) + "|" + f(true)`, "-5,1.5|-7,2|1,0|-2,0.75|-1,0.5"},
+		{"bigintArith", `function f(a, b) { return [a + b, a - b, a * b, a / b, a % b].join(","); } function g(a, b) { try { return a / b; } catch (e) { return e.name; } } f(7n, 2n) + "|" + f(-7n, 2n) + "|" + (function() { try { return f(1n, 1); } catch (e) { return e.name; } })() + "|" + g(1n, 0n)`, "9,5,14,3,1|-5,-9,-14,-3,-1|TypeError|RangeError"},
+		{"compoundAssign", `function f() { var s = 10; s += 5; s -= 3; s *= 2; s /= 4; s %= 4; var t = "a"; t += 1; t += 2; var u = 1.5; u *= 2; u += 0.5; return s + "," + t + "," + u; } f()`, "2,a12,3.5"},
+		{"compoundAssignGlobal", `var s = 10; s += 5; s -= 3; s *= 2; s /= 4; s %= 4; var t = "a"; t += 1; t += 2; s + "," + t`, "2,a12"},
+		{"increment", `function f() { var i = 5; var a = i++; var b = ++i; var c = i--; var d = --i; var x = 1.5; x++; var n = "3"; n++; var m = null; m++; var u; u++; return [a, b, c, d, i, x, n, m, u].join(","); } f()`, "5,7,7,5,5,2.5,4,1,NaN"},
+		{"incrementObject", `function g() { var cnt = 0; var o = {valueOf: function() { cnt++; return 10; }}; var old = o++; return old + "," + o + "," + cnt; } g()`, "10,11,1"},
+		{"incrementBigInt", `function f() { var b = 5n; b++; ++b; b--; return String(b); } f()`, "6"},
+		{"compareBoundary", `function f(a, b) { return [a < b, a <= b, a > b, a >= b].join(","); } [f(1, 2), f(2, 2), f(3, 2), f(NaN, 1), f(1, NaN), f(NaN, NaN), f(1.5, 1.5), f(-0, 0), f("10", 9), f("a", "b"), f(null, 0), f(undefined, 0)].join("|")`,
+			"true,true,false,false|false,true,false,true|false,false,true,true|false,false,false,false|false,false,false,false|false,false,false,false|false,true,false,true|false,true,false,true|false,false,true,true|true,true,false,false|false,true,false,true|false,false,false,false"},
+		{"loopAccumulate", `function f(n) { var s = 0; for (var i = 1; i <= n; i++) { s += i * 0.5 - i / 4 + i % 3; } return s; } String(f(10))`, "23.75"},
+	}
+	arith := false
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			prg, err := Compile(tc.name, tc.src, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range collectPrograms(prg) {
+				for _, w := range p.ops {
+					arith = arith || isArithOp(w.op)
+				}
+			}
+			if got := runLowerScript(t, tc.src, false); got != tc.want {
+				t.Errorf("legacy: got %q, want %q", got, tc.want)
+			}
+			if got := runLowerScript(t, tc.src, true); got != tc.want {
+				t.Errorf("ops: got %q, want %q", got, tc.want)
+			}
+		})
+	}
+	if !arith {
+		t.Errorf("no arithmetic/numeric native opcodes were generated by any case")
+	}
+}
