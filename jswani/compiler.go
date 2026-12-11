@@ -131,6 +131,12 @@ type binding struct {
 	isArg        bool
 	isVar        bool
 	inStash      bool
+	// usedAsIndex marks a binding that appears as the index of a
+	// bracket expression (a[k]). Such bindings are read generically
+	// once per element access, typically in the innermost loop, so
+	// numeric slots - whose generic reads re-box the value - lose
+	// money on them (Issue #21 follow-up: NSieve regressed 24%).
+	usedAsIndex bool
 }
 
 func (b *binding) getAccessPointsForScope(s *scope) *[]int {
@@ -857,7 +863,7 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 				// bindings dominated by generic reads (e.g. loop
 				// counters, or += accumulators, which PR-3 will
 				// numericise) stay on the stack.
-				if numericOps == 0 || genericLoads > numericOps {
+				if numericOps == 0 || genericLoads > numericOps || b.usedAsIndex {
 					eligible = false
 				}
 				if eligible {

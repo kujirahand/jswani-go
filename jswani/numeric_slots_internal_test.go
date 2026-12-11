@@ -44,6 +44,10 @@ func TestNumericSlotEmission(t *testing.T) {
 		// A var read mostly generically (one numeric read in a
 		// comparison, three generic reads) stays on the stack.
 		{"function f(){ var k = 1; var o = {s: ''}; for (k = 1; k <= 3; k++) { o.s += String(k) } if (k * 2 > 5) { o.s += 'x' } return o.s } f();", false},
+		// A var used as an array index stays on the stack even
+		// when its other accesses are numeric: the index load is
+		// generic and runs in the innermost loop (NSieve shape).
+		{"function f(i){ var a = [0,0,0,0,0,0,0,0,0,0,0]; var k = 0; for (k = i + i; k <= 10; k += i) { a[k] = 1 } return a[4] } f(2);", false},
 	}
 	for _, tc := range tests {
 		prg := MustCompile("test.js", tc.src, false)
