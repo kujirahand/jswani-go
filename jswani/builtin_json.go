@@ -34,7 +34,7 @@ func (r *Runtime) builtinJSON_parse(call FunctionCall) Value {
 
 	var reviver func(FunctionCall) Value
 
-	if arg1 := call.Argument(1); arg1 != _undefined {
+	if arg1 := call.Argument(1); !isUndefinedValue(arg1) {
 		reviver, _ = arg1.ToObject(r).self.assertCallable()
 	}
 
@@ -146,7 +146,7 @@ func (r *Runtime) builtinJSON_reviveWalk(reviver func(FunctionCall) Value, holde
 			for index := int64(0); index < length; index++ {
 				name := asciiString(strconv.FormatInt(index, 10))
 				value := r.builtinJSON_reviveWalk(reviver, object, name)
-				if value == _undefined {
+				if isUndefinedValue(value) {
 					object.delete(name, false)
 				} else {
 					createDataProperty(object, name, value)
@@ -155,7 +155,7 @@ func (r *Runtime) builtinJSON_reviveWalk(reviver func(FunctionCall) Value, holde
 		} else {
 			for _, name := range object.self.stringKeys(false, nil) {
 				value := r.builtinJSON_reviveWalk(reviver, object, name)
-				if value == _undefined {
+				if isUndefinedValue(value) {
 					object.self.deleteStr(name.string(), false)
 				} else {
 					createDataProperty(object, name, value)
@@ -220,7 +220,7 @@ func (r *Runtime) builtinJSON_stringify(call FunctionCall) Value {
 			ctx.replacerFunction = c
 		}
 	}
-	if spaceValue := call.Argument(2); spaceValue != _undefined {
+	if spaceValue := call.Argument(2); !isUndefinedValue(spaceValue) {
 		if o, ok := spaceValue.(*Object); ok {
 			switch oImpl := o.self.(type) {
 			case *primitiveValueObject:

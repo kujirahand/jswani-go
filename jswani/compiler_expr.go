@@ -2792,7 +2792,7 @@ func (e *compiledLogicalOr) emitGetter(putOnStack bool) {
 func (e *compiledCoalesce) constant() bool {
 	if e.left.constant() {
 		if v, ex := e.c.evalConst(e.left); ex == nil {
-			if v != _null && v != _undefined {
+			if !isNullValue(v) && !isUndefinedValue(v) {
 				return true
 			}
 			return e.right.constant()
@@ -2807,7 +2807,7 @@ func (e *compiledCoalesce) constant() bool {
 func (e *compiledCoalesce) emitGetter(putOnStack bool) {
 	if e.left.constant() {
 		if v, ex := e.c.evalConst(e.left); ex == nil {
-			if v == _undefined || v == _null {
+			if isUndefinedValue(v) || isNullValue(v) {
 				e.c.emitExpr(e.right, putOnStack)
 			} else {
 				if putOnStack {

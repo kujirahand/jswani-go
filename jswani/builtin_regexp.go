@@ -303,7 +303,7 @@ func (r *Runtime) newRegExp(patternVal, flagsVal Value, proto *Object) *regexpOb
 	if patternVal != nil && patternVal != _undefined {
 		pattern = patternVal.toString()
 	}
-	if flagsVal != nil && flagsVal != _undefined {
+	if flagsVal != nil && !isUndefinedValue(flagsVal) {
 		flags = flagsVal.toString().String()
 	}
 
@@ -318,10 +318,10 @@ func (r *Runtime) builtin_RegExp(call FunctionCall) Value {
 	pattern := call.Argument(0)
 	patternIsRegExp := isRegexp(pattern)
 	flags := call.Argument(1)
-	if patternIsRegExp && flags == _undefined {
+	if patternIsRegExp && isUndefinedValue(flags) {
 		if obj, ok := call.Argument(0).(*Object); ok {
 			patternConstructor := obj.self.getStr("constructor", nil)
-			if patternConstructor == r.global.RegExp {
+			if identical(patternConstructor, r.global.RegExp) {
 				return pattern
 			}
 		}
@@ -403,7 +403,7 @@ func (r *Runtime) regexpproto_compile(call FunctionCall) Value {
 		flagsVal := call.Argument(1)
 		if o, ok := patternVal.(*Object); ok {
 			if p, ok := o.self.(*regexpObject); ok {
-				if flagsVal != _undefined {
+				if !isUndefinedValue(flagsVal) {
 					panic(r.NewTypeError("Cannot supply flags when constructing one RegExp from another"))
 				}
 				this.pattern = p.pattern
@@ -411,12 +411,12 @@ func (r *Runtime) regexpproto_compile(call FunctionCall) Value {
 				goto exit
 			}
 		}
-		if patternVal != _undefined {
+		if !isUndefinedValue(patternVal) {
 			source = patternVal.toString()
 		} else {
 			source = stringEmpty
 		}
-		if flagsVal != _undefined {
+		if !isUndefinedValue(flagsVal) {
 			flags = flagsVal.toString().String()
 		}
 		pattern, err = compileRegexpFromValueString(source, flags)
@@ -452,7 +452,7 @@ func (r *Runtime) regexpproto_test(call FunctionCall) Value {
 			return valueFalse
 		}
 	}
-	if regExpExec(thisObj, s) == _null {
+	if isNullValue(regExpExec(thisObj, s)) {
 		return valueFalse
 	}
 	return valueTrue
@@ -551,7 +551,7 @@ func (r *Runtime) regexpproto_getSource(call FunctionCall) Value {
 			return sb.String()
 		}
 		return this.source
-	} else if call.This == r.global.RegExpPrototype {
+	} else if identical(call.This, r.global.RegExpPrototype) {
 		return asciiString("(?:)")
 	} else {
 		panic(r.NewTypeError("Method RegExp.prototype.source getter called on incompatible receiver"))
@@ -565,7 +565,7 @@ func (r *Runtime) regexpproto_getGlobal(call FunctionCall) Value {
 		} else {
 			return valueFalse
 		}
-	} else if call.This == r.global.RegExpPrototype {
+	} else if identical(call.This, r.global.RegExpPrototype) {
 		return _undefined
 	} else {
 		panic(r.NewTypeError("Method RegExp.prototype.global getter called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: call.This})))
@@ -579,7 +579,7 @@ func (r *Runtime) regexpproto_getMultiline(call FunctionCall) Value {
 		} else {
 			return valueFalse
 		}
-	} else if call.This == r.global.RegExpPrototype {
+	} else if identical(call.This, r.global.RegExpPrototype) {
 		return _undefined
 	} else {
 		panic(r.NewTypeError("Method RegExp.prototype.multiline getter called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: call.This})))
@@ -593,7 +593,7 @@ func (r *Runtime) regexpproto_getDotAll(call FunctionCall) Value {
 		} else {
 			return valueFalse
 		}
-	} else if call.This == r.global.RegExpPrototype {
+	} else if identical(call.This, r.global.RegExpPrototype) {
 		return _undefined
 	} else {
 		panic(r.NewTypeError("Method RegExp.prototype.dotAll getter called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: call.This})))
@@ -607,7 +607,7 @@ func (r *Runtime) regexpproto_getIgnoreCase(call FunctionCall) Value {
 		} else {
 			return valueFalse
 		}
-	} else if call.This == r.global.RegExpPrototype {
+	} else if identical(call.This, r.global.RegExpPrototype) {
 		return _undefined
 	} else {
 		panic(r.NewTypeError("Method RegExp.prototype.ignoreCase getter called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: call.This})))
@@ -621,7 +621,7 @@ func (r *Runtime) regexpproto_getUnicode(call FunctionCall) Value {
 		} else {
 			return valueFalse
 		}
-	} else if call.This == r.global.RegExpPrototype {
+	} else if identical(call.This, r.global.RegExpPrototype) {
 		return _undefined
 	} else {
 		panic(r.NewTypeError("Method RegExp.prototype.unicode getter called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: call.This})))
@@ -635,7 +635,7 @@ func (r *Runtime) regexpproto_getSticky(call FunctionCall) Value {
 		} else {
 			return valueFalse
 		}
-	} else if call.This == r.global.RegExpPrototype {
+	} else if identical(call.This, r.global.RegExpPrototype) {
 		return _undefined
 	} else {
 		panic(r.NewTypeError("Method RegExp.prototype.sticky getter called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: call.This})))
@@ -714,7 +714,7 @@ func (r *Runtime) regExpExec(execFn func(FunctionCall) Value, rxObj *Object, arg
 		Arguments: []Value{arg},
 	})
 
-	if res != _null {
+	if !isNullValue(res) {
 		if _, ok := res.(*Object); !ok {
 			panic(r.NewTypeError("RegExp exec method returned something other than an Object or null"))
 		}
@@ -728,7 +728,7 @@ func (r *Runtime) getGlobalRegexpMatches(rxObj *Object, s String, fullUnicode bo
 	var a []Value
 	for {
 		res := regExpExec(rxObj, s)
-		if res == _null {
+		if isNullValue(res) {
 			break
 		}
 		a = append(a, res)
@@ -816,7 +816,7 @@ func (r *Runtime) regexpproto_stdSearchGeneric(rxObj *Object, arg String) Value 
 		rx.setOwnStr("lastIndex", previousLastIndex, true)
 	}
 
-	if result == _null {
+	if isNullValue(result) {
 		return intToValue(-1)
 	}
 
@@ -939,7 +939,7 @@ func (r *Runtime) regexpproto_stdSplitterGeneric(splitter *Object, s String, lim
 	p := 0
 
 	if size == 0 {
-		if regExpExec(splitter, s) == _null {
+		if isNullValue(regExpExec(splitter, s)) {
 			a = append(a, s)
 		}
 		return r.newArrayValues(a)
@@ -949,7 +949,7 @@ func (r *Runtime) regexpproto_stdSplitterGeneric(splitter *Object, s String, lim
 	for q < size {
 		splitter.self.setOwnStr("lastIndex", intToValue(int64(q)), true)
 		z := regExpExec(splitter, s)
-		if z == _null {
+		if isNullValue(z) {
 			q = advanceStringIndex(s, q, unicodeMatching)
 		} else {
 			z := r.toObject(z)
@@ -1041,7 +1041,7 @@ func (r *Runtime) regexpproto_stdSplitter(call FunctionCall) Value {
 
 	pattern := search.pattern // toUint32() may recompile the pattern, but we still need to use the original
 	limit := -1
-	if limitValue != _undefined {
+	if !isUndefinedValue(limitValue) {
 		limit = int(toUint32(limitValue))
 	}
 
@@ -1123,7 +1123,7 @@ func (r *Runtime) regexpproto_stdReplacerGeneric(rxObj *Object, s, replaceStr St
 		results = r.getGlobalRegexpMatches(rxObj, s, isUnicode)
 	} else {
 		result := regExpExec(rxObj, s)
-		if result != _null {
+		if !isNullValue(result) {
 			results = append(results, result)
 		}
 	}
@@ -1145,7 +1145,7 @@ func (r *Runtime) regexpproto_stdReplacerGeneric(rxObj *Object, s, replaceStr St
 		captures = append(captures, matched)
 		for n := int64(1); n <= nCaptures; n++ {
 			capN := nilSafe(obj.self.getIdx(valueInt(n), nil))
-			if capN != _undefined {
+			if !isUndefinedValue(capN) {
 				capN = capN.ToString()
 			}
 			captures = append(captures, capN)
@@ -1153,7 +1153,7 @@ func (r *Runtime) regexpproto_stdReplacerGeneric(rxObj *Object, s, replaceStr St
 		var replacement String
 		if rcall != nil {
 			captures = append(captures, intToValue(int64(position)), s)
-			if namedCaptures := nilSafe(obj.self.getStr("groups", nil)); namedCaptures != _undefined {
+			if namedCaptures := nilSafe(obj.self.getStr("groups", nil)); !isUndefinedValue(namedCaptures) {
 				captures = append(captures, namedCaptures)
 			}
 			replacement = rcall(FunctionCall{
@@ -1167,21 +1167,21 @@ func (r *Runtime) regexpproto_stdReplacerGeneric(rxObj *Object, s, replaceStr St
 			}
 		} else {
 			var namedCaptures *Object
-			if c := nilSafe(obj.self.getStr("groups", nil)); c != _undefined {
+			if c := nilSafe(obj.self.getStr("groups", nil)); !isUndefinedValue(c) {
 				namedCaptures = c.ToObject(r)
 			}
 			if position >= nextSourcePosition {
 				resultBuf.WriteString(s.Substring(nextSourcePosition, position))
 				writeSubstitution(s, position, len(captures), func(idx int) String {
 					capture := captures[idx]
-					if capture != _undefined {
+					if !isUndefinedValue(capture) {
 						return capture.toString()
 					}
 					return stringEmpty
 				}, func(ref String) String {
 					if namedCaptures != nil {
 						capture := nilSafe(namedCaptures.self.getStr(ref.string(), nil))
-						if capture != _undefined {
+						if !isUndefinedValue(capture) {
 							return capture.toString()
 						}
 						return stringEmpty

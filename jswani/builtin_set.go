@@ -421,7 +421,7 @@ func (r *Runtime) builtin_newSet(args []Value, newTarget *Object) *Object {
 		if arg := args[0]; arg != nil && arg != _undefined && arg != _null {
 			adder := so.getStr("add", nil)
 			stdArr := r.checkStdArray(arg)
-			if adder == r.global.setAdder {
+			if identical(adder, r.global.setAdder) {
 				ir := r.getIterator(arg, nil)
 				if stdArr != nil && ir.nextRes != nil {
 					for _, v := range stdArr.values {
@@ -542,7 +542,7 @@ func (r *Runtime) getSetRecord(value Value) *setRecord {
 		keysFn: keysFn,
 	}
 
-	if setObj, ok := o.self.(*setObject); ok && has == r.global.setHas {
+	if setObj, ok := o.self.(*setObject); ok && identical(has, r.global.setHas) {
 		sr.has = setObj.m.has
 	} else {
 		sr.has = func(v Value) bool {

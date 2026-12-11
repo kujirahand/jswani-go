@@ -294,10 +294,10 @@ func (r *Runtime) newPromiseCapability(c *Object) *promiseCapability {
 			if reject != nil {
 				panic(r.NewTypeError("reject is already set"))
 			}
-			if arg := call.Argument(0); arg != _undefined {
+			if arg := call.Argument(0); !isUndefinedValue(arg) {
 				resolve = arg
 			}
-			if arg := call.Argument(1); arg != _undefined {
+			if arg := call.Argument(1); !isUndefinedValue(arg) {
 				reject = arg
 			}
 			return nil

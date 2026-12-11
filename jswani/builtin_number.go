@@ -58,7 +58,7 @@ func (r *Runtime) numberproto_toString(call FunctionCall) Value {
 		panic(r.NewTypeError("Value is not a number"))
 	}
 	var radix int
-	if arg := call.Argument(0); arg != _undefined {
+	if arg := call.Argument(0); !isUndefinedValue(arg) {
 		radix = int(arg.ToInteger())
 	} else {
 		radix = 10
@@ -106,7 +106,7 @@ func (r *Runtime) numberproto_toExponential(call FunctionCall) Value {
 	num := r.toNumber(call.This).ToFloat()
 	precVal := call.Argument(0)
 	var prec int64
-	if precVal == _undefined {
+	if isUndefinedValue(precVal) {
 		return asciiString(fToStr(num, ftoa.ModeStandardExponential, 0))
 	} else {
 		prec = precVal.ToInteger()
@@ -132,7 +132,7 @@ func (r *Runtime) numberproto_toExponential(call FunctionCall) Value {
 func (r *Runtime) numberproto_toPrecision(call FunctionCall) Value {
 	numVal := r.toNumber(call.This)
 	precVal := call.Argument(0)
-	if precVal == _undefined {
+	if isUndefinedValue(precVal) {
 		return numVal.toString()
 	}
 	num := numVal.ToFloat()
@@ -190,7 +190,7 @@ func (r *Runtime) number_isSafeInteger(call FunctionCall) Value {
 	if i, ok := arg.(valueInt); ok && i >= -(maxInt-1) && i <= maxInt-1 {
 		return valueTrue
 	}
-	if arg == _negativeZero {
+	if isFloatZeroValue(arg) {
 		return valueTrue
 	}
 	return valueFalse

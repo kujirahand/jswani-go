@@ -40,7 +40,7 @@ func arraySpeciesCreate(obj *Object, size int64) *Object {
 		v := obj.self.getStr("constructor", nil)
 		if constructObj, ok := v.(*Object); ok {
 			v = constructObj.self.getSym(SymSpecies, nil)
-			if v == _null {
+			if isNullValue(v) {
 				v = nil
 			}
 		}
@@ -222,7 +222,7 @@ func (r *Runtime) arrayproto_join(call FunctionCall) Value {
 
 	l := int(toLength(o.self.getStr("length", nil)))
 	var sep String
-	if s := call.Argument(0); s != _undefined {
+	if s := call.Argument(0); !isUndefinedValue(s) {
 		sep = s.toString()
 	} else {
 		sep = asciiString(",")
@@ -364,7 +364,7 @@ func (r *Runtime) arrayproto_slice(call FunctionCall) Value {
 	length := toLength(o.self.getStr("length", nil))
 	start := relToIdx(call.Argument(0).ToInteger(), length)
 	var end int64
-	if endArg := call.Argument(1); endArg != _undefined {
+	if endArg := call.Argument(1); !isUndefinedValue(endArg) {
 		end = endArg.ToInteger()
 	} else {
 		end = length
@@ -403,7 +403,7 @@ func (r *Runtime) arrayproto_sort(call FunctionCall) Value {
 
 	var compareFn func(FunctionCall) Value
 	arg := call.Argument(0)
-	if arg != _undefined {
+	if !isUndefinedValue(arg) {
 		if arg, ok := call.Argument(0).(*Object); ok {
 			compareFn, _ = arg.self.assertCallable()
 		}
@@ -670,11 +670,11 @@ func (r *Runtime) arrayproto_includes(call FunctionCall) Value {
 	}
 
 	searchElement := call.Argument(0)
-	if searchElement == _negativeZero {
+	if isFloatZeroValue(searchElement) {
 		searchElement = _positiveZero
 	}
 
-	zero := searchElement == _positiveZero
+	zero := identical(searchElement, _positiveZero)
 
 	if arr := r.checkStdArrayObj(o); arr != nil {
 		if zero {
@@ -1082,7 +1082,7 @@ func (r *Runtime) arrayproto_copyWithin(call FunctionCall) Value {
 	var relEnd, dir int64
 	to := relToIdx(call.Argument(0).ToInteger(), l)
 	from := relToIdx(call.Argument(1).ToInteger(), l)
-	if end := call.Argument(2); end != _undefined {
+	if end := call.Argument(2); !isUndefinedValue(end) {
 		relEnd = end.ToInteger()
 	} else {
 		relEnd = l
@@ -1125,7 +1125,7 @@ func (r *Runtime) arrayproto_fill(call FunctionCall) Value {
 	l := toLength(o.self.getStr("length", nil))
 	k := relToIdx(call.Argument(1).ToInteger(), l)
 	var relEnd int64
-	if endArg := call.Argument(2); endArg != _undefined {
+	if endArg := call.Argument(2); !isUndefinedValue(endArg) {
 		relEnd = endArg.ToInteger()
 	} else {
 		relEnd = l
@@ -1228,7 +1228,7 @@ func (r *Runtime) arrayproto_flat(call FunctionCall) Value {
 	o := call.This.ToObject(r)
 	l := toLength(o.self.getStr("length", nil))
 	depthNum := int64(1)
-	if arg := call.Argument(0); arg != _undefined {
+	if arg := call.Argument(0); !isUndefinedValue(arg) {
 		depthNum = arg.ToInteger()
 	}
 	a := arraySpeciesCreate(o, 0)
@@ -1355,7 +1355,7 @@ func (r *Runtime) arrayproto_toReversed(call FunctionCall) Value {
 func (r *Runtime) arrayproto_toSorted(call FunctionCall) Value {
 	var compareFn func(FunctionCall) Value
 	arg := call.Argument(0)
-	if arg != _undefined {
+	if !isUndefinedValue(arg) {
 		if arg, ok := arg.(*Object); ok {
 			compareFn, _ = arg.self.assertCallable()
 		}
@@ -1496,7 +1496,7 @@ func (r *Runtime) checkStdArray(v Value) *arrayObject {
 
 func (r *Runtime) array_from(call FunctionCall) Value {
 	var mapFn func(FunctionCall) Value
-	if mapFnArg := call.Argument(1); mapFnArg != _undefined {
+	if mapFnArg := call.Argument(1); !isUndefinedValue(mapFnArg) {
 		if mapFnObj, ok := mapFnArg.(*Object); ok {
 			if fn, ok := mapFnObj.self.assertCallable(); ok {
 				mapFn = fn
@@ -1510,7 +1510,7 @@ func (r *Runtime) array_from(call FunctionCall) Value {
 	items := call.Argument(0)
 
 	var ctor func(args []Value, newTarget *Object) *Object
-	if call.This != r.global.Array {
+	if !identical(call.This, r.global.Array) {
 		if o, ok := call.This.(*Object); ok {
 			if c := o.self.assertConstructor(); c != nil {
 				ctor = c
@@ -1618,7 +1618,7 @@ type fromAsyncState struct {
 
 func (r *Runtime) arrayFromAsyncStart(call FunctionCall, pcap *promiseCapability) {
 	var mapFn func(FunctionCall) Value
-	if mapFnArg := call.Argument(1); mapFnArg != _undefined {
+	if mapFnArg := call.Argument(1); !isUndefinedValue(mapFnArg) {
 		if mapFnObj, ok := mapFnArg.(*Object); ok {
 			if fn, ok := mapFnObj.self.assertCallable(); ok {
 				mapFn = fn
@@ -1634,7 +1634,7 @@ func (r *Runtime) arrayFromAsyncStart(call FunctionCall, pcap *promiseCapability
 	s := &fromAsyncState{r: r, pcap: pcap, mapFn: mapFn, thisArg: t}
 
 	var ctor func(args []Value, newTarget *Object) *Object
-	if call.This != r.global.Array {
+	if !identical(call.This, r.global.Array) {
 		if o, ok := call.This.(*Object); ok {
 			if c := o.self.assertConstructor(); c != nil {
 				ctor = c
@@ -1879,7 +1879,7 @@ func (r *Runtime) array_isArray(call FunctionCall) Value {
 
 func (r *Runtime) array_of(call FunctionCall) Value {
 	var ctor func(args []Value, newTarget *Object) *Object
-	if call.This != r.global.Array {
+	if !identical(call.This, r.global.Array) {
 		if o, ok := call.This.(*Object); ok {
 			if c := o.self.assertConstructor(); c != nil {
 				ctor = c
@@ -2092,15 +2092,15 @@ func (a *arraySortCtx) sortCompare(x, y Value) int {
 		return -1
 	}
 
-	if x == _undefined && y == _undefined {
+	if isUndefinedValue(x) && isUndefinedValue(y) {
 		return 0
 	}
 
-	if x == _undefined {
+	if isUndefinedValue(x) {
 		return 1
 	}
 
-	if y == _undefined {
+	if isUndefinedValue(y) {
 		return -1
 	}
 

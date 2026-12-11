@@ -122,10 +122,10 @@ func (r *Runtime) newErrorObject(proto *Object, class string) *errorObject {
 
 func (r *Runtime) builtin_Error(args []Value, proto *Object) *Object {
 	obj := r.newErrorObject(proto, classError)
-	if len(args) > 0 && args[0] != _undefined {
+	if len(args) > 0 && !isUndefinedValue(args[0]) {
 		obj._putProp("message", args[0].toString(), true, false, true)
 	}
-	if len(args) > 1 && args[1] != _undefined {
+	if len(args) > 1 && !isUndefinedValue(args[1]) {
 		if options, ok := args[1].(*Object); ok {
 			if options.hasProperty(asciiString("cause")) {
 				obj.defineOwnPropertyStr("cause", PropertyDescriptor{
@@ -152,7 +152,7 @@ func (r *Runtime) builtin_AggregateError(args []Value, proto *Object) *Object {
 	errors := r.iterableToList(items, nil)
 	obj._putProp("errors", r.newArrayValues(errors), true, false, true)
 
-	if len(args) > 2 && args[2] != _undefined {
+	if len(args) > 2 && !isUndefinedValue(args[2]) {
 		if options, ok := args[2].(*Object); ok {
 			if options.hasProperty(asciiString("cause")) {
 				obj.defineOwnPropertyStr("cause", PropertyDescriptor{

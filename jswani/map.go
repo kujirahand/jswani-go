@@ -24,7 +24,7 @@ type orderedMapIter struct {
 }
 
 func (m *orderedMap) insert(key, value Value, h uint64, hPrev *mapEntry) {
-	if key == _negativeZero {
+	if isFloatZeroValue(key) {
 		key = intToValue(0)
 	}
 	entry := &mapEntry{key: key, value: value}
@@ -44,7 +44,7 @@ func (m *orderedMap) insert(key, value Value, h uint64, hPrev *mapEntry) {
 }
 
 func (m *orderedMap) lookup(key Value) (h uint64, entry, hPrev *mapEntry) {
-	if key == _negativeZero {
+	if isFloatZeroValue(key) {
 		key = intToValue(0)
 	}
 	h = key.hash(m.hash)

@@ -314,7 +314,7 @@ func (p *proxyObject) proto() *Object {
 	target := p.target
 	if v, ok := p.checkHandler().getPrototypeOf(target); ok {
 		var handlerProto *Object
-		if v != _null {
+		if !isNullValue(v) {
 			handlerProto = p.val.runtime.toObject(v)
 		}
 		if !target.self.isExtensible() && !p.__sameValue(handlerProto, target.self.proto()) {
@@ -626,7 +626,7 @@ func (p *proxyObject) proxyGetChecks(targetProp, trapResult Value, name fmt.Stri
 				panic(p.val.runtime.NewTypeError("'get' on proxy: property '%s' is a read-only and non-configurable data property on the proxy target but the proxy did not return its actual value (expected '%s' but got '%s')", name.String(), nilSafe(targetDesc.value), ret))
 			}
 		} else {
-			if !targetDesc.configurable && targetDesc.getterFunc == nil && trapResult != _undefined {
+			if !targetDesc.configurable && targetDesc.getterFunc == nil && !isUndefinedValue(trapResult) {
 				panic(p.val.runtime.NewTypeError("'get' on proxy: property '%s' is a non-configurable accessor property on the proxy target and does not have a getter function, but the trap did not return 'undefined' (got '%s')", name.String(), ret))
 			}
 		}

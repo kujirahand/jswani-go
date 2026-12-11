@@ -101,7 +101,7 @@ func (r *Runtime) builtin_reflect_set(call FunctionCall) Value {
 func (r *Runtime) builtin_reflect_setPrototypeOf(call FunctionCall) Value {
 	target := r.toObject(call.Argument(0))
 	var proto *Object
-	if arg := call.Argument(1); arg != _null {
+	if arg := call.Argument(1); !isNullValue(arg) {
 		proto = r.toObject(arg)
 	}
 	return r.toBoolean(target.self.setProto(proto, false))

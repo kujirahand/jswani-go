@@ -818,7 +818,7 @@ func (o *baseObject) _setForeignStr(name unistring.String, prop, val, receiver V
 		}
 	} else {
 		if proto := o.prototype; proto != nil {
-			if receiver != proto {
+			if !identical(receiver, proto) {
 				return proto.self.setForeignStr(name, val, receiver, throw)
 			}
 			return proto.self.setOwnStr(name, val, throw), true
@@ -841,7 +841,7 @@ func (o *baseObject) _setForeignIdx(idx valueInt, prop, val, receiver Value, thr
 		}
 	} else {
 		if proto := o.prototype; proto != nil {
-			if receiver != proto {
+			if !identical(receiver, proto) {
 				return proto.self.setForeignIdx(idx, val, receiver, throw)
 			}
 			return proto.self.setOwnIdx(idx, val, throw), true
@@ -882,7 +882,7 @@ func (o *baseObject) setForeignSym(name *Symbol, val, receiver Value, throw bool
 		}
 	} else {
 		if proto := o.prototype; proto != nil {
-			if receiver != o.val {
+			if !identical(receiver, o.val) {
 				return proto.self.setForeignSym(name, val, receiver, throw)
 			}
 			return proto.self.setOwnSym(name, val, throw), true
@@ -933,13 +933,13 @@ func (r *Runtime) isCompatiblePropertyDescriptor(name unistring.String, getName 
 
 		if current.accessor {
 			if desc.Getter != nil {
-				if !(desc.Getter == _undefined && current.getterFunc == nil) && !desc.Getter.SameAs(current.getterFunc) {
+				if !(isUndefinedValue(desc.Getter) && current.getterFunc == nil) && !desc.Getter.SameAs(current.getterFunc) {
 					goto reject
 				}
 			}
 
 			if desc.Setter != nil {
-				if !(desc.Setter == _undefined && current.setterFunc == nil) && !desc.Setter.SameAs(current.setterFunc) {
+				if !(isUndefinedValue(desc.Setter) && current.setterFunc == nil) && !desc.Setter.SameAs(current.setterFunc) {
 					goto reject
 				}
 			}
@@ -1744,7 +1744,7 @@ func (o *Object) hasProperty(p Value) bool {
 }
 
 func (o *Object) setStr(name unistring.String, val, receiver Value, throw bool) bool {
-	if receiver == o {
+	if identical(receiver, o) {
 		return o.self.setOwnStr(name, val, throw)
 	}
 
@@ -1802,7 +1802,7 @@ func (o *Object) setOwn(name Value, val Value, throw bool) bool {
 }
 
 func (o *Object) setIdx(name valueInt, val, receiver Value, throw bool) bool {
-	if receiver == o {
+	if identical(receiver, o) {
 		return o.self.setOwnIdx(name, val, throw)
 	}
 
@@ -1838,7 +1838,7 @@ func (o *Object) setIdx(name valueInt, val, receiver Value, throw bool) bool {
 }
 
 func (o *Object) setSym(name *Symbol, val, receiver Value, throw bool) bool {
-	if receiver == o {
+	if identical(receiver, o) {
 		return o.self.setOwnSym(name, val, throw)
 	}
 

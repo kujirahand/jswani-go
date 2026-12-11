@@ -12,7 +12,7 @@ func (r *Runtime) builtin_Object(args []Value, newTarget *Object) *Object {
 	}
 	if len(args) > 0 {
 		arg := args[0]
-		if arg != _undefined && arg != _null {
+		if !isUndefinedValue(arg) && !isNullValue(arg) {
 			return arg.ToObject(r)
 		}
 	}
@@ -93,7 +93,7 @@ func (r *Runtime) object_getOwnPropertyDescriptors(call FunctionCall) Value {
 			prop = item.value
 		}
 		descriptor := r.valuePropToDescriptorObject(prop)
-		if descriptor != _undefined {
+		if !isUndefinedValue(descriptor) {
 			createDataPropertyOrThrow(result, item.name, descriptor)
 		}
 	}
@@ -223,7 +223,7 @@ func (r *Runtime) _defineProperties(o *Object, p Value) {
 
 func (r *Runtime) object_create(call FunctionCall) Value {
 	var proto *Object
-	if arg := call.Argument(0); arg != _null {
+	if arg := call.Argument(0); !isNullValue(arg) {
 		if o, ok := arg.(*Object); ok {
 			proto = o
 		} else {
@@ -232,7 +232,7 @@ func (r *Runtime) object_create(call FunctionCall) Value {
 	}
 	o := r.newBaseObject(proto, classObject).val
 
-	if props := call.Argument(1); props != _undefined {
+	if props := call.Argument(1); !isUndefinedValue(props) {
 		r._defineProperties(o, props)
 	}
 
@@ -495,7 +495,7 @@ func (r *Runtime) objectproto_getProto(call FunctionCall) Value {
 func (r *Runtime) setObjectProto(o, arg Value) {
 	r.checkObjectCoercible(o)
 	var proto *Object
-	if arg != _null {
+	if !isNullValue(arg) {
 		if obj, ok := arg.(*Object); ok {
 			proto = obj
 		} else {
@@ -576,7 +576,7 @@ func (r *Runtime) object_assign(call FunctionCall) Value {
 	to := call.Argument(0).ToObject(r)
 	if len(call.Arguments) > 1 {
 		for _, arg := range call.Arguments[1:] {
-			if arg != _undefined && arg != _null {
+			if !isUndefinedValue(arg) && !isNullValue(arg) {
 				source := arg.ToObject(r)
 				for item, next := iterateEnumerableProperties(source)(); next != nil; item, next = next() {
 					to.setOwn(item.name, item.value, true)
@@ -593,7 +593,7 @@ func (r *Runtime) object_is(call FunctionCall) Value {
 }
 
 func (r *Runtime) toProto(proto Value) *Object {
-	if proto != _null {
+	if !isNullValue(proto) {
 		if obj, ok := proto.(*Object); ok {
 			return obj
 		} else {
@@ -653,7 +653,7 @@ func (r *Runtime) groupBy(items, callback Value, propertyKeys bool) (keys []Valu
 				// make sure equal keys (e.g. 1 and "1") end up in the same group
 				key = key.toString()
 			}
-		} else if key == _negativeZero {
+		} else if isFloatZeroValue(key) {
 			key = intToValue(0)
 		}
 		if idx := m.get(key); idx != nil {

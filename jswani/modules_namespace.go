@@ -174,7 +174,8 @@ func (no *namespaceObject) defineOwnPropertyStr(name unistring.String, desc Prop
 	if desc.Enumerable == FLAG_FALSE {
 		return returnFalse()
 	}
-	if desc.Value != nil && desc.Value != no.getOwnPropStr(name) {
+	// SameValue, as the module namespace [[DefineOwnProperty]] validation requires; the plain interface comparison used before could even panic on unicodeString values.
+	if desc.Value != nil && !desc.Value.SameAs(no.getOwnPropStr(name)) {
 		return returnFalse()
 	}
 	return true

@@ -242,10 +242,10 @@ func numericPlusVal(v fusedTmpVal) fusedTmpVal {
 // relational operator false.
 func numericLess(left, right Value) (less, valid bool) {
 	v := cmp(toPrimitiveNumber(left), toPrimitiveNumber(right))
-	if v == _undefined {
+	if isUndefinedValue(v) {
 		return false, false
 	}
-	return v == valueTrue, true
+	return identical(v, valueTrue), true
 }
 
 type _nCmp struct {

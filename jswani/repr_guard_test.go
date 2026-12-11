@@ -1,0 +1,182 @@
+package jswani
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// This test is a ratchet for the value-representation migration (issue #37).
+// It scans the non-test sources of this package and fails when comparison
+// patterns that the stage-1 predicates (isUndefinedValue, isNullValue,
+// identical, isFloatZeroValue, ...) replaced reappear.
+//
+// The scan is line-based: parenthesized, comment-separated or multi-line
+// comparisons are not detected. The authoritative completeness check for
+// stage 2 was a type-aware (go/types) audit run when the stage landed; this
+// test is a ratchet against regressions in the common forms.
+
+const (
+	sentinelNames = `_undefined|_null|_negativeZero|_NaN|valueTrue|valueFalse|_positiveZero|_positiveInf|_negativeInf`
+	markerNames   = `variadicMarker|yieldEmpty`
+)
+
+var (
+	reSentinel = regexp.MustCompile(`(?:[=!]=\s*(?:` + sentinelNames + `)\b)|(?:\b(?:` + sentinelNames + `)\s*[=!]=)`)
+	reMarker   = regexp.MustCompile(`(?:[=!]=\s*(?:` + markerNames + `)\b)|(?:\b(?:` + markerNames + `)\s*[=!]=)`)
+	reNil      = regexp.MustCompile(`(?:[=!]=\s*nil\b)|(?:\bnil\s*[=!]=)`)
+)
+
+// maxNilComparisons caps the number of `== nil` / `!= nil` occurrences in the
+// non-test sources. It is a monotonic ratchet: stage 2b of issue #37 replaces
+// Value nil comparisons with isEmptyValue and will lower this number; it must
+// never be raised.
+const maxNilComparisons = 1677
+
+// maxMixedSentinelLines caps the lines that compare against a sentinel AND
+// against nil in the same expression (e.g. `x != nil && x != _undefined`).
+// Stage 2a leaves those untouched; stage 2b rewrites them and must lower this
+// number to 0. It must never be raised.
+const maxMixedSentinelLines = 39
+
+// sentinelAllowed lists files that may keep plain sentinel comparisons. The
+// allowance is an exact-line pin: in runtime.go only the bodies of IsUndefined
+// and IsNull themselves qualify, and a hit is allowed only when its trimmed
+// line equals one of the lines in sentinelAllowedLines. The per-file count cap
+// applies on top.
+var sentinelAllowed = map[string]int{"runtime.go": 2}
+
+// sentinelAllowedLines holds the exact trimmed lines allowed per file.
+var sentinelAllowedLines = map[string][]string{
+	"runtime.go": {"return v == _undefined", "return v == _null"},
+}
+
+// sentinelSiteOK reports whether a sentinel hit is one of the pinned sites.
+func sentinelSiteOK(file, line string) bool {
+	return slices.Contains(sentinelAllowedLines[file], strings.TrimSpace(line))
+}
+
+// markerAllowed lists the pointer comparisons against yieldEmpty that are
+// deliberately kept: yieldMarker embeds valueNull, so identical() (which is
+// kind based for null) would treat every null value as yieldEmpty. Both sites
+// compare against a *yieldMarker / instruction, not a plain Value. The
+// allowance is an exact-line pin (see markerSiteOK).
+var markerAllowed = map[string]int{"func.go": 1, "vm.go": 1}
+
+// markerAllowedLines holds the exact trimmed lines allowed per file.
+var markerAllowedLines = map[string][]string{
+	"func.go": {"if res != yieldEmpty {"},
+	"vm.go":   {"if y == yieldEmpty {"},
+}
+
+// markerSiteOK reports whether a marker hit is one of the pinned sites.
+func markerSiteOK(file, line string) bool {
+	return slices.Contains(markerAllowedLines[file], strings.TrimSpace(line))
+}
+
+type guardHit struct {
+	file string
+	line int
+	text string
+}
+
+func (h guardHit) String() string {
+	return fmt.Sprintf("%s:%d: %s", h.file, h.line, strings.TrimSpace(h.text))
+}
+
+func scanSources(t *testing.T, fn func(file string, lineNo int, line string)) {
+	t.Helper()
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(src), "\n") {
+			fn(f, i+1, line)
+		}
+	}
+}
+
+func TestReprGuardSentinelComparisons(t *testing.T) {
+	hits := map[string][]guardHit{}
+	mixed := 0
+	var mixedHits []guardHit
+	scanSources(t, func(file string, n int, line string) {
+		if !reSentinel.MatchString(line) {
+			return
+		}
+		h := guardHit{file, n, line}
+		if reNil.MatchString(line) {
+			mixed++
+			mixedHits = append(mixedHits, h)
+			return
+		}
+		if !sentinelSiteOK(file, line) {
+			t.Errorf("%s: sentinel comparison outside the pinned sites; use isUndefinedValue / isNullValue / identical / isFloatZeroValue instead", h)
+		}
+		hits[file] = append(hits[file], h)
+	})
+	for file, hs := range hits {
+		if len(hs) > sentinelAllowed[file] {
+			t.Errorf("%s: %d comparison(s) against a sentinel constant (allowed %d); use isUndefinedValue / isNullValue / identical / isFloatZeroValue instead:\n  %s",
+				file, len(hs), sentinelAllowed[file], joinHits(hs))
+		}
+	}
+	if mixed > maxMixedSentinelLines {
+		t.Errorf("%d lines mix a sentinel comparison with a nil comparison (cap %d); use the stage-1 predicates:\n  %s",
+			mixed, maxMixedSentinelLines, joinHits(mixedHits))
+	}
+}
+
+func TestReprGuardMarkerComparisons(t *testing.T) {
+	hits := map[string][]guardHit{}
+	scanSources(t, func(file string, n int, line string) {
+		if reMarker.MatchString(line) {
+			if !markerSiteOK(file, line) {
+				t.Errorf("%s:%d: marker comparison outside the pinned sites; use identical() for Value operands: %s", file, n, strings.TrimSpace(line))
+			}
+			hits[file] = append(hits[file], guardHit{file, n, line})
+		}
+	})
+	for file, hs := range hits {
+		if len(hs) > markerAllowed[file] {
+			t.Errorf("%s: %d comparison(s) against variadicMarker/yieldEmpty (allowed %d); use identical() for Value operands:\n  %s",
+				file, len(hs), markerAllowed[file], joinHits(hs))
+		}
+	}
+}
+
+func TestReprGuardNilComparisonCap(t *testing.T) {
+	total := 0
+	var hits []guardHit
+	scanSources(t, func(file string, n int, line string) {
+		if c := len(reNil.FindAllString(line, -1)); c > 0 {
+			total += c
+			hits = append(hits, guardHit{file, n, line})
+		}
+	})
+	if total > maxNilComparisons {
+		t.Errorf("%d `== nil` / `!= nil` comparisons in non-test sources, cap is %d. "+
+			"The cap only ever goes down (stage 2b of issue #37); use isEmptyValue for Value operands. Last matches:\n  %s",
+			total, maxNilComparisons, joinHits(hits[max(0, len(hits)-10):]))
+	}
+}
+
+func joinHits(hs []guardHit) string {
+	parts := make([]string, len(hs))
+	for i, h := range hs {
+		parts[i] = h.String()
+	}
+	return strings.Join(parts, "\n  ")
+}

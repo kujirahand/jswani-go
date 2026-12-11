@@ -293,7 +293,7 @@ func (o *baseDynamicObject) setOwnSym(s *Symbol, v Value, throw bool) bool {
 
 func (o *baseDynamicObject) setParentForeignStr(p unistring.String, v, receiver Value, throw bool) (res bool, handled bool) {
 	if proto := o.prototype; proto != nil {
-		if receiver != proto {
+		if !identical(receiver, proto) {
 			return proto.self.setForeignStr(p, v, receiver, throw)
 		}
 		return proto.self.setOwnStr(p, v, throw), true
@@ -311,7 +311,7 @@ func (o *dynamicObject) setForeignStr(p unistring.String, v, receiver Value, thr
 
 func (o *baseDynamicObject) setParentForeignIdx(p valueInt, v, receiver Value, throw bool) (res bool, handled bool) {
 	if proto := o.prototype; proto != nil {
-		if receiver != proto {
+		if !identical(receiver, proto) {
 			return proto.self.setForeignIdx(p, v, receiver, throw)
 		}
 		return proto.self.setOwnIdx(p, v, throw), true
@@ -329,7 +329,7 @@ func (o *dynamicObject) setForeignIdx(p valueInt, v, receiver Value, throw bool)
 
 func (o *baseDynamicObject) setForeignSym(p *Symbol, v, receiver Value, throw bool) (res bool, handled bool) {
 	if proto := o.prototype; proto != nil {
-		if receiver != proto {
+		if !identical(receiver, proto) {
 			return proto.self.setForeignSym(p, v, receiver, throw)
 		}
 		return proto.self.setOwnSym(p, v, throw), true

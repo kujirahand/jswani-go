@@ -255,7 +255,7 @@ func (r *Runtime) bigintproto_toString(call FunctionCall) Value {
 	radix := call.Argument(0)
 	var radixMV int
 
-	if radix == _undefined {
+	if isUndefinedValue(radix) {
 		radixMV = 10
 	} else {
 		radixMV = int(radix.ToInteger())
