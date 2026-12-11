@@ -51,14 +51,18 @@ CLI で 1 つのプログラムだけを実行する場合:
 go run ./cmd/jswani benchmarks/n-body.js
 ```
 
-## goja との比較
+## goja と go-quickjs との比較
 
 `compare/` サブディレクトリは独立した Go モジュールで、同じプログラムを
-jswani と goja（github.com/dop251/goja）の両方で実行して比較できます。
+jswani と goja（github.com/dop251/goja）と go-quickjs
+（github.com/go-quickjs/go-quickjs、QuickJS-NG の純Go再実装）の
+3エンジンで実行して比較できます。
 
 ```sh
 cd benchmarks/compare
 go test -bench . -benchmem -run '^$' .
 ```
 
-本体のモジュールが goja に依存しないよう、別モジュールにしています。
+本体のモジュールが goja にも go-quickjs にも依存しないよう、
+別モジュールにしています。このモジュールのスモークテストでは、
+3エンジンすべての `__result` が一致することも確認しています。

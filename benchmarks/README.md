@@ -53,14 +53,18 @@ Run a single program with the CLI:
 go run ./cmd/jswani benchmarks/n-body.js
 ```
 
-## Comparing with goja
+## Comparing with goja and go-quickjs
 
 The `compare/` subdirectory is a separate Go module that runs the same
-programs on jswani and on goja (github.com/dop251/goja), side by side:
+programs on jswani, on goja (github.com/dop251/goja) and on go-quickjs
+(github.com/go-quickjs/go-quickjs, a pure-Go reimplementation of
+QuickJS-NG), side by side:
 
 ```sh
 cd benchmarks/compare
 go test -bench . -benchmem -run '^$' .
 ```
 
-It is a separate module so the main module does not depend on goja.
+It is a separate module so the main module depends on neither goja nor
+go-quickjs. The smoke test in that module also checks that all three
+engines produce the same `__result` for every program.

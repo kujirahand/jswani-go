@@ -186,6 +186,46 @@ virtually identical (same lineage), and the timings differ by only a few
 percent in either direction — within this VM's run-to-run variance,
 except possibly Mandelbrot. In other words, the fork has not diverged
 from goja performance-wise yet; Issue #5 starts from here.
+## go-quickjs comparison (2026-12-11)
+
+The `benchmarks/compare/` module also runs every program on
+go-quickjs (github.com/go-quickjs/go-quickjs v0.46.0, a pure-Go
+reimplementation of QuickJS-NG), as a third sub-benchmark. All sixteen
+programs produce a `__result` identical to jswani and goja on it (the
+compare module's smoke test now checks all three engines).
+
+One run on the development VM (`-benchtime=2x`; the jswani/goja
+columns on this shared VM are noisy — treat them as indicative only,
+the gap to go-quickjs is far larger than the noise):
+
+| Benchmark | jswani (ms) | goja (ms) | go-quickjs (ms) | go-quickjs vs jswani |
+| --- | ---: | ---: | ---: | ---: |
+| BinaryTrees | 345 | 195 | 47 | ~7x faster |
+| FannkuchRedux | 297 | 308 | 32 | ~9x faster |
+| Mandelbrot | 323 | 268 | 11 | ~29x faster |
+| NBody | 336 | 705 | 14 | ~25x faster |
+| NSieve | 329 | 264 | 21 | ~16x faster |
+| PartialSums | 90 | 110 | 16 | ~5.5x faster |
+| Recursive | 64 | 72 | 19 | ~3.3x faster |
+| SpectralNorm | 385 | 290 | 39 | ~10x faster |
+| StringConcat | 298 | 510 | 53 | ~5.6x faster |
+| StringOps | 212 | 260 | 51 | ~4.2x faster |
+| StringRegexp | 164 | 160 | 46 | ~3.6x faster |
+| ObjectAccess | 150 | 247 | 61 | ~2.5x faster |
+| Sorting | 195 | 179 | 28 | ~7x faster |
+| ArrayOps | 475 | 601 | 140 | ~3.4x faster |
+| StringLarge | 124 | 120 | 68 | ~1.8x faster |
+| JSON | 501 | 413 | 78 | ~6.5x faster |
+
+Two caveats. First, this is go-quickjs's interpreter only: its
+experimental JIT needs a build tag and an explicit option, neither of
+which the harness uses. Second, `B/op` and `allocs/op` are not
+comparable for go-quickjs — it manages values in its own heap, so its
+Go-side allocations are tiny by construction. Only the timings are
+meaningful, and they show how much headroom a register-based design
+with native handlers has over the current tree-walking of values in
+jswani/goja.
+
 ## Node.js comparison (2026-12-11)
 
 The same eight programs run under Node.js v24.22.1 (V8), measured with a
