@@ -41,11 +41,34 @@ After implementing `Array.fromAsync` (Issue #2, 2026-12-11):
   Test262 tests now pass. The remaining 6 are skipped individually because
   the test bodies themselves use async generators, which are not supported
   yet (Issue #3).
+
+After implementing async generators (Issue #3, 2026-12-11):
+
+| Result | Count |
+| ------ | ----- |
+| PASS   | 39,243 |
+| FAIL   | 0 |
+| SKIP   | 7,968 |
+| Total  | 47,211 |
+
+- Pass rate over all enumerated tests: **83.1%** (was 73.3%)
+- `async-iteration` was removed from the feature blacklist: async
+  generators, `for await...of` and `AsyncFromSyncIterator` are fully
+  supported. Every test that actually ran passed.
+- The triage of the newly enabled tests found one pre-existing parser
+  bug, fixed in the same change: methods and accessors named `__proto__`
+  were wrongly counted as duplicate `__proto__` entries in object
+  literals (Annex B.3.1 counts only `PropertyName : AssignmentExpression`
+  entries). Regression tests are in `jswani/tests/object_literal_test.go`.
+- The one remaining async-related skip is
+  `AsyncFunction-is-subclass.js`, blocked by the pre-existing prototype
+  bug in Issue #11.
+
 - Every test that actually ran passed (100% of executed tests). The remaining
-  26.9% are skipped before execution, mainly because of the feature blacklist
-  in `jswani/tc39_test.go` (about 11,300 skips, e.g. `Array.fromAsync`,
-  async iteration, RegExp unicode property escapes, Temporal, WeakRef) and
-  the explicit skip list / skip prefixes (about 1,200 skips).
+  16.9% are skipped before execution, mainly because of the feature blacklist
+  in `jswani/tc39_test.go` (RegExp unicode property escapes, Temporal,
+  WeakRef, resizable ArrayBuffers and others) and the explicit skip list /
+  skip prefixes.
 - Full Test262 run time: about 63 seconds (in this environment).
 
 ## What this means

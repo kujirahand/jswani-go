@@ -2905,7 +2905,10 @@ func (e *compiledObjectLiteral) emitGetter(putOnStack bool) {
 					panic("unreachable")
 				}
 			} else {
-				isProto := key == __proto__ && !prop.Computed
+				// Only PropertyDefinition : PropertyName : AssignmentExpression counts as a
+				// __proto__ entry for the Annex B.3.1 duplicate check; methods and accessors
+				// named __proto__ do not.
+				isProto := key == __proto__ && !prop.Computed && prop.Kind == ast.PropertyKindValue
 				if isProto {
 					if hasProto {
 						e.c.throwSyntaxError(int(prop.Idx0())-1, "Duplicate __proto__ fields are not allowed in object literals")
