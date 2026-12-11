@@ -110,6 +110,28 @@ interrupt semantics — a `Runtime.Interrupt` raised inside a Go callback
 must take effect on the next instruction (four existing interrupt tests
 fail, and the captured stack position changes). The per-instruction
 check stays.
+## Second speedup pass (2026-12-11, Issue #5)
+
+Allocation profiling of ArrayOps showed `generic_push` among the top
+allocators: `Array.prototype.push` was the only common array method
+without a fast path (pop already had one). Every push paid for a
+string-keyed `length` round-trip — `getStr("length")`, which boxes the
+length through `getLengthProp`/`intToValue`, and `setOwnStr("length", …)`.
+
+`arrayproto_push` now handles a real `*arrayObject` with a writable
+length directly: it reads `a.length`, writes the elements through the
+usual `obj.self.setOwnIdx` (so prototype setters, extensibility checks
+and mid-loop conversion to a sparse array behave exactly as in
+`generic_push`), and fixes the length up with `setLengthInt`. Lengths
+at or above `math.MaxUint32` and non-array receivers still use
+`generic_push`.
+
+Result (allocs/op, `-benchtime=1x`, same VM): ArrayOps
+3,752,888 → 3,311,285 (-11.8%), with the other benchmarks unchanged
+within noise. Seven new tests in `jswani/tests/array_push_test.go`
+cover the prototype-setter, frozen-array, array-like, sparse-conversion
+and throwing-setter cases.
+
 ## Baseline for the added programs (2026-12-11)
 
 Measured in the same run as a re-check of the original eight, on the same

@@ -111,6 +111,29 @@ Issue #5 の最適化を行う前の測定値です。
 壊しました。Go コールバックの中で発生した `Runtime.Interrupt` は
 次の命令で効かなければならず、既存の割り込みテスト4件が失敗し、
 キャプチャされるスタック位置も変わります。全命令チェックは維持します。
+## 高速化の第二弾（2026-12-11、Issue #5）
+
+ArrayOps のアロケーション・プロファイルで `generic_push` が上位の
+割り当て元として出てきました。`Array.prototype.push` は、よく使う
+配列メソッドの中で唯一 fast path を持たないメソッドでした（pop には
+既にあります）。push のたびに文字列キーの `length` 往復、つまり
+`getStr("length")`（`getLengthProp`／`intToValue` 経由で長さを
+ボックス化）と `setOwnStr("length", …)` のコストがかかっていました。
+
+`arrayproto_push` は、length が書き込み可能な実物の `*arrayObject`
+を直接処理するようになりました。`a.length` を読み、要素の書き込みは
+通常の `obj.self.setOwnIdx` 経由（プロトタイプの setter、拡張可否の
+チェック、ループ途中での疎配列への変換が `generic_push` とまったく
+同じ挙動になります）で行い、最後に `setLengthInt` で長さを合わせます。
+`math.MaxUint32` 以上の長さと、配列でないレシーバは引き続き
+`generic_push` を使います。
+
+結果（allocs/op、`-benchtime=1x`、同一 VM）: ArrayOps が
+3,752,888 → 3,311,285（-11.8%）。他のベンチマークはノイズの範囲で
+不変でした。`jswani/tests/array_push_test.go` に、プロトタイプの
+setter、凍結配列、配列風オブジェクト、疎配列への変換、例外を投げる
+setter のケースを含む7件のテストを追加しました。
+
 ## 追加プログラムのベースライン（2026-12-11）
 
 従来の8本の再確認と同じ実行で測定しました。同じ開発 VM
