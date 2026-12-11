@@ -41,6 +41,43 @@ path (pop already had one).
 Result (allocs/op): ArrayOps 3,752,888 → 3,311,285 (-11.8%); other
 benchmarks unchanged within noise.
 
+## Pass 3 — numeric fast paths and fused multiply-add (Issue #5)
+
+Profiling Mandelbrot showed three hot spots: `toNumeric` (about 22%
+cumulative), `_mul` (36%) and `floatToValue`/`floatToInt` (about 57%
+combined). `toNumeric` re-canonicalised `valueFloat` operands through
+`floatToValue` on every arithmetic operation, allocating a fresh box
+for a value that was already a float.
+
+- `_add`, `_sub`, `_mul` and `_div` now take a numeric fast path when
+  both operands are `valueInt`/`valueFloat`, skipping `toNumeric`
+  entirely. Non-numeric operands use the extracted `addValues` /
+  `subValues` / `mulValues` helpers, which are the previous generic
+  bodies unchanged, so BigInt mixing, string concatenation and
+  `valueOf` order behave exactly as before.
+- `(a*b) +/- X` and `(a*b) +/- (c*d)` compile to fused instruction
+  pairs: `_mulToTmp` converts and multiplies the left operands and
+  parks the product unboxed in a per-activation slot
+  (`vm.fusedTmp`), the trailing operand(s) are then evaluated and
+  converted in the usual position, and `_tmpAdd` / `_tmpSub` /
+  `_tmpAddMul` / `_tmpSubMul` combine. Evaluation and conversion order
+  is identical to the generic sequence — an earlier stack-form design
+  that evaluated the trailing operands before converting the left
+  ones was rejected in review because a `valueOf` that mutates a
+  trailing variable must be observed (there is a regression test).
+  The tmp slice is saved and restored with the vm context, exchanged
+  on `pushCtx` and recycled through a spare slot, and `suspend`
+  stores a private copy, so fused patterns stay correct across calls,
+  recursion, direct `eval`, `yield` and `await`.
+
+Result (allocs/op): Mandelbrot 5,708,878 → 1,461,749 (-74%),
+N-Body 4,055,026 → 1,504,515 (-63%), SpectralNorm
+3,446,700 → 2,656,415 (-23%), PartialSums 1,304,250 → 1,019,025
+(-22%). Other benchmarks are unchanged within noise. Tests:
+`jswani/tests/fused_ops_test.go` (semantics, conversion order,
+re-entrancy, suspension) and `jswani/fused_ops_internal_test.go`
+(emission and the write-before-read pairing invariant).
+
 ## Tried and dropped
 
 - **Thinning the interrupt check** in `vm.run` (checking
@@ -56,7 +93,9 @@ benchmarks unchanged within noise.
   `baseObject.getStr` (map hashing is roughly a fifth of N-Body /
   ObjectAccess profiles). Needs a cache design that stays correct
   under property addition, deletion and prototype mutation.
-- Float boxing: non-integer results still allocate through
-  `floatToValue` / interface conversion; this is the main cost left in
-  Mandelbrot-class loops and likely needs a value-representation
-  change, not a local fix.
+- Float boxing: pass 3 removed the re-boxing inside arithmetic and
+  the intermediate box within fused multiply-add patterns, but a
+  standalone non-integer result still allocates through
+  `floatToValue` / interface conversion. Removing that in general
+  likely needs a value-representation change, not a local fix
+  (see Issue #21 for the unboxed-locals investigation).

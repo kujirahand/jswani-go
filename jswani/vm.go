@@ -41,6 +41,15 @@ type stash struct {
 	funcType funcType
 }
 
+// fusedTmpVal holds the product computed by _mulToTmp until the matching
+// _tmpAdd/_tmpSub/_tmpAddMul/_tmpSubMul consumes it. If isFloat is set the product
+// is the float64 f, otherwise it is the Value v.
+type fusedTmpVal struct {
+	f       float64
+	v       Value
+	isFloat bool
+}
+
 type context struct {
 	prg       *Program
 	stash     *stash
@@ -49,6 +58,7 @@ type context struct {
 	result    Value
 	pc, sb    int
 	args      int
+	fusedTmp  []fusedTmpVal
 }
 
 type tryFrame struct {
@@ -74,6 +84,11 @@ type execCtx struct {
 
 func (vm *vm) suspend(ectx *execCtx, tryStackLen, iterStackLen, refStackLen uint32) {
 	vm.saveCtx(&ectx.context)
+	if len(ectx.fusedTmp) > 0 {
+		// The suspended activation must own a private copy: the vm's
+		// slice may be recycled as fusedSpare while it is suspended.
+		ectx.fusedTmp = append([]fusedTmpVal(nil), ectx.fusedTmp...)
+	}
 	ectx.stack = append(ectx.stack[:0], vm.stack[vm.sb-1:vm.sp]...)
 	if len(vm.tryStack) > int(tryStackLen) {
 		ectx.tryStack = append(ectx.tryStack[:0], vm.tryStack[tryStackLen:]...)
@@ -423,6 +438,14 @@ type vm struct {
 	tryStack  []tryFrame
 	newTarget Value
 	result    Value
+
+	// fusedTmp holds the in-flight products of fused (a*b)+/-X instructions of the
+	// current activation. It is saved/restored with the context and reset on
+	// every pushCtx, so each activation owns its slice. fusedSpare recycles the
+	// slice of a finished activation for the next one (contents are stale by
+	// design: _mulToTmp always writes a slot before its combine reads it).
+	fusedTmp   []fusedTmpVal
+	fusedSpare []fusedTmpVal
 
 	maxCallStackSize int
 
@@ -891,6 +914,7 @@ func (vm *vm) handleThrow(arg interface{}) *Exception {
 		if int(tf.callStackLen) < len(vm.callStack) {
 			ctx := &vm.callStack[tf.callStackLen]
 			vm.prg, vm.newTarget, vm.result, vm.pc, vm.sb, vm.args = ctx.prg, ctx.newTarget, ctx.result, ctx.pc, ctx.sb, ctx.args
+			vm.fusedTmp = ctx.fusedTmp
 			vm.callStack = vm.callStack[:tf.callStackLen]
 		}
 		vm.sp = int(tf.sp)
@@ -986,6 +1010,7 @@ func (vm *vm) peek() Value {
 
 func (vm *vm) saveCtx(ctx *context) {
 	ctx.prg, ctx.stash, ctx.privEnv, ctx.newTarget, ctx.result, ctx.pc, ctx.sb, ctx.args = vm.prg, vm.stash, vm.privEnv, vm.newTarget, vm.result, vm.pc, vm.sb, vm.args
+	ctx.fusedTmp = vm.fusedTmp
 }
 
 func (vm *vm) pushCtx() {
@@ -997,16 +1022,22 @@ func (vm *vm) pushCtx() {
 	vm.callStack = append(vm.callStack, context{})
 	ctx := &vm.callStack[len(vm.callStack)-1]
 	vm.saveCtx(ctx)
+	vm.fusedTmp, vm.fusedSpare = vm.fusedSpare, nil
 }
 
 func (vm *vm) restoreCtx(ctx *context) {
 	vm.prg, vm.stash, vm.privEnv, vm.newTarget, vm.result, vm.pc, vm.sb, vm.args = ctx.prg, ctx.stash, ctx.privEnv, ctx.newTarget, ctx.result, ctx.pc, ctx.sb, ctx.args
+	vm.fusedTmp = ctx.fusedTmp
 }
 
 func (vm *vm) popCtx() {
 	l := len(vm.callStack) - 1
 	ctx := &vm.callStack[l]
+	spare := vm.fusedTmp
 	vm.restoreCtx(ctx)
+	if spare != nil && (len(vm.fusedTmp) == 0 || len(spare) == 0 || &spare[0] != &vm.fusedTmp[0]) {
+		vm.fusedSpare = spare
+	}
 
 	if ctx.prg != nil {
 		*ctx = context{}
@@ -1398,6 +1429,34 @@ func (_add) exec(vm *vm) {
 	right := vm.stack[vm.sp-1]
 	left := vm.stack[vm.sp-2]
 
+	if lf, ok := left.(valueFloat); ok {
+		switch r := right.(type) {
+		case valueFloat:
+			vm.stack[vm.sp-2] = floatToValue(float64(lf) + float64(r))
+			vm.sp--
+			vm.pc++
+			return
+		case valueInt:
+			vm.stack[vm.sp-2] = floatToValue(float64(lf) + float64(r))
+			vm.sp--
+			vm.pc++
+			return
+		}
+	} else if li, ok := left.(valueInt); ok {
+		if rf, ok := right.(valueFloat); ok {
+			vm.stack[vm.sp-2] = floatToValue(float64(li) + float64(rf))
+			vm.sp--
+			vm.pc++
+			return
+		}
+	}
+
+	vm.stack[vm.sp-2] = addValues(left, right)
+	vm.sp--
+	vm.pc++
+}
+
+func addValues(left, right Value) Value {
 	if o, ok := left.(*Object); ok {
 		left = o.toPrimitive()
 	}
@@ -1444,9 +1503,7 @@ func (_add) exec(vm *vm) {
 		}
 	}
 
-	vm.stack[vm.sp-2] = ret
-	vm.sp--
-	vm.pc++
+	return ret
 }
 
 type _sub struct{}
@@ -1457,17 +1514,48 @@ func (_sub) exec(vm *vm) {
 	right := vm.stack[vm.sp-1]
 	left := vm.stack[vm.sp-2]
 
+	if l, ok := left.(valueInt); ok {
+		if r, ok := right.(valueInt); ok {
+			vm.sp--
+			vm.stack[vm.sp-1] = intToValue(int64(l) - int64(r))
+			vm.pc++
+			return
+		}
+	}
+	if lf, ok := numericFloat(left); ok {
+		if rf, ok := numericFloat(right); ok {
+			vm.sp--
+			vm.stack[vm.sp-1] = floatToValue(lf - rf)
+			vm.pc++
+			return
+		}
+	}
+
+	vm.sp--
+	vm.stack[vm.sp-1] = subValues(left, right)
+	vm.pc++
+}
+
+// numericFloat returns the float64 value of a valueInt or valueFloat.
+func numericFloat(v Value) (float64, bool) {
+	switch v := v.(type) {
+	case valueInt:
+		return float64(v), true
+	case valueFloat:
+		return float64(v), true
+	}
+	return 0, false
+}
+
+func subValues(left, right Value) Value {
 	left = toNumeric(left)
 	right = toNumeric(right)
-
-	var result Value
 
 	switch left := left.(type) {
 	case valueInt:
 		switch right := right.(type) {
 		case valueInt:
-			result = intToValue(int64(left) - int64(right))
-			goto end
+			return intToValue(int64(left) - int64(right))
 		case *valueBigInt:
 			panic(errMixBigIntType)
 		}
@@ -1477,17 +1565,12 @@ func (_sub) exec(vm *vm) {
 		}
 	case *valueBigInt:
 		if right, ok := right.(*valueBigInt); ok {
-			result = (*valueBigInt)(new(big.Int).Sub((*big.Int)(left), (*big.Int)(right)))
-			goto end
+			return (*valueBigInt)(new(big.Int).Sub((*big.Int)(left), (*big.Int)(right)))
 		}
 		panic(errMixBigIntType)
 	}
 
-	result = floatToValue(left.ToFloat() - right.ToFloat())
-end:
-	vm.sp--
-	vm.stack[vm.sp-1] = result
-	vm.pc++
+	return floatToValue(left.ToFloat() - right.ToFloat())
 }
 
 type _mul struct{}
@@ -1495,29 +1578,56 @@ type _mul struct{}
 var mul _mul
 
 func (_mul) exec(vm *vm) {
-	left := toNumeric(vm.stack[vm.sp-2])
-	right := toNumeric(vm.stack[vm.sp-1])
+	left := vm.stack[vm.sp-2]
+	right := vm.stack[vm.sp-1]
 
-	var result Value
+	if l, ok := left.(valueInt); ok {
+		if r, ok := right.(valueInt); ok {
+			vm.sp--
+			vm.stack[vm.sp-1] = mulInts(l, r)
+			vm.pc++
+			return
+		}
+	}
+	if lf, ok := numericFloat(left); ok {
+		if rf, ok := numericFloat(right); ok {
+			vm.sp--
+			vm.stack[vm.sp-1] = floatToValue(lf * rf)
+			vm.pc++
+			return
+		}
+	}
+
+	vm.sp--
+	vm.stack[vm.sp-1] = mulValues(left, right)
+	vm.pc++
+}
+
+// mulInts multiplies two valueInts with the same semantics as the generic path.
+func mulInts(left, right valueInt) Value {
+	if left == 0 || right == 0 {
+		if (left < 0) != (right < 0) {
+			return _negativeZero
+		}
+		return intToValue(0)
+	}
+	res := left * right
+	// check for overflow
+	if res/left == right {
+		return intToValue(int64(res))
+	}
+	return floatToValue(float64(left) * float64(right))
+}
+
+func mulValues(left, right Value) Value {
+	left = toNumeric(left)
+	right = toNumeric(right)
 
 	switch left := left.(type) {
 	case valueInt:
 		switch right := right.(type) {
 		case valueInt:
-			if left == 0 || right == 0 {
-				if (left < 0) != (right < 0) {
-					result = _negativeZero
-				} else {
-					result = intToValue(0)
-				}
-				goto end
-			}
-			res := left * right
-			// check for overflow
-			if res/left == right {
-				result = intToValue(int64(res))
-				goto end
-			}
+			return mulInts(left, right)
 		case *valueBigInt:
 			panic(errMixBigIntType)
 		}
@@ -1527,18 +1637,182 @@ func (_mul) exec(vm *vm) {
 		}
 	case *valueBigInt:
 		if right, ok := right.(*valueBigInt); ok {
-			result = (*valueBigInt)(new(big.Int).Mul((*big.Int)(left), (*big.Int)(right)))
-			goto end
+			return (*valueBigInt)(new(big.Int).Mul((*big.Int)(left), (*big.Int)(right)))
 		}
 		panic(errMixBigIntType)
 	}
 
-	result = floatToValue(left.ToFloat() * right.ToFloat())
+	return floatToValue(left.ToFloat() * right.ToFloat())
+}
 
-end:
-	vm.sp--
-	vm.stack[vm.sp-1] = result
+func isIntOrFloat(v Value) bool {
+	switch v.(type) {
+	case valueInt, valueFloat:
+		return true
+	}
+	return false
+}
+
+// Fused (a*b) +/- X superinstructions. _mulToTmp multiplies the two operands on the
+// stack and parks the product in vm.fusedTmp[idx]; the trailing operand(s) are then
+// evaluated by ordinary code, and one of _tmpAdd/_tmpSub/_tmpAddMul/_tmpSubMul
+// combines them. This keeps the generic evaluation/conversion order: a and b are
+// converted before X is evaluated. Every combine step copies the tmp slot into a
+// local before converting anything, because conversions can run user code.
+
+type _mulToTmp struct {
+	idx uint32
+}
+
+func (t _mulToTmp) exec(vm *vm) {
+	a, b := vm.stack[vm.sp-2], vm.stack[vm.sp-1]
+	vm.sp -= 2
+	var res fusedTmpVal
+	if ai, ok := a.(valueInt); ok {
+		if bi, ok := b.(valueInt); ok {
+			r := mulInts(ai, bi)
+			if ri, ok := r.(valueInt); ok {
+				res = fusedTmpVal{f: float64(ri), isFloat: true}
+			} else {
+				res = fusedTmpVal{v: r}
+			}
+			vm.setFusedTmp(t.idx, res)
+			return
+		}
+	}
+	if af, ok := numericFloat(a); ok {
+		if bf, ok := numericFloat(b); ok {
+			vm.setFusedTmp(t.idx, fusedTmpVal{f: af * bf, isFloat: true})
+			return
+		}
+	}
+	vm.setFusedTmp(t.idx, fusedTmpVal{v: mulValues(a, b)})
+}
+
+func (vm *vm) setFusedTmp(idx uint32, v fusedTmpVal) {
+	if int(idx) >= len(vm.fusedTmp) {
+		n := make([]fusedTmpVal, idx+1)
+		copy(n, vm.fusedTmp)
+		vm.fusedTmp = n
+	}
+	vm.fusedTmp[idx] = v
 	vm.pc++
+}
+
+// value returns the tmp as a Value.
+func (t fusedTmpVal) value() Value {
+	if t.isFloat {
+		return floatToValue(t.f)
+	}
+	return t.v
+}
+
+func (vm *vm) tmpAddSub(idx uint32, sub bool) {
+	t := vm.fusedTmp[idx]
+	c := vm.stack[vm.sp-1]
+	var res Value
+	if t.isFloat {
+		if cf, ok := numericFloat(c); ok {
+			if sub {
+				res = floatToValue(t.f - cf)
+			} else {
+				res = floatToValue(t.f + cf)
+			}
+			vm.stack[vm.sp-1] = res
+			vm.pc++
+			return
+		}
+	}
+	if sub {
+		res = subValues(t.value(), c)
+	} else {
+		res = addValues(t.value(), c)
+	}
+	vm.stack[vm.sp-1] = res
+	vm.pc++
+}
+
+type _tmpAdd struct {
+	idx uint32
+}
+
+func (t _tmpAdd) exec(vm *vm) {
+	vm.tmpAddSub(t.idx, false)
+}
+
+type _tmpSub struct {
+	idx uint32
+}
+
+func (t _tmpSub) exec(vm *vm) {
+	vm.tmpAddSub(t.idx, true)
+}
+
+func (vm *vm) tmpAddSubMul(idx uint32, sub bool) {
+	t := vm.fusedTmp[idx]
+	c, d := vm.stack[vm.sp-2], vm.stack[vm.sp-1]
+	vm.sp--
+	var (
+		pf        float64
+		pv        Value
+		floatForm bool
+	)
+	if ci, ok := c.(valueInt); ok {
+		if di, ok := d.(valueInt); ok {
+			r := mulInts(ci, di)
+			if ri, ok := r.(valueInt); ok {
+				pf, floatForm = float64(ri), true
+			} else {
+				pv = r
+			}
+			goto combine
+		}
+	}
+	if cf, ok := numericFloat(c); ok {
+		if df, ok := numericFloat(d); ok {
+			pf, floatForm = cf*df, true
+			goto combine
+		}
+	}
+	pv = mulValues(c, d)
+combine:
+	var res Value
+	if floatForm {
+		if t.isFloat {
+			if sub {
+				res = floatToValue(t.f - pf)
+			} else {
+				res = floatToValue(t.f + pf)
+			}
+			vm.stack[vm.sp-1] = res
+			vm.pc++
+			return
+		}
+		pv = floatToValue(pf)
+	}
+	if sub {
+		res = subValues(t.value(), pv)
+	} else {
+		res = addValues(t.value(), pv)
+	}
+	vm.stack[vm.sp-1] = res
+	vm.pc++
+}
+
+type _tmpAddMul struct {
+	idx uint32
+}
+
+func (t _tmpAddMul) exec(vm *vm) {
+	vm.tmpAddSubMul(t.idx, false)
+}
+
+type _tmpSubMul struct {
+	idx uint32
+}
+
+func (t _tmpSubMul) exec(vm *vm) {
+	vm.tmpAddSubMul(t.idx, true)
 }
 
 type _exp struct{}
@@ -1578,8 +1852,12 @@ type _div struct{}
 var div _div
 
 func (_div) exec(vm *vm) {
-	leftValue := toNumeric(vm.stack[vm.sp-2])
-	rightValue := toNumeric(vm.stack[vm.sp-1])
+	leftValue := vm.stack[vm.sp-2]
+	rightValue := vm.stack[vm.sp-1]
+	if !isIntOrFloat(leftValue) || !isIntOrFloat(rightValue) {
+		leftValue = toNumeric(leftValue)
+		rightValue = toNumeric(rightValue)
+	}
 
 	var (
 		result      Value

@@ -132,6 +132,27 @@ within noise. Seven new tests in `jswani/tests/array_push_test.go`
 cover the prototype-setter, frozen-array, array-like, sparse-conversion
 and throwing-setter cases.
 
+## Third speedup pass (2026-12-11, Issue #5)
+
+Two changes aimed at float-heavy loops (details in
+[docs/speedup.md](speedup.md)): numeric fast paths in
+`_add`/`_sub`/`_mul`/`_div` that skip `toNumeric` (which re-boxed
+`valueFloat` operands on every operation), and fused multiply-add
+instruction pairs that keep the intermediate product unboxed in a
+per-activation tmp slot while preserving the generic evaluation and
+conversion order exactly.
+
+Result (allocs/op, `-benchtime=1x`, same VM):
+
+| Benchmark | Before | After |
+| --- | ---: | ---: |
+| Mandelbrot | 5,708,878 | 1,461,749 |
+| NBody | 4,055,026 | 1,504,515 |
+| SpectralNorm | 3,446,700 | 2,656,415 |
+| PartialSums | 1,304,250 | 1,019,025 |
+
+Other benchmarks are unchanged within noise.
+
 ## Baseline for the added programs (2026-12-11)
 
 Measured in the same run as a re-check of the original eight, on the same

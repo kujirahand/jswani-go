@@ -95,6 +95,13 @@ type compiler struct {
 	codeScratchpad []instruction
 
 	stringCache map[unistring.String]Value
+
+	// fusedDepth is the number of fused (a*b)+/-X patterns currently open in the
+	// activation being compiled; it selects the vm.fusedTmp slot of the next one.
+	// It is reset to 0 for each function body (see compiledFunctionLiteral.compile).
+	// It is always balanced (back to its entry value) after each expression, so
+	// the top-level program needs no explicit reset.
+	fusedDepth int
 }
 
 func (c *compiler) getScriptOrModule() interface{} {

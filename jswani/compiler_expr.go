@@ -1349,8 +1349,13 @@ func (e *compiledFunctionLiteral) compile() (prg *Program, name unistring.String
 		e.c.p.funcName = name
 	}
 	savedBlock := e.c.block
+	// Function bodies are separate activations with their own fusedTmp slice,
+	// so fused-op tmp indices restart at 0 here.
+	savedFusedDepth := e.c.fusedDepth
+	e.c.fusedDepth = 0
 	defer func() {
 		e.c.block = savedBlock
+		e.c.fusedDepth = savedFusedDepth
 	}()
 
 	e.c.block = &block{
@@ -2721,6 +2726,42 @@ func (e *compiledBinaryExpr) constant() bool {
 }
 
 func (e *compiledBinaryExpr) emitGetter(putOnStack bool) {
+	if e.operator == token.PLUS || e.operator == token.MINUS {
+		if l, ok := e.left.(*compiledBinaryExpr); ok && l.operator == token.MULTIPLY {
+			// (a*b) +/- X: the product is parked in a per-activation tmp slot so that
+			// X is evaluated after a and b are converted, exactly as in the generic form.
+			idx := uint32(e.c.fusedDepth)
+			e.c.emitExpr(l.left, true)
+			e.c.emitExpr(l.right, true)
+			e.addSrcMap()
+			e.c.emit(_mulToTmp{idx: idx})
+			e.c.fusedDepth++
+			if r, ok := e.right.(*compiledBinaryExpr); ok && r.operator == token.MULTIPLY {
+				e.c.emitExpr(r.left, true)
+				e.c.emitExpr(r.right, true)
+				e.addSrcMap()
+				if e.operator == token.PLUS {
+					e.c.emit(_tmpAddMul{idx: idx})
+				} else {
+					e.c.emit(_tmpSubMul{idx: idx})
+				}
+			} else {
+				e.c.emitExpr(e.right, true)
+				e.addSrcMap()
+				if e.operator == token.PLUS {
+					e.c.emit(_tmpAdd{idx: idx})
+				} else {
+					e.c.emit(_tmpSub{idx: idx})
+				}
+			}
+			e.c.fusedDepth--
+			if !putOnStack {
+				e.c.emit(pop)
+			}
+			return
+		}
+	}
+
 	e.c.emitExpr(e.left, true)
 	e.c.emitExpr(e.right, true)
 	e.addSrcMap()
