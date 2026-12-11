@@ -201,6 +201,8 @@ type Runtime struct {
 
 	symbolRegistry map[unistring.String]*Symbol
 
+	shapes shapeTable
+
 	fieldsInfoCache  map[reflect.Type]*reflectFieldsInfo
 	methodsInfoCache map[reflect.Type]*reflectMethodsInfo
 
