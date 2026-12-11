@@ -15,6 +15,11 @@ type objectTemplate struct {
 	propNames []unistring.String
 	props     map[unistring.String]templatePropFactory
 
+	// props is only extended by putStr and is immutable once construction is
+	// done. hasIdxProp becomes true as soon as one array-index-like name
+	// (isArrayIdxName) is registered.
+	hasIdxProp bool
+
 	symProps     map[*Symbol]templatePropFactory
 	symPropNames []*Symbol
 
@@ -53,6 +58,9 @@ func newObjectTemplate() *objectTemplate {
 func (t *objectTemplate) putStr(name unistring.String, f templatePropFactory) {
 	t.props[name] = f
 	t.propNames = append(t.propNames, name)
+	if isArrayIdxName(name) {
+		t.hasIdxProp = true
+	}
 }
 
 func (t *objectTemplate) putSym(s *Symbol, f templatePropFactory) {
@@ -183,7 +191,23 @@ func (o *templatedObject) setProto(proto *Object, throw bool) bool {
 	return ret
 }
 
+// hasNoIdxProps reports whether this object has no own properties whose name
+// is an array index, either from the template or added later. Template
+// properties are not materialised into propNames, so idxPropCount alone
+// cannot see them; the template's hasIdxProp flag covers them.
+func (o *templatedObject) hasNoIdxProps() bool {
+	if o.tmpl.hasIdxProp {
+		return false
+	}
+	o.ensurePropOrder()
+	return o.idxPropCount == 0
+}
+
 func (o *templatedObject) setForeignIdx(name valueInt, val, receiver Value, throw bool) (bool, bool) {
+	if toIdx(name) != math.MaxUint32 && o.hasNoIdxProps() {
+		o.materialiseProto() // _setForeignIdx reads o.prototype directly
+		return o._setForeignIdx(name, nil, val, receiver, throw)
+	}
 	return o.setForeignStr(name.string(), val, receiver, throw)
 }
 

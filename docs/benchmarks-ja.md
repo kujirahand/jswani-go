@@ -627,3 +627,49 @@ mutant はオブジェクトキーのテストで検出される。
 その `ToString()` は無条件の自己返しではないため、除外は
 維持する（除外のコストは無視できる）。Test262 は
 PASS 39,243／FAIL 0 を維持。
+
+## 高速化 第11弾・その2: append ガード（Issue #36、PR-2）
+
+`templatedObject.setForeignIdx` は添字を無条件に文字列化
+（`name.string()`＋文字列マップ参照）しており、
+`baseObject.setForeignIdx` が既に持っていた fast path を
+潰していた。これを同型の fast path に直した: own の
+添字風プロパティが無ければ、nil プロパティで
+`_setForeignIdx` へ直接入る。テンプレート由来のプロパティは
+`propNames` に載らないため `idxPropCount` では見えず、
+新設の `objectTemplate.hasIdxProp` フラグ（`putStr` で立てる）
+で捕捉し、`hasNoIdxProps()` が両方を合わせる。判定は毎回
+再計算するので、プロトタイプの変更・アクセサ・辞書モード
+降格・`setPrototypeOf` のいずれにも無効化の簿記は要らない。
+設計は Issue #36 のコメント（#issuecomment-7624504775）。
+sparse 配列の append も同じ呼び出しを共有し、変更なしで
+恩恵を受ける。
+
+main（6bbf792）との交互計測、`-benchmem -benchtime=5x`
+（allocs は決定的。時間は共有VMのノイズが大きいため3ラウンド
+の中央値）:
+
+- NSieve: allocs 1,139,453 → 930,345（-18.3%）、時間は
+  約 -6%。再プロファイルでは `templatedObject.setForeignStr`
+  と `FormatInt` が上位から消え、`_setElemP` の cum は
+  24.5% → 15.7%。foreign チェックの残コストは約1.5%しか
+  ないため、チェーン丸ごとスキップ案は追加しなかった。
+  `_setOwnIdx` 内の最大項目は `expand`（約9%）になり、
+  ここでは対象外のまま。
+- ArrayOps: allocs 2,948,114 → 2,565,414（-13.0%）、
+  時間は約 -10%。
+
+正しさの担保: `jswani/tests/append_guard_test.go` に
+意味論テスト16件（Array.prototype／Object.prototype／
+中間プロトタイプへの文字列キー添字 setter、書込不可・
+getter のみのプロトタイププロパティ、穴の読み取り、
+ウォームアップ後の変更、Proxy・配列・typed array の
+プロトタイプ、凍結配列、sparse 化、length 縮小、
+辞書モードのプロトタイプ、Program の Runtime 間共有）と、
+`hasNoIdxProps()` 自体を固定する内部テスト。
+ミューテーションチェック: `hasNoIdxProps()` の常時 true 化、
+`hasIdxProp` 検査の除去、`ensurePropOrder()` の除去、
+`materialiseProto()` の除去はすべてテストで検出され、
+fast path 自体の除去は NSieve allocs が 1,139,464 に
+戻ることで計測検出された。Test262 は PASS 39,243／
+FAIL 0 を維持。
