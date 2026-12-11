@@ -634,3 +634,51 @@ the object-key test. Adding `*concatString` survived the
 tests — the exclusion is kept anyway because its `ToString()`
 is not an unconditional self-return and the cost of excluding
 it is negligible. Test262 stays at PASS 39,243 / FAIL 0.
+
+## Eleventh speedup pass, part 2: the append guard (Issue #36, PR-2)
+
+`templatedObject.setForeignIdx` used to stringify the index
+unconditionally (`name.string()` plus a string-map lookup),
+defeating the fast path `baseObject.setForeignIdx` already had.
+It now mirrors that fast path: when the object has no own
+index-like properties it goes straight to `_setForeignIdx`
+with a nil property. Template properties never reach
+`propNames`, so `idxPropCount` cannot see them; a new
+`objectTemplate.hasIdxProp` flag (set in `putStr`) covers
+them, and `hasNoIdxProps()` combines both. The check is
+recomputed on every call, so prototype mutation, accessors,
+dictionary-mode demotion and `setPrototypeOf` need no
+invalidation bookkeeping. Design: Issue #36 comment
+(#issuecomment-7624504775). `sparseArrayObject` appends share
+the same call and benefit without changes.
+
+Measured against main (6bbf792), interleaved rounds,
+`-benchmem -benchtime=5x` (allocations deterministic; wall
+clock on this shared VM is noisy, medians of three rounds):
+
+- NSieve: 1,139,453 → 930,345 allocs/op (-18.3%), time
+  about -6%. In the re-profile, `templatedObject.setForeignStr`
+  and `FormatInt` are gone from the hot list and
+  `_setElemP` cumulative share fell from 24.5% to 15.7%;
+  the remaining foreign-check cost is ~1.5%, so the
+  chain-skipping variant was not added. `expand` (~9%)
+  is now the largest single item inside `_setOwnIdx` and
+  stays out of scope here.
+- ArrayOps: 2,948,114 → 2,565,414 allocs/op (-13.0%),
+  time about -10%.
+
+Correctness work: 16 semantic tests in
+`jswani/tests/append_guard_test.go` (string-key index
+setters on Array.prototype / Object.prototype / an
+intermediate prototype, read-only and getter-only prototype
+properties, holes reading through, warmup-then-mutate,
+Proxy and array and typed-array prototypes, frozen arrays,
+sparse arrays, length shrinking, dictionary-mode prototypes,
+a Program shared across Runtimes) plus internal tests that
+pin `hasNoIdxProps()` itself. Mutation checks: forcing
+`hasNoIdxProps()` to true, dropping the `hasIdxProp` check,
+dropping `ensurePropOrder()`, and dropping
+`materialiseProto()` are each caught by the tests; removing
+the fast path entirely restores NSieve allocations to
+1,139,464 (caught by measurement). Test262 stays at
+PASS 39,243 / FAIL 0.
