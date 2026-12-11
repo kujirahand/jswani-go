@@ -153,6 +153,36 @@ Result (allocs/op, `-benchtime=1x`, same VM):
 
 Other benchmarks are unchanged within noise.
 
+## Fourth speedup pass (2026-12-11, Issue #21)
+
+Numeric expression mode, following the design posted on Issue #21.
+PR-0 added tagged numeric instructions (`_toNum`, `_nAdd`/`_nSub`/
+`_nMul`/`_nDiv`, `_nNeg`/`_nPlus`, `_nCmp`, `_nBox`) that keep values
+in the per-activation `fusedTmp` slots as unboxed floats or tagged
+Values. PR-1 makes the compiler emit them for arithmetic trees with
+at least two operators and for relational comparisons whose sides
+contain arithmetic: intermediate results stay unboxed and only the
+final result is boxed once. Trees containing a string literal stay
+on the generic path. Evaluation and conversion order are identical
+to the generic sequence (each operator converts its operands at the
+same point), so `valueOf` side effects, BigInt mixing and string
+concatenation behave exactly as before.
+
+Result (allocs/op, `-benchtime=1x`, same VM):
+
+| Benchmark | Before | After |
+| --- | ---: | ---: |
+| Mandelbrot | 1,461,752 | 495,493 |
+| NBody | 1,504,539 | 1,054,445 |
+| SpectralNorm | 2,656,409 | 1,200,968 |
+| PartialSums | 1,019,026 | 775,456 |
+
+StringConcat, Recursive and ObjectAccess are unchanged within noise.
+Tests: `jswani/tests/numeric_expr_test.go` (semantics and conversion
+order), `jswani/numeric_expr_internal_test.go` (emission) and
+`jswani/numeric_ops_internal_test.go` (the instructions themselves).
+Test262 still passes in full.
+
 ## Baseline for the added programs (2026-12-11)
 
 Measured in the same run as a re-check of the original eight, on the same

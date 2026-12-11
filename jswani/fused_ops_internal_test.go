@@ -60,6 +60,13 @@ func fusedKinds(t *testing.T, prg *Program) (hasMulAdd, hasMulSub, hasMulAddMul,
 }
 
 func TestFusedMulAddEmission(t *testing.T) {
+	// Numeric expression mode (Issue #21) takes precedence over the
+	// fused forms for arithmetic trees, so disable it here to test
+	// fused emission in isolation.
+	saved := enableNumericExpr
+	enableNumericExpr = false
+	defer func() { enableNumericExpr = saved }()
+
 	// The tmp form preserves generic evaluation order exactly, so
 	// fusion applies to every (a*b)+/-X shape, including impure
 	// trailing operands and script-level code.

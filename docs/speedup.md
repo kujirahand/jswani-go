@@ -78,6 +78,36 @@ N-Body 4,055,026 → 1,504,515 (-63%), SpectralNorm
 re-entrancy, suspension) and `jswani/fused_ops_internal_test.go`
 (emission and the write-before-read pairing invariant).
 
+## Pass 4 — numeric expression mode (Issue #21, PR #25 and the PR-1 follow-up)
+
+The design posted on Issue #21 chose tagged slots over a static
+float proof: a slot holds either an unboxed float64 or an ordinary
+Value, so no type proof and no deopt are needed, and values that
+come from arguments or properties can still take the fast path.
+
+- PR-0 (PR #25) added the instructions only: `_toNum`, `_nConst`,
+  `_nAdd`/`_nSub`/`_nMul`/`_nDiv`, `_nNeg`/`_nPlus`, `_nCmp`,
+  `_nBox`, operating on the existing `fusedTmp` slots.
+- PR-1 connects the compiler: an arithmetic tree with at least two
+  operators (and no string literal) is compiled with
+  `emitNumericTree`, which reserves the tree's slots by moving
+  `fusedDepth` above them while the tree is emitted, so fused
+  patterns inside leaf expressions cannot clobber live results.
+  Relational comparisons with an arithmetic side use `_nCmp`.
+  Each operator still converts its operands at exactly the generic
+  position, preserving `valueOf` order. The fused multiply-add
+  forms remain for the shapes numeric mode does not take (the
+  fused emission test now disables numeric mode to test them in
+  isolation). `enableNumericExpr` can turn the mode off for
+  differential testing.
+
+Result (allocs/op): Mandelbrot 1,461,752 → 495,493 (-66%),
+N-Body 1,504,539 → 1,054,445 (-30%), SpectralNorm
+2,656,409 → 1,200,968 (-55%), PartialSums 1,019,026 → 775,456
+(-24%). Test262 still passes in full. Remaining: numeric slots for
+`var` locals themselves (PR-2 of the Issue #21 plan), which should
+remove the one remaining box per store in Mandelbrot's inner loop.
+
 ## Tried and dropped
 
 - **Thinning the interrupt check** in `vm.run` (checking
@@ -94,8 +124,10 @@ re-entrancy, suspension) and `jswani/fused_ops_internal_test.go`
   ObjectAccess profiles). Needs a cache design that stays correct
   under property addition, deletion and prototype mutation.
 - Float boxing: pass 3 removed the re-boxing inside arithmetic and
-  the intermediate box within fused multiply-add patterns, but a
-  standalone non-integer result still allocates through
-  `floatToValue` / interface conversion. Removing that in general
-  likely needs a value-representation change, not a local fix
-  (see Issue #21 for the unboxed-locals investigation).
+  the intermediate box within fused multiply-add patterns, and
+  pass 4 (Issue #21) removed the intermediate boxes inside larger
+  arithmetic trees. What remains is the box when a result is stored
+  into a Value local, passed as an argument or stored into a
+  property; the Issue #21 plan covers locals with numeric slots
+  (its PR-2), and the rest likely needs a value-representation
+  change, not a local fix.

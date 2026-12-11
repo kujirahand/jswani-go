@@ -2721,11 +2721,153 @@ func (e *compiledLogicalAnd) emitGetter(putOnStack bool) {
 	}
 }
 
+var enableNumericExpr = true
+
+func arithmeticOpCount(e compiledExpr) int {
+	switch e := e.(type) {
+	case *compiledBinaryExpr:
+		count := arithmeticOpCount(e.left) + arithmeticOpCount(e.right)
+		switch e.operator {
+		case token.PLUS, token.MINUS, token.MULTIPLY, token.SLASH:
+			count++
+		}
+		return count
+	case *compiledUnaryExpr:
+		if !e.postfix && (e.operator == token.MINUS || e.operator == token.PLUS) {
+			return arithmeticOpCount(e.operand)
+		}
+	}
+	return 0
+}
+
+func numericSlotBound(e compiledExpr) int {
+	switch e := e.(type) {
+	case *compiledBinaryExpr:
+		switch e.operator {
+		case token.PLUS, token.MINUS, token.MULTIPLY, token.SLASH:
+			left := numericSlotBound(e.left)
+			right := numericSlotBound(e.right) + 1
+			if right > left {
+				return right
+			}
+			return left
+		}
+	case *compiledUnaryExpr:
+		if !e.postfix && (e.operator == token.MINUS || e.operator == token.PLUS) {
+			return numericSlotBound(e.operand)
+		}
+	}
+	return 1
+}
+
+func containsStringLiteral(e compiledExpr) bool {
+	switch e := e.(type) {
+	case *compiledLiteral:
+		_, ok := e.val.(String)
+		return ok
+	case *compiledBinaryExpr:
+		return containsStringLiteral(e.left) || containsStringLiteral(e.right)
+	case *compiledUnaryExpr:
+		return containsStringLiteral(e.operand)
+	}
+	return false
+}
+
+// emitNumericTree compiles e in numeric expression mode (Issue #21):
+// the result is left in fusedTmp[idx] in tagged form. fusedDepth is
+// moved above the slots the tree uses while the tree is emitted, so
+// fused patterns inside leaf expressions cannot overwrite live
+// numeric slots, and restored afterwards.
+func (c *compiler) emitNumericTree(e compiledExpr, idx uint32) {
+	savedDepth := c.fusedDepth
+	c.fusedDepth = int(idx) + numericSlotBound(e)
+	emitNumericRec(c, e, idx)
+	c.fusedDepth = savedDepth
+}
+
+func emitNumericRec(c *compiler, e compiledExpr, idx uint32) {
+	switch e := e.(type) {
+	case *compiledBinaryExpr:
+		switch e.operator {
+		case token.PLUS, token.MINUS, token.MULTIPLY, token.SLASH:
+			emitNumericRec(c, e.left, idx)
+			emitNumericRec(c, e.right, idx+1)
+			e.addSrcMap()
+			switch e.operator {
+			case token.PLUS:
+				c.emit(_nAdd{idx: idx})
+			case token.MINUS:
+				c.emit(_nSub{idx: idx})
+			case token.MULTIPLY:
+				c.emit(_nMul{idx: idx})
+			case token.SLASH:
+				c.emit(_nDiv{idx: idx})
+			}
+			return
+		}
+	case *compiledUnaryExpr:
+		if !e.postfix {
+			switch e.operator {
+			case token.MINUS:
+				emitNumericRec(c, e.operand, idx)
+				e.addSrcMap()
+				c.emit(_nNeg{idx: idx})
+				return
+			case token.PLUS:
+				emitNumericRec(c, e.operand, idx)
+				e.addSrcMap()
+				c.emit(_nPlus{idx: idx})
+				return
+			}
+		}
+	}
+
+	e.emitGetter(true)
+	c.emit(_toNum{idx: idx})
+}
+
 func (e *compiledBinaryExpr) constant() bool {
 	return e.left.constant() && e.right.constant()
 }
 
 func (e *compiledBinaryExpr) emitGetter(putOnStack bool) {
+	if enableNumericExpr {
+		switch e.operator {
+		case token.PLUS, token.MINUS, token.MULTIPLY, token.SLASH:
+			if arithmeticOpCount(e) >= 2 && !containsStringLiteral(e) {
+				idx := uint32(e.c.fusedDepth)
+				e.c.emitNumericTree(e, idx)
+				e.addSrcMap()
+				e.c.emit(_nBox{idx: idx})
+				if !putOnStack {
+					e.c.emit(pop)
+				}
+				return
+			}
+		case token.LESS, token.GREATER, token.LESS_OR_EQUAL, token.GREATER_OR_EQUAL:
+			if arithmeticOpCount(e.left) >= 1 || arithmeticOpCount(e.right) >= 1 {
+				idx := uint32(e.c.fusedDepth)
+				e.c.emitNumericTree(e.left, idx)
+				e.c.emitNumericTree(e.right, idx+1)
+				e.addSrcMap()
+				switch e.operator {
+				case token.LESS:
+					e.c.emit(_nCmp{idx: idx, op: nCmpLT})
+				case token.LESS_OR_EQUAL:
+					e.c.emit(_nCmp{idx: idx, op: nCmpLE})
+				case token.GREATER:
+					e.c.emit(_nCmp{idx: idx, op: nCmpGT})
+				case token.GREATER_OR_EQUAL:
+					e.c.emit(_nCmp{idx: idx, op: nCmpGE})
+				}
+				if !putOnStack {
+					e.c.emit(pop)
+				}
+				return
+			}
+		}
+	}
+
 	if e.operator == token.PLUS || e.operator == token.MINUS {
 		if l, ok := e.left.(*compiledBinaryExpr); ok && l.operator == token.MULTIPLY {
 			// (a*b) +/- X: the product is parked in a per-activation tmp slot so that
