@@ -489,5 +489,10 @@ keyed on (shape, slot):
   keys, prototype method calls, add/delete and enumeration of a
   500-key dictionary object, all outside the cache's v1 scope
   (own data properties of plain objects).
-- Allocs are unchanged by the cache itself; it removes lookup work,
+- Write cache (PR-3): the eight setProp instructions check the
+  same (shape, slot) entry and write the slot directly when it
+  holds a raw value. NBody moves 135.8 ms -> 133.3 ms (within
+  noise of the read-cache figure; the generic write was already
+  just a shape lookup plus a slot store after PR-1).
+- Allocs are unchanged by the caches; they remove lookup work,
   not allocations. Full test suite and Test262 pass throughout.

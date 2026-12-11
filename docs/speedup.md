@@ -248,6 +248,13 @@ because the hot benchmarks are same-shape / many-instance):
   (megamorphic guard). A shared-Program race test covers the
   atomic publication.
 - Results: see docs/benchmarks.md, "Eighth speedup pass".
+- PR-3: the write side got the same treatment. All eight
+  `setProp*` instructions are pointer instructions with their
+  own entries; a hit writes `slots[slot]` directly, which is
+  exactly the branch `setOwnStr` takes for a raw slot (an own
+  data property shadows prototype setters, and a raw slot is by
+  convention a writable default-attribute property). Anything
+  stored as a `*valueProperty`, missing, on a prototype, or on a
+  non-plain object stays on the generic path.
 - Noted for later: prototype-hit caching needs validity cells
-  (separate issue), and the write side gets its own cache in
-  PR-3 of Issue #33.
+  (separate issue).

@@ -2741,36 +2741,162 @@ func (p getPropRefRecvStrict) exec(vm *vm) {
 	vm.pc++
 }
 
-type setProp unistring.String
+// setIC is the inline cache of a named property write instruction. It reuses propIC's storage but registers
+// only slots that hold a plain Value (default attributes data property), see store and recordStore.
+type setIC struct {
+	propIC
+}
 
-func (p setProp) exec(vm *vm) {
+// store writes val to the cached slot of v if v is a plain shape mode object whose shape matches and whose slot
+// holds a plain Value. This is exactly what baseObject.setOwnStr does for such a property (ownSet). ok is false if
+// the slow path has to be taken.
+func (ic *setIC) store(v, val Value) (ok bool) {
+	e := ic.cache.Load()
+	if e == nil || val == nil {
+		return false
+	}
+	o, isObj := v.(*Object)
+	if !isObj {
+		return false
+	}
+	b, isBase := o.self.(*baseObject)
+	if !isBase || b.values != nil || b.shape != e.shape || e.slot >= len(b.slots) {
+		return false
+	}
+	switch b.slots[e.slot].(type) {
+	case nil, *valueProperty:
+		return false
+	}
+	b.slots[e.slot] = val
+	return true
+}
+
+// recordStore registers the shape of v after a slow path write, if v is a plain shape mode object that has name as
+// an own property stored as a plain Value.
+func (ic *setIC) recordStore(v Value) {
+	o, isObj := v.(*Object)
+	if !isObj {
+		return
+	}
+	b, isBase := o.self.(*baseObject)
+	if !isBase || b.values != nil || b.shape == nil {
+		return
+	}
+	if ic.misses.Load() >= icMaxMisses {
+		return
+	}
+	ic.misses.Add(1)
+	i := b.shape.lookup(ic.name)
+	if i < 0 || i >= len(b.slots) {
+		return
+	}
+	switch b.slots[i].(type) {
+	case nil, *valueProperty:
+		return
+	}
+	ic.cache.Store(&icEntry{shape: b.shape, slot: i})
+}
+
+// sameObject reports whether receiver and o are the same *Object. For such a write Object.setStr is
+// equivalent to setOwnStr on o.
+func sameObject(receiver, o Value) bool {
+	r, ok := receiver.(*Object)
+	if !ok {
+		return false
+	}
+	obj, ok := o.(*Object)
+	return ok && r == obj
+}
+
+// setPropSlow is the write of the non-Recv instructions.
+func (ic *setIC) setPropSlow(vm *vm, receiver, val Value, throw bool) {
+	propName := ic.name
+	if receiverObj, ok := receiver.(*Object); ok {
+		receiverObj.self.setOwnStr(propName, val, throw)
+		ic.recordStore(receiver)
+	} else {
+		base := receiver.ToObject(vm.r)
+		base.setStr(propName, val, receiver, throw)
+	}
+}
+
+// setPropRecvSlow is the write of the Recv instructions.
+func (ic *setIC) setPropRecvSlow(vm *vm, receiver, o, val Value, throw bool) {
+	propName := ic.name
+	if obj, ok := o.(*Object); ok {
+		obj.setStr(propName, val, receiver, throw)
+		if sameObject(receiver, o) {
+			ic.recordStore(o)
+		}
+	} else {
+		base := o.ToObject(vm.r)
+		base.setStr(propName, val, receiver, throw)
+	}
+}
+
+type setProp struct {
+	setIC
+}
+
+func newSetProp(name unistring.String) *setProp {
+	s := &setProp{}
+	s.name = name
+	return s
+}
+
+func (p *setProp) exec(vm *vm) {
 	val := vm.stack[vm.sp-1]
-	vm.stack[vm.sp-2].ToObject(vm.r).self.setOwnStr(unistring.String(p), val, false)
+	if !p.store(vm.stack[vm.sp-2], val) {
+		// non-strict: primitives are converted with ToObject and written through setOwnStr, as before
+		if _, ok := vm.stack[vm.sp-2].(*Object); ok {
+			p.setPropSlow(vm, vm.stack[vm.sp-2], val, false)
+		} else {
+			vm.stack[vm.sp-2].ToObject(vm.r).self.setOwnStr(p.name, val, false)
+		}
+	}
 	vm.stack[vm.sp-2] = val
 	vm.sp--
 	vm.pc++
 }
 
-type setPropP unistring.String
+type setPropP struct {
+	setIC
+}
 
-func (p setPropP) exec(vm *vm) {
+func newSetPropP(name unistring.String) *setPropP {
+	s := &setPropP{}
+	s.name = name
+	return s
+}
+
+func (p *setPropP) exec(vm *vm) {
 	val := vm.stack[vm.sp-1]
-	vm.stack[vm.sp-2].ToObject(vm.r).self.setOwnStr(unistring.String(p), val, false)
+	if !p.store(vm.stack[vm.sp-2], val) {
+		if _, ok := vm.stack[vm.sp-2].(*Object); ok {
+			p.setPropSlow(vm, vm.stack[vm.sp-2], val, false)
+		} else {
+			vm.stack[vm.sp-2].ToObject(vm.r).self.setOwnStr(p.name, val, false)
+		}
+	}
 	vm.sp -= 2
 	vm.pc++
 }
 
-type setPropStrict unistring.String
+type setPropStrict struct {
+	setIC
+}
 
-func (p setPropStrict) exec(vm *vm) {
+func newSetPropStrict(name unistring.String) *setPropStrict {
+	s := &setPropStrict{}
+	s.name = name
+	return s
+}
+
+func (p *setPropStrict) exec(vm *vm) {
 	receiver := vm.stack[vm.sp-2]
 	val := vm.stack[vm.sp-1]
-	propName := unistring.String(p)
-	if receiverObj, ok := receiver.(*Object); ok {
-		receiverObj.self.setOwnStr(propName, val, true)
-	} else {
-		base := receiver.ToObject(vm.r)
-		base.setStr(propName, val, receiver, true)
+	if !p.store(receiver, val) {
+		p.setPropSlow(vm, receiver, val, true)
 	}
 
 	vm.stack[vm.sp-2] = val
@@ -2778,18 +2904,22 @@ func (p setPropStrict) exec(vm *vm) {
 	vm.pc++
 }
 
-type setPropRecv unistring.String
+type setPropRecv struct {
+	setIC
+}
 
-func (p setPropRecv) exec(vm *vm) {
+func newSetPropRecv(name unistring.String) *setPropRecv {
+	s := &setPropRecv{}
+	s.name = name
+	return s
+}
+
+func (p *setPropRecv) exec(vm *vm) {
 	receiver := vm.stack[vm.sp-3]
 	o := vm.stack[vm.sp-2]
 	val := vm.stack[vm.sp-1]
-	propName := unistring.String(p)
-	if obj, ok := o.(*Object); ok {
-		obj.setStr(propName, val, receiver, false)
-	} else {
-		base := o.ToObject(vm.r)
-		base.setStr(propName, val, receiver, false)
+	if !(sameObject(receiver, o) && p.store(o, val)) {
+		p.setPropRecvSlow(vm, receiver, o, val, false)
 	}
 
 	vm.stack[vm.sp-3] = val
@@ -2797,18 +2927,22 @@ func (p setPropRecv) exec(vm *vm) {
 	vm.pc++
 }
 
-type setPropRecvStrict unistring.String
+type setPropRecvStrict struct {
+	setIC
+}
 
-func (p setPropRecvStrict) exec(vm *vm) {
+func newSetPropRecvStrict(name unistring.String) *setPropRecvStrict {
+	s := &setPropRecvStrict{}
+	s.name = name
+	return s
+}
+
+func (p *setPropRecvStrict) exec(vm *vm) {
 	receiver := vm.stack[vm.sp-3]
 	o := vm.stack[vm.sp-2]
 	val := vm.stack[vm.sp-1]
-	propName := unistring.String(p)
-	if obj, ok := o.(*Object); ok {
-		obj.setStr(propName, val, receiver, true)
-	} else {
-		base := o.ToObject(vm.r)
-		base.setStr(propName, val, receiver, true)
+	if !(sameObject(receiver, o) && p.store(o, val)) {
+		p.setPropRecvSlow(vm, receiver, o, val, true)
 	}
 
 	vm.stack[vm.sp-3] = val
@@ -2816,53 +2950,65 @@ func (p setPropRecvStrict) exec(vm *vm) {
 	vm.pc++
 }
 
-type setPropRecvP unistring.String
+type setPropRecvP struct {
+	setIC
+}
 
-func (p setPropRecvP) exec(vm *vm) {
+func newSetPropRecvP(name unistring.String) *setPropRecvP {
+	s := &setPropRecvP{}
+	s.name = name
+	return s
+}
+
+func (p *setPropRecvP) exec(vm *vm) {
 	receiver := vm.stack[vm.sp-3]
 	o := vm.stack[vm.sp-2]
 	val := vm.stack[vm.sp-1]
-	propName := unistring.String(p)
-	if obj, ok := o.(*Object); ok {
-		obj.setStr(propName, val, receiver, false)
-	} else {
-		base := o.ToObject(vm.r)
-		base.setStr(propName, val, receiver, false)
+	if !(sameObject(receiver, o) && p.store(o, val)) {
+		p.setPropRecvSlow(vm, receiver, o, val, false)
 	}
 
 	vm.sp -= 3
 	vm.pc++
 }
 
-type setPropRecvStrictP unistring.String
+type setPropRecvStrictP struct {
+	setIC
+}
 
-func (p setPropRecvStrictP) exec(vm *vm) {
+func newSetPropRecvStrictP(name unistring.String) *setPropRecvStrictP {
+	s := &setPropRecvStrictP{}
+	s.name = name
+	return s
+}
+
+func (p *setPropRecvStrictP) exec(vm *vm) {
 	receiver := vm.stack[vm.sp-3]
 	o := vm.stack[vm.sp-2]
 	val := vm.stack[vm.sp-1]
-	propName := unistring.String(p)
-	if obj, ok := o.(*Object); ok {
-		obj.setStr(propName, val, receiver, true)
-	} else {
-		base := o.ToObject(vm.r)
-		base.setStr(propName, val, receiver, true)
+	if !(sameObject(receiver, o) && p.store(o, val)) {
+		p.setPropRecvSlow(vm, receiver, o, val, true)
 	}
 
 	vm.sp -= 3
 	vm.pc++
 }
 
-type setPropStrictP unistring.String
+type setPropStrictP struct {
+	setIC
+}
 
-func (p setPropStrictP) exec(vm *vm) {
+func newSetPropStrictP(name unistring.String) *setPropStrictP {
+	s := &setPropStrictP{}
+	s.name = name
+	return s
+}
+
+func (p *setPropStrictP) exec(vm *vm) {
 	receiver := vm.stack[vm.sp-2]
 	val := vm.stack[vm.sp-1]
-	propName := unistring.String(p)
-	if receiverObj, ok := receiver.(*Object); ok {
-		receiverObj.self.setOwnStr(propName, val, true)
-	} else {
-		base := receiver.ToObject(vm.r)
-		base.setStr(propName, val, receiver, true)
+	if !p.store(receiver, val) {
+		p.setPropSlow(vm, receiver, val, true)
 	}
 
 	vm.sp -= 2
