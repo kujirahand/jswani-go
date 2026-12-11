@@ -90,10 +90,14 @@ func TestLowerOpsLength(t *testing.T) {
 				if len(p.ops) != len(p.code) {
 					t.Errorf("program %d (%q): len(ops)=%d, len(code)=%d", i, p.funcName, len(p.ops), len(p.code))
 				}
-				for pc, w := range p.ops {
+				anyNative := false
+				for _, w := range p.ops {
 					if w.op != opGeneric {
-						t.Errorf("program %d pc %d: unexpected op %d", i, pc, w.op)
+						anyNative = true
 					}
+				}
+				if p.hasNativeOps != anyNative {
+					t.Errorf("program %d (%q): hasNativeOps=%v, anyNative=%v", i, p.funcName, p.hasNativeOps, anyNative)
 				}
 			}
 			if tc.name == "class" && len(progs) < 4 {
@@ -232,5 +236,47 @@ func TestLowerOpsNilOps(t *testing.T) {
 	}
 	if got := fmt.Sprint(v); got != "42" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// TestNativeOpsSemantics pins the behaviour of the instructions
+// converted to native opcodes in PR-2 (jump family, stack load/store
+// family, loadVal): each script runs through both the legacy loop
+// and the ops loop and must produce the fixed expected value.
+func TestNativeOpsSemantics(t *testing.T) {
+	cases := []struct{ name, src, want string }{
+		{"condJumpBoth", `function f(x){ if (x) { return "t"; } return "f"; } f(true) + f(false) + f(0) + f(1)`, "tfft"},
+		{"backwardLoop", `var s = 0; for (var i = 0; i < 10; i++) { s += i; } String(s)`, "45"},
+		{"nestedBreakContinue", `var s = ""; outer: for (var i = 0; i < 3; i++) { for (var j = 0; j < 3; j++) { if (j === 1) { continue; } if (i === 2 && j === 2) { break outer; } s += i + "" + j + ","; } } s`, "00,02,10,12,20,"},
+		{"closureLex", `var fns = []; for (let i = 0; i < 3; i++) { fns.push(function() { return i; }); } fns.map(function(f) { return f(); }).join(",")`, "0,1,2"},
+		{"argRewrite", `function f(a, b) { a = a + b; b = a * 2; return a + ":" + b; } f(3, 4)`, "7:14"},
+		{"storePopChain", `var a, b; a = b = 5; String(a + b)`, "10"},
+		{"loadValKinds", `[42, "str", true, false, null, undefined].map(function(v) { return typeof v; }).join(",")`, "number,string,boolean,boolean,object,undefined"},
+		{"nullishJumps", `var a = null, b = undefined, c = 0; (a ?? "A") + (b ?? "B") + (c ?? "C")`, "AB0"},
+		{"definedJumps", `function f(o) { return o.x !== undefined ? "def" : "undef"; } f({x: 1}) + f({})`, "defundef"},
+		{"tryCatchJump", `var s = ""; try { throw new Error("x"); } catch (e) { s += "caught"; } finally { s += ":fin"; } s`, "caught:fin"},
+		{"switchFall", `function f(x) { switch (x) { case 1: return "one"; case 2: return "two"; default: return "other"; } } f(1) + f(2) + f(9)`, "onetwoother"},
+		{"recursiveStack", `function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); } String(fib(10))`, "55"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			prg, err := Compile(tc.name, tc.src, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			anyNative := false
+			for _, p := range collectPrograms(prg) {
+				anyNative = anyNative || p.hasNativeOps
+			}
+			if !anyNative {
+				t.Errorf("no native opcodes were generated for this script")
+			}
+			if got := runLowerScript(t, tc.src, false); got != tc.want {
+				t.Errorf("legacy: got %q, want %q", got, tc.want)
+			}
+			if got := runLowerScript(t, tc.src, true); got != tc.want {
+				t.Errorf("ops: got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
