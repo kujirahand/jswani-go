@@ -111,6 +111,30 @@ func (r *Runtime) generic_push(obj *Object, call FunctionCall) Value {
 
 func (r *Runtime) arrayproto_push(call FunctionCall) Value {
 	obj := call.This.ToObject(r)
+	// Fast path for real arrays: avoids the string-keyed "length" get/set round-trip
+	// (and the boxing it does). Element writes still go through obj.self.setOwnIdx, so
+	// prototype setters, frozen/non-extensible checks and sparse conversion behave as in
+	// generic_push.
+	if a, ok := obj.self.(*arrayObject); ok && a.lengthProp.writable {
+		l := int64(a.length)
+		nl := l + int64(len(call.Arguments))
+		if nl >= maxInt {
+			r.typeErrorResult(true, "Invalid array length")
+			panic("unreachable")
+		}
+		if nl < math.MaxUint32 {
+			for i, arg := range call.Arguments {
+				// obj.self may change (array -> sparse array) during the loop.
+				obj.self.setOwnIdx(valueInt(l+int64(i)), arg, true)
+			}
+			if cur, ok := obj.self.(*arrayObject); ok && cur == a {
+				a.setLengthInt(uint32(nl), true)
+			} else {
+				obj.self.setOwnStr("length", valueInt(nl), true)
+			}
+			return valueInt(nl)
+		}
+	}
 	return r.generic_push(obj, call)
 }
 
