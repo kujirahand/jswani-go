@@ -344,3 +344,31 @@ BenchmarkRecursive-4            18    62090954 ns/op     470018 B/op     32571 a
 BenchmarkSpectralNorm-4          4   272360842 ns/op   28549406 B/op   3554171 allocs/op
 PASS
 ```
+
+
+## Sixth speedup pass: numeric compound assignment (Issue #21, PR-3)
+
+- Compound assignments (`+=`, `-=`, `*=`, `/=`) to identifiers now
+  compile through the numeric access points: the target is loaded
+  into a tmp register, the right-hand side is evaluated into the
+  next register (as a numeric tree when it is one), the numeric
+  operator combines them, and the result is stored back. Evaluation
+  and conversion order match the generic path exactly (target read
+  first, conversions inside the operator).
+- Accumulator variables thereby gain numeric access points and
+  become eligible for numeric local slots: PartialSums allocs fell
+  53% (775,516 → 364,185) and SpectralNorm allocs fell 66%
+  (1,201,129 → 404,776). Mandelbrot (2,633) and N-Body (854,311)
+  are unchanged, and StringConcat also improved
+  (2,137,837 → 1,968,494).
+- A nested compound assignment inside the right-hand side
+  (`a += (b += 2)`) initially overwrote the saved target register;
+  the compiler now reserves both temporaries for the whole
+  right-hand side emission. Found by review, covered by regression
+  tests and a mutation check.
+- Decision on the fused multiply-add instructions: they are kept.
+  Numeric expression mode subsumes them for pure arithmetic trees,
+  but fused instructions remain the fast path for trees containing
+  string literals and the fallback when numeric mode is disabled.
+- Remaining follow-ups (not in this pass): `%=` and other compound
+  operators, `let`/`const` slots, and three-address forms.
