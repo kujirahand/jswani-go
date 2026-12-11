@@ -18,6 +18,14 @@ Issue #5 の高速化作業にビフォー／アフターを測る安定した�
 | `partial-sums.js` | SunSpider | ループ内の `Math.*` 関数 |
 | `recursive.js` | SunSpider | 関数呼び出しのオーバーヘッド（ackermann / fib / tak） |
 | `spectral-norm.js` | Benchmarks Game | 浮動小数点ループ、関数呼び出し |
+| `string-concat.js` | オリジナル | 文字列の組み立て: `+=`、`join`、テンプレートリテラル、`repeat`、`concat` |
+| `string-ops.js` | オリジナル | 約 20000 文字のテキストと 2000 語に対する String.prototype メソッド |
+| `string-regexp.js` | オリジナル | 5000 行のログに対する正規表現の test/exec/match/replace/split/search |
+| `object-access.js` | オリジナル | プロパティアクセス、メソッド呼び出し、`in`/hasOwnProperty、追加と削除、列挙 |
+| `sorting.js` | オリジナル | 配列アクセスと比較: 手書きソートと組み込み `sort` |
+| `array-ops.js` | オリジナル | 組み込み Array メソッド: push/pop、map/filter/reduce、slice/splice、flat、fill |
+| `string-large.js` | オリジナル | 約 700000 文字の巨大な文字列に対する String/RegExp 操作 |
+| `json.js` | オリジナル | 5000 レコード（約 1 MB）の `JSON.stringify` / `JSON.parse` |
 
 各プログラムは決定的で自己完結しています。結果は
 `globalThis.__result` に格納され、`console` があれば出力もするので、
@@ -27,7 +35,7 @@ Issue #5 の高速化作業にビフォー／アフターを測る安定した�
 go run ./cmd/jswani benchmarks/n-body.js
 ```
 
-8 本すべて、Node.js v24 と出力が完全一致することを確認済みです
+16 本すべて、Node.js v24 と __result が完全一致することを確認済みです
 （2026-12-11）。n-body の公開エネルギー値や、spectral-norm の
 n = 100 での値 1.274219991 も含まれます。
 
@@ -65,6 +73,34 @@ Issue #5 の最適化を行う前の測定値です。
 相対変化です。変更前に出力を保存し
 （`go test -bench . -benchmem -run '^$' ./benchmarks > before.txt`）、
 変更後に `benchstat before.txt after.txt` などで比較してください。
+
+## 追加プログラムのベースライン（2026-12-11）
+
+従来の8本の再確認と同じ実行で測定しました。同じ開発 VM
+（AMD EPYC 9D25、linux/amd64、GOMAXPROCS=4）、Go 1.27.3 です。
+この VM は共有のため、絶対時間は実行ごとに大きく変動します
+（同じ実行で従来の8本も上記ベースラインの 0.5 倍〜5 倍になりました）。
+B/op と allocs/op は安定しており、こちらの方が信頼できる数値です。
+
+| ベンチマーク | ns/op | B/op | allocs/op |
+| --- | ---: | ---: | ---: |
+| StringConcat | 485,753,854 | 69,045,453 | 2,545,468 |
+| StringOps | 281,939,843 | 39,621,718 | 1,928,637 |
+| StringRegexp | 329,134,289 | 59,942,494 | 1,010,868 |
+| ObjectAccess | 305,108,826 | 33,915,358 | 1,400,483 |
+| Sorting | 1,797,930,408 | 148,593,864 | 9,251,852 |
+| ArrayOps | 412,366,916 | 144,507,965 | 3,801,021 |
+| StringLarge | 154,456,497 | 53,896,336 | 998,200 |
+| JSON | 280,437,719 | 112,952,156 | 2,533,723 |
+
+Sorting が新規プログラムの中で最も重いのは、100,000 要素の数値配列に
+対する組み込み sort を含むためです。StringLarge は 695,650 文字
+（12,000 行）の単一の大きな文字列を対象にします。JSON プログラムは
+5,000 レコードを往復させ、レコード配列の `JSON.stringify` 1 回分は
+979,796 文字（ラッパー付きは 989,819 文字）です。
+
+16 本すべて、Node.js v24 と `__result` が完全一致することを確認済み
+です（2026-12-11）。
 
 ## goja との比較（2026-12-11）
 

@@ -16,6 +16,14 @@
 | `partial-sums.js` | 9 種類の部分和級数 | SunSpider (`math-partial-sums`) |
 | `recursive.js` | アッカーマン関数・フィボナッチ・竹内関数 | SunSpider (`controlflow-recursive`) |
 | `spectral-norm.js` | 無限行列のスペクトルノルム (n = 100) | Computer Language Benchmarks Game |
+| `string-concat.js` | 文字列の組み立て: `+=`、`join`、テンプレートリテラル、`repeat`、`concat` | オリジナル（このスイート） |
+| `string-ops.js` | 文字列メソッド: split/join、replace、indexOf、slice、大文字小文字変換、trim、charCodeAt、startsWith | オリジナル（このスイート） |
+| `string-regexp.js` | 5000 行のログに対する正規表現: test、exec、match、replace、split、search | オリジナル（このスイート） |
+| `object-access.js` | プロパティアクセス、メソッド呼び出し、`in`/hasOwnProperty、追加と削除、keys/values/entries、for-in | オリジナル（このスイート） |
+| `sorting.js` | クイック／マージ／ヒープ／挿入ソートと組み込みの `sort` | オリジナル（このスイート） |
+| `array-ops.js` | 配列メソッド: push/pop、map/filter/reduce、slice/splice、concat、flat、join、reverse、fill | オリジナル（このスイート） |
+| `string-large.js` | 約 700000 文字の巨大な文字列に対する操作: indexOf、includes、split、replace、match、slice | オリジナル（このスイート） |
+| `json.js` | 5000 レコード（約 1 MB）の `JSON.stringify` / `JSON.parse` の往復 | オリジナル（このスイート） |
 
 どのプログラムも IIFE で囲まれており、同じランタイム内で繰り返し実行できます。
 結果は `globalThis.__result` に代入され、`console` が定義されていれば `console.log` で出力されます。

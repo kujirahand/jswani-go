@@ -88,6 +88,38 @@ func BenchmarkSpectralNorm(b *testing.B) {
 	runBenchmark(b, "spectral-norm.js")
 }
 
+func BenchmarkStringConcat(b *testing.B) {
+	runBenchmark(b, "string-concat.js")
+}
+
+func BenchmarkStringOps(b *testing.B) {
+	runBenchmark(b, "string-ops.js")
+}
+
+func BenchmarkStringRegexp(b *testing.B) {
+	runBenchmark(b, "string-regexp.js")
+}
+
+func BenchmarkObjectAccess(b *testing.B) {
+	runBenchmark(b, "object-access.js")
+}
+
+func BenchmarkSorting(b *testing.B) {
+	runBenchmark(b, "sorting.js")
+}
+
+func BenchmarkArrayOps(b *testing.B) {
+	runBenchmark(b, "array-ops.js")
+}
+
+func BenchmarkStringLarge(b *testing.B) {
+	runBenchmark(b, "string-large.js")
+}
+
+func BenchmarkJSON(b *testing.B) {
+	runBenchmark(b, "json.js")
+}
+
 // TestBenchmarkProgramsRun is a smoke test: every embedded program must run
 // without error in a fresh runtime. Expected values are documented in the
 // header comment of each program.
