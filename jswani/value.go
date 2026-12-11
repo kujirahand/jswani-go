@@ -98,6 +98,8 @@ type Value interface {
 
 	baseObject(r *Runtime) *Object
 
+	kind() valueKind
+
 	hash(hasher *maphash.Hash) uint64
 }
 
