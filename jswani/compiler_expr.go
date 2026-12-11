@@ -1473,12 +1473,12 @@ func (e *compiledFunctionLiteral) compile() (prg *Program, name unistring.String
 
 	savedPrg := e.c.p
 	preambleLen := 8 // enter, boxThis, loadStack(0), initThis, createArgs, set, loadCallee, init
-	e.c.p = e.c.newProgram(&Program{
+	e.c.p = &Program{
 		src:            e.c.p.src,
 		code:           e.c.newCode(preambleLen, 16),
 		srcMap:         []srcMapItem{{srcPos: e.offset}},
 		scriptOrModule: e.c.getScriptOrModule(),
-	})
+	}
 	e.c.newScope()
 	s := e.c.scope
 	s.funcType = e.typ
@@ -2312,12 +2312,12 @@ func (e *compiledClassLiteral) compileFieldsAndStaticBlocks(elements []clsElemen
 		typ: blockScope,
 	}
 
-	e.c.p = e.c.newProgram(&Program{
+	e.c.p = &Program{
 		src:            savedPrg.src,
 		funcName:       funcName,
 		code:           e.c.newCode(2, 16),
 		scriptOrModule: e.c.getScriptOrModule(),
-	})
+	}
 
 	e.c.newScope()
 	s := e.c.scope

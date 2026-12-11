@@ -500,49 +500,45 @@ keyed on (shape, slot):
 - Allocs are unchanged by the caches; they remove lookup work,
   not allocations. Full test suite and Test262 pass throughout.
 
-## Ninth speedup pass: opcode dispatch groundwork (Issue #34)
+## Ninth speedup pass (reverted): opcode dispatch (Issue #34)
 
-The instruction dispatch (`code[pc].exec(vm)`, an interface call per
-instruction) is the largest remaining single cost: on Recursive and
-Mandelbrot, `vm.run` itself accounts for 35.1% of CPU. Issue #34
-migrates dispatch to an opcode switch loop via *lowering*: the
-compiler still emits instruction objects, and at finalisation each
-Program gains a parallel `ops []opWord` array (8-byte fixed words,
-same indices as `code`).
+An opcode-switch dispatch was built and measured, and the result
+was negative: PRs #45, #47 and #48 were reverted, keeping only the
+PR-0 measurement infrastructure. The record is kept so the
+experiment is not repeated blindly.
 
-- PR-0: a build-tagged (`jswani_opcount`) execution counter
-  measured 132,927,523 instructions across the 16 benchmarks; only
-  86 of ~304 instruction types execute, led by loadStack (20.1%),
-  loadVal (7.8%), loadStackLex (6.4%), _toNum (6.0%) and
-  loadNumSlot (5.1%). The conversion order follows this table.
-- PR-1: the lowering skeleton. All words are `opGeneric` (fall back
-  to `exec`), and `run()` only takes the new switch loop for
-  programs flagged `hasNativeOps`, so with no native opcodes yet
-  the legacy loop serves everything and performance is unchanged
-  (Recursive 64.9/66.0 ms vs main 64.9/67.3 ms, interleaved). An
-  always-on switch loop measured +11% on Recursive at this stage —
-  the per-instruction `ops` fetch is pure overhead until real
-  opcodes start replacing interface calls. Equivalence tests run
-  representative programs (exceptions, stack traces, generators,
-  async) through both loops, including nil/short `ops` fallbacks.
-- PR-2: the jump family (jump/jne/jeq/jdef/jcoalesc and their
-  pop variants), the stack load/store family and loadVal became
-  native opcodes, their scalar operands packed into the opWord.
-  Error paths (TDZ, bad indices) delegate back to `exec` so the
-  thrown values and pc handling stay identical. Measured effect
-  is neutral so far (NSieve ~208 ms vs main ~206 ms, Sorting
-  ~149 ms vs ~147 ms, interleaved): these instructions were the
-  cheapest to call, so the saved interface dispatch roughly
-  cancels the switch loop's own per-instruction cost. The
-  remaining loop bookkeeping (per-instruction interrupt load,
-  pc kept in memory) is the larger prize and is staged for the
-  later passes.
-- PR-3: the Issue #21 numeric instructions, the fused tmp
-  instructions and the generic arithmetic/comparison instructions
-  became native opcodes. Non-numeric, BigInt and object-conversion
-  paths delegate back to `exec` before mutating any state, so
-  conversion and exception behaviour stays in one place. Still
-  neutral in benchmarks (Mandelbrot ~106 ms vs main ~107 ms,
-  NBody ~120 ms vs ~118 ms, interleaved, within noise) — the
-  pattern from PR-2 confirms the remaining cost is the loop
-  itself, not the per-instruction dispatch.
+What was built: the compiler kept emitting instruction objects,
+and at finalisation each Program gained a parallel `ops []opWord`
+array (8-byte fixed words, same indices as `code`). Jumps, stack
+loads/stores, loadVal, the numeric/fused instructions and generic
+arithmetic were converted to native opcodes executed in a switch
+loop with a localised pc and interrupt checks thinned to every
+128 instructions; everything else fell back to `exec`.
+
+What the measurements showed:
+
+- The entry-program gate (`hasNativeOps`) meant the benchmarks
+  almost never entered the new loop: top-level programs contain
+  few converted instructions, and JS-to-JS calls continue in the
+  same `run()`. Earlier "neutral" results for the conversion PRs
+  were therefore legacy-loop versus legacy-loop.
+- With the loop forced on (interleaved, 4 rounds, -benchtime=10x):
+  NBody +14.8%, Recursive +4.4%, ObjectAccess +2.8%,
+  BinaryTrees +2.3%, Mandelbrot -3% versus main.
+- Ablation — the switch loop with every instruction left
+  generic — cost +42% (Mandelbrot), +35% (NBody) and +31%
+  (Recursive) on its own. The loop's fixed cost (the ops fetch,
+  the switch dispatch, pc synchronisation around every delegated
+  `exec`, program-change checks) is far larger than what native
+  cases can win back: a native case saves only one indirect call
+  over its `exec` body, and Go's ABI (no callee-saved registers)
+  means a localised pc is spilled and reloaded around every call
+  anyway.
+
+Conclusion: for this engine's instruction granularity and call
+structure, partial opcode conversion cannot repay the generic
+boundary's fixed costs. Future work should reduce the number of
+instructions executed (more fusion) and the cost of the heavy
+instructions themselves (calls, property access), not the
+dispatch mechanism. The build-tagged instruction counter from
+PR-0 (`jswani_opcount`) remains for that work.

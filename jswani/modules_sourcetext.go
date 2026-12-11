@@ -581,7 +581,6 @@ func (module *SourceTextModuleRecord) InitializeEnvironment() (err error) {
 		}()
 
 		c.compileModule(module)
-		c.lowerAll()
 		module.p = c.p
 	})
 	return

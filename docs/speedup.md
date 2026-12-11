@@ -259,21 +259,73 @@ because the hot benchmarks are same-shape / many-instance):
 - Noted for later: prototype-hit caching needs validity cells
   (separate issue).
 
-## Pass 9: opcode dispatch groundwork (Issue #34)
+## Pass 9 (reverted): opcode dispatch (Issue #34) — a negative result
 
-- Design (Opus, on the issue): lowering, not a compiler rewrite.
-  The compiler patches `code` in 60+ places before finalisation;
-  lowering at finalisation keeps all of that untouched, keeps pc
-  indices 1:1 with `code` (jumps, srcMap, stack traces unchanged),
-  and lets instructions convert a few at a time with `opGeneric`
-  as the fallback. Pointer operands (strings, functions, IC
-  state) stay in the instruction objects, reached by type
-  assertion from the switch.
-- PR-0: execution-frequency counter behind the `jswani_opcount`
-  build tag (zero cost without it); results on the issue.
-- PR-1: `ops` array + `lower()`, a switch loop gated on
-  `Program.hasNativeOps`, equivalence tests for both loops.
-  Note for PR-2: the gate is evaluated when `run()` is entered;
-  a native program reached from a legacy-loop run still executes
-  correctly via `exec`, just without the new dispatch.
-- Results: see docs/benchmarks.md, "Ninth speedup pass".
+The hypothesis: `code[pc].exec(vm)`, one interface call per
+instruction, was the largest remaining cost (vm.run itself was
+35.1% flat on Recursive+Mandelbrot), so dispatch should move to
+an opcode switch loop. The hypothesis was wrong for this
+engine, and the way it failed is the interesting part.
+
+What was built (PRs #44-#48): a build-tagged instruction
+counter (PR-0, kept); lowering at finalisation to a parallel
+`ops []opWord` array of 8-byte fixed words with the same indices
+as `code` (PR-1); native opcodes for jumps, stack loads/stores
+and loadVal (PR-2) and for the numeric/fused and generic
+arithmetic instructions (PR-3); then a localised pc and
+interrupt checks thinned to every 128 instructions. Unconverted
+instructions fell back to `exec` (opGeneric).
+
+Three findings, in the order they surfaced:
+
+1. **The benchmarks never ran the new loop.** The loop was
+   gated on the entry Program's `hasNativeOps`, but a script's
+   top-level Program holds few converted instructions (loops
+   and loads live in the function Programs), and JS-to-JS calls
+   continue inside the same `run()`. A profile showing
+   `runCode` at 100% cumulative exposed it. The "neutral"
+   results reported for PR-2/PR-3 were legacy loop versus
+   legacy loop. Lesson: a dispatch change needs a test or
+   counter proving the new path is actually taken, not just
+   equivalence tests (those forced the new loop and did pass).
+2. **Forced on, the switch loop is slower.** Interleaved,
+   4 rounds, -benchtime=10x, versus main: NBody +14.8%,
+   Recursive +4.4%, ObjectAccess +2.8%, BinaryTrees +2.3%;
+   only pure-numeric Mandelbrot improved (-3%).
+3. **The skeleton alone costs +31-42%.** An ablation with
+   every instruction left generic — the switch loop as pure
+   overhead — measured Mandelbrot +42%, NBody +35%,
+   Recursive +31%. Native conversion recovered only part of
+   that tax, so no realistic conversion order could break even.
+
+Why the fixed cost is so large (analysis reviewed by the
+design's author and an independent reviewer):
+
+- A native case saves only one indirect call over its `exec`
+  body; the body itself is unchanged and dominates.
+- The generic path is the legacy loop's work *plus* the ops
+  fetch and bounds check, the switch dispatch, a pc
+  store/reload pair around every delegated `exec`, a
+  program-change comparison and two counters — and the heavy
+  instructions (call, property access, return) all take this
+  path in a partial conversion.
+- Go's ABI has no callee-saved registers, so a localised pc
+  (the classic threaded-code win in C) is spilled and reloaded
+  around every non-inlined call anyway; pc localisation
+  bought almost nothing.
+- The legacy dispatch is one shared indirect branch that the
+  CPU predicts well because the instruction at a given pc is
+  almost always the same type; the switch's jump table is
+  also one indirect branch, so there was little prediction
+  advantage to win.
+
+Conclusion: at this engine's instruction granularity and call
+structure, partial opcode conversion cannot repay the generic
+boundary's fixed costs, and a full conversion would mostly
+move the same bodies into a larger switch. What works in Go
+is reducing the *number* of instructions executed (fusion,
+as in Pass 7) and the cost of the heavy instructions
+themselves (inline caches, Pass 8; call paths), not changing
+the dispatch mechanism. PRs #45/#47/#48 were reverted; the
+PR-0 counter remains as infrastructure. Numbers also in
+docs/benchmarks.md, "Ninth speedup pass (reverted)".
