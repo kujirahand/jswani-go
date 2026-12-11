@@ -70,6 +70,11 @@ type srcMapItem struct {
 type Program struct {
 	code []instruction
 
+	// numTmpDepth is the number of fusedTmp slots the program's
+	// numeric expression trees and fused patterns use; numeric local
+	// slots (Issue #21 PR-2) live above it in the same frame.
+	numTmpDepth int
+
 	funcName unistring.String
 	src      *file.File
 	srcMap   []srcMapItem
@@ -102,6 +107,11 @@ type compiler struct {
 	// It is always balanced (back to its entry value) after each expression, so
 	// the top-level program needs no explicit reset.
 	fusedDepth int
+
+	// fusedDepthMax is the largest fusedDepth reached while compiling
+	// the current function (or program); it becomes the program's
+	// numTmpDepth and the base of its numeric local slots.
+	fusedDepthMax int
 }
 
 func (c *compiler) getScriptOrModule() interface{} {
@@ -201,6 +211,35 @@ func (b *binding) emitSet() {
 	} else {
 		b.scope.c.emit(storeStackLex(0))
 	}
+}
+
+// emitGetNum emits a numeric-mode read of this binding into
+// fusedTmp[idx] (a loadNumVar access point, rewritten by
+// finaliseVarAlloc).
+func (b *binding) emitGetNum(idx uint32) {
+	b.markAccessPoint()
+	b.scope.c.emit(loadNumVar{tmp: idx})
+}
+
+// emitSetNum emits a numeric-mode write of fusedTmp[idx] into this
+// binding (a storeNumVar access point). With putOnStack the stored
+// value is also left on the stack, mirroring emitSet/emitSetP.
+func (b *binding) emitSetNum(idx uint32, putOnStack bool) {
+	if b.isConst {
+		if b.isStrict || b.scope.c.scope.strict {
+			b.scope.c.emit(throwAssignToConst)
+		}
+		return
+	}
+	b.markAccessPoint()
+	b.scope.c.emit(storeNumVar{tmp: idx, pop: !putOnStack})
+}
+
+// emitInitNum is emitSetNum for a var declaration initializer: the
+// value is consumed, nothing is left on the stack.
+func (b *binding) emitInitNum(idx uint32) {
+	b.markAccessPoint()
+	b.scope.c.emit(storeNumVar{tmp: idx, pop: true})
 }
 
 func (b *binding) emitSetP() {
@@ -655,6 +694,7 @@ func (s *scope) nearestThis() *scope {
 }
 
 func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
+	slotCount := 0
 	argsInStash := false
 	if f := s.nearestFunction(); f != nil {
 		argsInStash = f.argsInStash
@@ -724,6 +764,10 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 						switch i := (*ap).(type) {
 						case loadStack:
 							*ap = loadStash(idx)
+						case loadNumVar:
+							*ap = loadNumStash{tmp: i.tmp, idx: idx}
+						case storeNumVar:
+							*ap = storeNumStash{tmp: i.tmp, idx: idx, pop: i.pop}
 						case initIndirect:
 							*ap = initIndirect{idx: idx, getter: i.getter}
 						case export:
@@ -777,6 +821,51 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 					idx = stackIdx + stackOffset
 				}
 			}
+			// A var binding of a function scope whose access points are
+			// all simple stack forms (plus the numeric access points)
+			// can live in a numeric slot instead of the Value stack
+			// (Issue #21 PR-2). Anything else (mixed/dynamic lookups,
+			// delete, exports, indirect loads, lexical forms) keeps
+			// the binding on the stack; the numeric access points then
+			// fall back to the boxing stack forms.
+			slotEligible := false
+			var slotAbs uint32
+			if s.isFunction() && !argsInStash && !this && b.isVar && !b.isArg && len(b.accessPoints) > 0 {
+				eligible := true
+				genericLoads, numericOps := 0, 0
+			scan:
+				for sc2, aps2 := range b.accessPoints {
+					code2 := sc2.prg.code
+					base2 := sc2.base
+					for _, pc2 := range *aps2 {
+						switch code2[base2+pc2].(type) {
+						case loadStack:
+							genericLoads++
+						case storeStack, storeStackP, initStack, initStackP:
+						case loadNumVar, storeNumVar:
+							numericOps++
+						default:
+							eligible = false
+							break scan
+						}
+					}
+				}
+				// Slotting only pays off when the binding is used in
+				// numeric mode at least as often as it is loaded
+				// generically: a generic load of a slotted value
+				// re-boxes it, where a stack load was free, so
+				// bindings dominated by generic reads (e.g. loop
+				// counters, or += accumulators, which PR-3 will
+				// numericise) stay on the stack.
+				if numericOps == 0 || genericLoads > numericOps {
+					eligible = false
+				}
+				if eligible {
+					slotEligible = true
+					slotAbs = uint32(s.c.fusedDepthMax + slotCount)
+					slotCount++
+				}
+			}
 			for scope, aps := range b.accessPoints {
 				var level int
 				for sc := scope; sc != nil && sc != s; sc = sc.outer {
@@ -817,6 +906,10 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 						switch i := (*ap).(type) {
 						case loadStack:
 							*ap = loadStack1(idx)
+						case loadNumVar:
+							*ap = loadNumStack1{tmp: i.tmp, idx: idx}
+						case storeNumVar:
+							*ap = storeNumStack1{tmp: i.tmp, idx: idx, pop: i.pop}
 						case storeStack:
 							*ap = storeStack1(idx)
 						case storeStackP:
@@ -843,12 +936,38 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 							s.c.assert(false, s.c.p.sourceOffset(pc), "Unsupported instruction for binding: %T", i)
 						}
 					}
+				} else if slotEligible {
+					for _, pc := range *aps {
+						ap := &code[base+pc]
+						switch i := (*ap).(type) {
+						case loadStack:
+							*ap = loadSlotBoxed{abs: slotAbs}
+						case storeStack:
+							*ap = storeSlot{abs: slotAbs}
+						case storeStackP:
+							*ap = storeSlotP{abs: slotAbs}
+						case initStack:
+							*ap = storeSlot{abs: slotAbs}
+						case initStackP:
+							*ap = storeSlotP{abs: slotAbs}
+						case loadNumVar:
+							*ap = loadNumSlot{tmp: i.tmp, abs: slotAbs}
+						case storeNumVar:
+							*ap = storeNumSlot{abs: slotAbs, tmp: i.tmp, pop: i.pop}
+						default:
+							s.c.assert(false, s.c.p.sourceOffset(pc), "Unsupported instruction for slotted binding: %T", i)
+						}
+					}
 				} else {
 					for _, pc := range *aps {
 						ap := &code[base+pc]
 						switch i := (*ap).(type) {
 						case loadStack:
 							*ap = loadStack(idx)
+						case loadNumVar:
+							*ap = loadNumStack{tmp: i.tmp, idx: idx}
+						case storeNumVar:
+							*ap = storeNumStack{tmp: i.tmp, idx: idx, pop: i.pop}
 						case storeStack:
 							*ap = storeStack(idx)
 						case storeStackP:

@@ -59,6 +59,8 @@ type context struct {
 	pc, sb    int
 	args      int
 	fusedTmp  []fusedTmpVal
+	slotGen   []uint32
+	slotEpoch uint32
 }
 
 type tryFrame struct {
@@ -88,6 +90,9 @@ func (vm *vm) suspend(ectx *execCtx, tryStackLen, iterStackLen, refStackLen uint
 		// The suspended activation must own a private copy: the vm's
 		// slice may be recycled as fusedSpare while it is suspended.
 		ectx.fusedTmp = append([]fusedTmpVal(nil), ectx.fusedTmp...)
+	}
+	if len(ectx.slotGen) > 0 {
+		ectx.slotGen = append([]uint32(nil), ectx.slotGen...)
 	}
 	ectx.stack = append(ectx.stack[:0], vm.stack[vm.sb-1:vm.sp]...)
 	if len(vm.tryStack) > int(tryStackLen) {
@@ -446,6 +451,18 @@ type vm struct {
 	// design: _mulToTmp always writes a slot before its combine reads it).
 	fusedTmp   []fusedTmpVal
 	fusedSpare []fusedTmpVal
+	// slotGen runs parallel to fusedTmp and records, per index, the
+	// activation epoch that last wrote a numeric local slot there
+	// (Issue #21 PR-2). Entries from other epochs read as undefined,
+	// which is how slots are initialised without an entry instruction.
+	slotGen   []uint32
+	slotSpare []uint32
+	slotEpoch uint32
+	// slotEpochNext is a monotonic allocator for activation epochs.
+	// It is deliberately NOT saved or restored with contexts: epochs
+	// restored per activation would repeat across sibling calls,
+	// whose slot slices are recycled through slotSpare.
+	slotEpochNext uint32
 
 	maxCallStackSize int
 
@@ -915,6 +932,7 @@ func (vm *vm) handleThrow(arg interface{}) *Exception {
 			ctx := &vm.callStack[tf.callStackLen]
 			vm.prg, vm.newTarget, vm.result, vm.pc, vm.sb, vm.args = ctx.prg, ctx.newTarget, ctx.result, ctx.pc, ctx.sb, ctx.args
 			vm.fusedTmp = ctx.fusedTmp
+			vm.slotGen, vm.slotEpoch = ctx.slotGen, ctx.slotEpoch
 			vm.callStack = vm.callStack[:tf.callStackLen]
 		}
 		vm.sp = int(tf.sp)
@@ -1011,6 +1029,7 @@ func (vm *vm) peek() Value {
 func (vm *vm) saveCtx(ctx *context) {
 	ctx.prg, ctx.stash, ctx.privEnv, ctx.newTarget, ctx.result, ctx.pc, ctx.sb, ctx.args = vm.prg, vm.stash, vm.privEnv, vm.newTarget, vm.result, vm.pc, vm.sb, vm.args
 	ctx.fusedTmp = vm.fusedTmp
+	ctx.slotGen, ctx.slotEpoch = vm.slotGen, vm.slotEpoch
 }
 
 func (vm *vm) pushCtx() {
@@ -1023,20 +1042,39 @@ func (vm *vm) pushCtx() {
 	ctx := &vm.callStack[len(vm.callStack)-1]
 	vm.saveCtx(ctx)
 	vm.fusedTmp, vm.fusedSpare = vm.fusedSpare, nil
+	vm.slotGen, vm.slotSpare = vm.slotSpare, nil
+	vm.slotEpochNext++
+	if vm.slotEpochNext == 0 {
+		// Wrapped around: no live generation tag may survive, or a
+		// recycled epoch could alias a stale slot.
+		vm.slotEpochNext = 1
+		for i := range vm.slotGen {
+			vm.slotGen[i] = 0
+		}
+		for i := range vm.slotSpare {
+			vm.slotSpare[i] = 0
+		}
+	}
+	vm.slotEpoch = vm.slotEpochNext
 }
 
 func (vm *vm) restoreCtx(ctx *context) {
 	vm.prg, vm.stash, vm.privEnv, vm.newTarget, vm.result, vm.pc, vm.sb, vm.args = ctx.prg, ctx.stash, ctx.privEnv, ctx.newTarget, ctx.result, ctx.pc, ctx.sb, ctx.args
 	vm.fusedTmp = ctx.fusedTmp
+	vm.slotGen, vm.slotEpoch = ctx.slotGen, ctx.slotEpoch
 }
 
 func (vm *vm) popCtx() {
 	l := len(vm.callStack) - 1
 	ctx := &vm.callStack[l]
 	spare := vm.fusedTmp
+	spareGen := vm.slotGen
 	vm.restoreCtx(ctx)
 	if spare != nil && (len(vm.fusedTmp) == 0 || len(spare) == 0 || &spare[0] != &vm.fusedTmp[0]) {
 		vm.fusedSpare = spare
+	}
+	if spareGen != nil && (len(vm.slotGen) == 0 || len(spareGen) == 0 || &spareGen[0] != &vm.slotGen[0]) {
+		vm.slotSpare = spareGen
 	}
 
 	if ctx.prg != nil {
@@ -1694,9 +1732,28 @@ func (vm *vm) setFusedTmp(idx uint32, v fusedTmpVal) {
 		n := make([]fusedTmpVal, idx+1)
 		copy(n, vm.fusedTmp)
 		vm.fusedTmp = n
+		g := make([]uint32, idx+1)
+		copy(g, vm.slotGen)
+		vm.slotGen = g
 	}
 	vm.fusedTmp[idx] = v
 	vm.pc++
+}
+
+// numSlot reads a numeric local slot (Issue #21 PR-2). A slot that the
+// current activation has not written yet reads as undefined, so slots
+// need no explicit initialisation even when the underlying slice is
+// recycled from an earlier activation.
+func (vm *vm) numSlot(abs uint32) fusedTmpVal {
+	if int(abs) < len(vm.slotGen) && vm.slotGen[abs] == vm.slotEpoch {
+		return vm.fusedTmp[abs]
+	}
+	return fusedTmpVal{v: _undefined}
+}
+
+func (vm *vm) setNumSlot(abs uint32, v fusedTmpVal) {
+	vm.setFusedTmp(abs, v)
+	vm.slotGen[abs] = vm.slotEpoch
 }
 
 // value returns the tmp as a Value.

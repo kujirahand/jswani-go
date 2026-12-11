@@ -1107,9 +1107,61 @@ func (e *compiledBracketExpr) emitDelete(putOnStack bool) {
 	}
 }
 
+// tryEmitNumericAssign compiles an assignment of a numeric tree (or
+// a plain var-to-var copy) to an identifier through the numeric
+// access points, so a slotted target is written without boxing
+// (Issue #21, design criteria 2 and 4). It reports whether it took
+// over the assignment.
+func (e *compiledIdentifierExpr) tryEmitNumericAssign(right compiledExpr, putOnStack bool) bool {
+	b, noDynamics := e.c.scope.lookupName(e.name)
+	if !noDynamics || b == nil || !b.isVar || b.isArg || b.getIndirect != nil {
+		return false
+	}
+	switch r := right.(type) {
+	case *compiledBinaryExpr:
+		if isNumericArithOp(r.operator) && arithmeticOpCount(r) >= 1 && !containsStringLiteral(r) {
+			idx := uint32(e.c.fusedDepth)
+			e.c.emitNumericTree(r, idx)
+			b.emitSetNum(idx, putOnStack)
+			return true
+		}
+	case *compiledUnaryExpr:
+		if (r.operator == token.MINUS || r.operator == token.PLUS) && !r.postfix && arithmeticOpCount(r) >= 1 {
+			idx := uint32(e.c.fusedDepth)
+			e.c.emitNumericTree(r, idx)
+			b.emitSetNum(idx, putOnStack)
+			return true
+		}
+	case *compiledIdentifierExpr:
+		if rb, noDyn2 := e.c.scope.lookupName(r.name); noDyn2 && rb != nil && rb.isVar && !rb.isArg && rb.getIndirect == nil {
+			idx := uint32(e.c.fusedDepth)
+			// The copy uses one tmp slot; account for it in
+			// fusedDepthMax so numeric local slots are based above it.
+			if int(idx)+1 > e.c.fusedDepthMax {
+				e.c.fusedDepthMax = int(idx) + 1
+			}
+			rb.emitGetNum(idx)
+			b.emitSetNum(idx, putOnStack)
+			return true
+		}
+	}
+	return false
+}
+
+func isNumericArithOp(op token.Token) bool {
+	switch op {
+	case token.PLUS, token.MINUS, token.MULTIPLY, token.SLASH:
+		return true
+	}
+	return false
+}
+
 func (e *compiledAssignExpr) emitGetter(putOnStack bool) {
 	switch e.operator {
 	case token.ASSIGN:
+		if id, ok := e.left.(*compiledIdentifierExpr); ok && id.tryEmitNumericAssign(e.right, putOnStack) {
+			return
+		}
 		e.left.emitSetter(e.right, putOnStack)
 	case token.PLUS:
 		e.left.emitUnary(nil, func() {
@@ -1353,9 +1405,12 @@ func (e *compiledFunctionLiteral) compile() (prg *Program, name unistring.String
 	// so fused-op tmp indices restart at 0 here.
 	savedFusedDepth := e.c.fusedDepth
 	e.c.fusedDepth = 0
+	savedFusedDepthMax := e.c.fusedDepthMax
+	e.c.fusedDepthMax = 0
 	defer func() {
 		e.c.block = savedBlock
 		e.c.fusedDepth = savedFusedDepth
+		e.c.fusedDepthMax = savedFusedDepthMax
 	}()
 
 	e.c.block = &block{
@@ -1623,6 +1678,7 @@ func (e *compiledFunctionLiteral) compile() (prg *Program, name unistring.String
 	}
 
 	stashSize, stackSize := s.finaliseVarAlloc(0)
+	e.c.p.numTmpDepth = e.c.fusedDepthMax
 
 	if needInitThis && (!s.argsInStash || firstForwardRef != -1 || stackSize > 0) {
 		code[preambleLen-delta] = initStashP(code[preambleLen-delta].(initStash))
@@ -2781,6 +2837,9 @@ func containsStringLiteral(e compiledExpr) bool {
 func (c *compiler) emitNumericTree(e compiledExpr, idx uint32) {
 	savedDepth := c.fusedDepth
 	c.fusedDepth = int(idx) + numericSlotBound(e)
+	if c.fusedDepth > c.fusedDepthMax {
+		c.fusedDepthMax = c.fusedDepth
+	}
 	emitNumericRec(c, e, idx)
 	c.fusedDepth = savedDepth
 }
@@ -2819,6 +2878,15 @@ func emitNumericRec(c *compiler, e compiledExpr, idx uint32) {
 				c.emit(_nPlus{idx: idx})
 				return
 			}
+		}
+	}
+
+	// A var binding read goes through the numeric access point, so a
+	// slotted binding (PR-2) is copied slot to slot without boxing.
+	if id, ok := e.(*compiledIdentifierExpr); ok {
+		if b, noDynamics := c.scope.lookupName(id.name); noDynamics && b != nil && b.isVar && !b.isArg && b.getIndirect == nil {
+			b.emitGetNum(idx)
+			return
 		}
 	}
 
@@ -2878,6 +2946,9 @@ func (e *compiledBinaryExpr) emitGetter(putOnStack bool) {
 			e.addSrcMap()
 			e.c.emit(_mulToTmp{idx: idx})
 			e.c.fusedDepth++
+			if e.c.fusedDepth > e.c.fusedDepthMax {
+				e.c.fusedDepthMax = e.c.fusedDepth
+			}
 			if r, ok := e.right.(*compiledBinaryExpr); ok && r.operator == token.MULTIPLY {
 				e.c.emitExpr(r.left, true)
 				e.c.emitExpr(r.right, true)
@@ -3846,4 +3917,28 @@ func (e *compiledYieldExpression) emitGetter(putOnStack bool) {
 			e.c.emit(yield)
 		}
 	}
+}
+
+// tryEmitNumericInit compiles a var declaration initializer that is
+// an arithmetic tree through the numeric access points (Issue #21,
+// design criterion 2), so a slotted binding is initialised without
+// boxing. It reports whether it took over the initializer.
+func tryEmitNumericInit(b *binding, init compiledExpr) bool {
+	switch r := init.(type) {
+	case *compiledBinaryExpr:
+		if isNumericArithOp(r.operator) && arithmeticOpCount(r) >= 1 && !containsStringLiteral(r) {
+			idx := uint32(b.scope.c.fusedDepth)
+			b.scope.c.emitNumericTree(r, idx)
+			b.emitInitNum(idx)
+			return true
+		}
+	case *compiledUnaryExpr:
+		if (r.operator == token.MINUS || r.operator == token.PLUS) && !r.postfix && arithmeticOpCount(r) >= 1 {
+			idx := uint32(b.scope.c.fusedDepth)
+			b.scope.c.emitNumericTree(r, idx)
+			b.emitInitNum(idx)
+			return true
+		}
+	}
+	return false
 }

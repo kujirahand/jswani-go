@@ -183,6 +183,34 @@ order), `jswani/numeric_expr_internal_test.go` (emission) and
 `jswani/numeric_ops_internal_test.go` (the instructions themselves).
 Test262 still passes in full.
 
+## Fifth speedup pass (2026-12-11, Issue #21 PR-2)
+
+Numeric local slots, following the Issue #21 design. Eligible var
+bindings (function scope, all access points simple, numeric-mode
+uses at least as frequent as generic loads) live in tagged slots in
+the fusedTmp frame above the program's numeric tmp region instead
+of the Value stack, so numeric reads and writes of locals no longer
+box at all. Slots are initialised by an activation-epoch scheme: a
+generation array parallel to fusedTmp records which activation
+wrote each slot, and unwritten slots read as undefined, so no entry
+initialisation is needed even though slot slices are recycled
+between calls. Generic loads and stores of slotted bindings are
+rewritten to slot forms that box only at that boundary.
+
+Result (allocs/op, `-benchtime=1x`, same VM):
+
+| Benchmark | Before | After |
+| --- | ---: | ---: |
+| Mandelbrot | 495,493 | 2,634 |
+| NBody | 1,054,445 | 854,390 |
+| SpectralNorm | 1,200,968 | 1,201,129 |
+| PartialSums | 775,456 | 775,516 |
+
+Tests: `jswani/tests/numeric_slots_test.go` (semantics: recursion,
+sibling calls, generators, async, exceptions, closures) and
+`jswani/numeric_slots_internal_test.go` (emission and eligibility).
+Test262 still passes in full.
+
 ## Baseline for the added programs (2026-12-11)
 
 Measured in the same run as a re-check of the original eight, on the same
