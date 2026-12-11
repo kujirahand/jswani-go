@@ -299,7 +299,9 @@ Issue #5 はここが出発点になります。
 
 注意が2点あります。第一に、これは go-quickjs のインタプリタのみの
 結果です。実験的な JIT にはビルドタグと明示的なオプションが必要で、
-ハーネスはどちらも使っていません。第二に、`B/op` と `allocs/op` は
+この計測ではどちらも使っていません（現在は任意選択の
+`quickjs-jit` エンジンとして別途測れるようになりました。
+本文末尾を参照）。第二に、`B/op` と `allocs/op` は
 go-quickjs では比較になりません。値は自前のヒープで管理されるため、
 Go 側のアロケーションは構造的に小さくなります。意味があるのは
 時間だけで、レジスタベース＋ネイティブハンドラの設計が、現在の
@@ -408,3 +410,35 @@ PASS
   扱わず行番号付きエラーにする変更、B/op や allocs/op が無い
   場合（`-benchmem` なしの実行）に未測定を 0 と書かず変換を
   失敗させる変更。
+
+## quickjs の JIT あり／なし（2026-12-11、Issue #29 のフォローアップ）
+
+compare ハーネスの `quickjs` エンジンは、JIT 最適化なしの状態を
+明示したものになった: ランタイムは `quickjs.New()` をオプション
+なしで作り、go-quickjs v0.46.0 ではこれはビルドタグによらず
+インタプリタのみになる。既定のエンジン集合に残るため、JIT なしの
+数値はいつでも取得でき、テキスト出力でも CSV（`engine=quickjs`）
+でもそのように区別される。
+
+比較用に、任意選択の `quickjs-jit` エンジン（既定集合には含まない）
+も追加した。こちらは `quickjs.WithJIT()` と
+`WithJITBackground(false)`（その場でコンパイルし、計測が決定的に
+なる）でランタイムを作る。実際にネイティブへコンパイルされるのは
+`-tags quickjs_jit` 付きで linux/amd64、windows/amd64、
+darwin/arm64、linux/arm64 のビルドだけであり、それ以外では
+go-quickjs が黙ってインタプリタへフォールバックするため、
+ハーネス側でも同じビルド条件を写した定数
+（`jit_supported.go` / `jit_unsupported.go`）で判定し、
+非対応ビルドで `quickjs-jit` が選ばれたら警告をログに出す。
+
+```
+cd benchmarks/compare
+BENCH_ENGINES=quickjs,quickjs-jit go test -tags quickjs_jit -bench . -benchmem -run '^$' .
+```
+
+このVMでの実測（タグあり、`-benchtime=10x`）: Mandelbrot は
+10.2 ms/op（quickjs）に対して 2.8 ms/op（quickjs-jit）、
+NBody は 13.7 に対して 5.4 ms/op。タグなしでは `-v` 出力に警告が
+出て、両エンジンの結果が一致することをスモーク／一致テストが
+両ビルド形態で確認している。benchcsv でも `quickjs` と
+`quickjs-jit` は別の engine 値として保持される。

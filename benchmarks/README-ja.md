@@ -72,12 +72,24 @@ go test -bench . -benchmem -run '^$' .
 既定では3エンジンすべてが動きます。`-bench` の正規表現を書かずに
 対象を絞るには、環境変数 `BENCH_ENGINES` か `-bench-engines` フラグ
 （フラグが優先）を使います。指定できる名前は `jswani`、`goja`、
-`quickjs`（`go-quickjs` は別名）で、未知の名前はエラーになります。
-スモークテストも同じ選択に従います。
+`quickjs`（`go-quickjs` は別名）、`quickjs-jit` で、未知の名前は
+エラーになります。スモークテストも同じ選択に従います。
 
 ```sh
 BENCH_ENGINES=jswani,goja go test -bench . -benchmem -run '^$' .
 go test -bench . -benchmem -run '^$' . -bench-engines=jswani
+```
+
+`quickjs` は常に **JIT 最適化なし** のインタプリタです
+（ランタイムを `WithJIT` なしで作ります）。そのため JIT なしの
+状態だけを単独で測って確認でき、既定のエンジン集合にも含まれます。
+`quickjs-jit` は任意選択で、go-quickjs の実験的 JIT を有効にします。
+実際にネイティブへコンパイルされるのは対応プラットフォームで
+`-tags quickjs_jit` を付けたビルドだけであり、それ以外では
+インタプリタへフォールバックし、その旨の警告がログに出ます。
+
+```sh
+BENCH_ENGINES=quickjs,quickjs-jit go test -tags quickjs_jit -bench . -benchmem -run '^$' .
 ```
 
 なお選択は実行時のもので、compare モジュール自体は全エンジンを

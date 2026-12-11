@@ -19,6 +19,7 @@ ok  	github.com/kujirahand/jswani-go/benchmarks	1.234s
 const sampleCompare = `BenchmarkMandelbrot/jswani-4     5   300 ns/op   100 B/op   10 allocs/op
 BenchmarkMandelbrot/goja-4       5   400 ns/op   110 B/op   11 allocs/op
 BenchmarkMandelbrot/quickjs-4    5   50 ns/op   20 B/op   1 allocs/op
+BenchmarkMandelbrot/quickjs-jit-4  5   30 ns/op   20 B/op   1 allocs/op
 BenchmarkJSON/jswani-4           5   500 ns/op   300 B/op   30 allocs/op
 `
 
@@ -44,17 +45,17 @@ func TestParseCompareSubBenchmarks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(recs) != 4 {
-		t.Fatalf("got %d, want 4", len(recs))
+	if len(recs) != 5 {
+		t.Fatalf("got %d, want 5", len(recs))
 	}
-	wantEngines := []string{"jswani", "goja", "quickjs", "jswani"}
+	wantEngines := []string{"jswani", "goja", "quickjs", "quickjs-jit", "jswani"}
 	for i, w := range wantEngines {
 		if recs[i].Engine != w {
 			t.Errorf("rec %d engine=%q want %q", i, recs[i].Engine, w)
 		}
 	}
-	if recs[3].Benchmark != "JSON" {
-		t.Errorf("benchmark=%q want JSON", recs[3].Benchmark)
+	if recs[4].Benchmark != "JSON" {
+		t.Errorf("benchmark=%q want JSON", recs[4].Benchmark)
 	}
 }
 
