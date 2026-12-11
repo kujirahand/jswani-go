@@ -16,7 +16,7 @@ func (r *Runtime) makeDate(args []Value, utc bool) (t time.Time, valid bool) {
 		t = r.now()
 		valid = true
 	default: // one argument
-		if o, ok := args[0].(*Object); ok {
+		if o, ok := asObject(args[0]); ok {
 			if d, ok := o.self.(*dateObject); ok {
 				t = d.time()
 				valid = true
@@ -24,15 +24,14 @@ func (r *Runtime) makeDate(args []Value, utc bool) (t time.Time, valid bool) {
 		}
 		if !valid {
 			pv := toPrimitive(args[0])
-			if val, ok := pv.(String); ok {
+			if val, ok := asString(pv); ok {
 				return dateParse(val.String())
 			}
 			pv = pv.ToNumber()
 			var n int64
-			if i, ok := pv.(valueInt); ok {
-				n = int64(i)
-			} else if f, ok := pv.(valueFloat); ok {
-				f := float64(f)
+			if i, ok := asInt(pv); ok {
+				n = i
+			} else if f, ok := asFloat(pv); ok {
 				if math.IsNaN(f) || math.IsInf(f, 0) {
 					return
 				}
@@ -137,14 +136,13 @@ func (r *Runtime) dateproto_toISOString(call FunctionCall) Value {
 func (r *Runtime) dateproto_toJSON(call FunctionCall) Value {
 	obj := call.This.ToObject(r)
 	tv := obj.toPrimitiveNumber()
-	if f, ok := tv.(valueFloat); ok {
-		f := float64(f)
+	if f, ok := asFloat(tv); ok {
 		if math.IsNaN(f) || math.IsInf(f, 0) {
 			return _null
 		}
 	}
 
-	if toISO, ok := obj.self.getStr("toISOString", nil).(*Object); ok {
+	if toISO, ok := asObject(obj.self.getStr("toISOString", nil)); ok {
 		if toISO, ok := toISO.self.assertCallable(); ok {
 			return toISO(FunctionCall{
 				This: obj,

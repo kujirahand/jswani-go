@@ -8,7 +8,7 @@ func (r *Runtime) builtin_asyncGeneratorFunction(args []Value, proto *Object) *O
 // first, so that an invalid receiver results in a rejected promise rather than an exception.
 func (r *Runtime) asyncGeneratorFromThis(this Value, method string) (*asyncGeneratorObject, *promiseCapability) {
 	pcap := r.newPromiseCapability(r.getPromise())
-	if o, ok := this.(*Object); ok {
+	if o, ok := asObject(this); ok {
 		if gen, ok := o.self.(*asyncGeneratorObject); ok {
 			return gen, pcap
 		}

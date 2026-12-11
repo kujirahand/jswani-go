@@ -991,3 +991,42 @@ e96909d):
   toJSON case and the Object.prototype.toString null/undefined
   swap are killed by Test262; the asString concat case by unit
   tests).
+
+## Value representation stage 3a2: builtin layer, part 2 (issue #37)
+
+The remaining `builtin_*.go` files (typedarrays, bigint, symbol,
+regexp, number, function, date, proxy, math, boolean, error,
+promise, weakmap, set, asyncgenerator): 81 audited sites, 79
+replaced. The assertion-spelling ratchet drops from 535 to 449.
+
+Two deliberate residuals, both single-form assertions that are
+the check itself:
+
+- `bigintproto_toString`: `thisBigIntValue` can return a
+  non-BigInt from an `objectGoReflect` valueOf, and the assertion
+  panic is the current failure behaviour.
+- `regexpproto_stdMatcherAll`: `call.This` is not guaranteed to
+  be an `*Object` (toObject boxes primitives), and the assertion
+  panic is the current failure behaviour. Replacing either needs
+  a semantics decision, not a mechanical rewrite; both sites
+  carry a comment.
+
+One rewrite worth noting: `functionproto_bind`'s length handling
+compared a `valueFloat` against the `_positiveInf` /
+`_negativeInf` / `_negativeZero` sentinels inside a type switch.
+It now compares the `float64` from `asFloat` against
+`math.Inf(+-1)` and `0`. This is equivalent: Go float equality
+makes `case 0` match both signs of zero, exactly as the IEEE
+comparison against `_negativeZero` did. Codex Sol confirmed the
+equivalence in review and reported no findings for this PR.
+
+Results (`just bench`, 16 programs, totals; baseline = after
+stage 3a1):
+
+- jswani allocs/op: 14,390,477 -> 14,390,509 (+32, noise; no
+  benchmark moved by more than 50).
+- Wall-clock goja ratio x1.28 in this run (shared-VM noise).
+- Test262: PASS 39,243 / FAIL 0.
+- Mutation testing: 3 mutants, all killed by the full suite
+  (BigInt Equals int case, Symbol.keyFor ok inversion, Date
+  primitive-to-time int off-by-one).

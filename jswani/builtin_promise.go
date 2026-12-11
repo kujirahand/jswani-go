@@ -94,7 +94,7 @@ func (p *Promise) createResolvingFunctions() (resolve, reject *Object) {
 			if resolution.SameAs(p.val) {
 				return p.reject(r.NewTypeError("Promise self-resolution"))
 			}
-			if obj, ok := resolution.(*Object); ok {
+			if obj, ok := asObject(resolution); ok {
 				var thenAction Value
 				ex := r.vm.try(func() {
 					thenAction = obj.self.getStr("then", nil)
@@ -341,7 +341,7 @@ func (r *Runtime) promiseProto_catch(call FunctionCall) Value {
 }
 
 func (r *Runtime) promiseResolve(c *Object, x Value) *Object {
-	if obj, ok := x.(*Object); ok {
+	if obj, ok := asObject(x); ok {
 		if _, ok := obj.self.(*Promise); ok {
 			xConstructor := nilSafe(obj.self.getStr("constructor", nil))
 			if xConstructor.SameAs(c) {

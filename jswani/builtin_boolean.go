@@ -2,14 +2,15 @@ package jswani
 
 func (r *Runtime) booleanproto_toString(call FunctionCall) Value {
 	var b bool
-	switch o := call.This.(type) {
-	case valueBool:
-		b = bool(o)
+	switch kindOf(call.This) {
+	case kindBool:
+		b, _ = asBool(call.This)
 		goto success
-	case *Object:
+	case kindObject:
+		o, _ := asObject(call.This)
 		if p, ok := o.self.(*primitiveValueObject); ok {
-			if b1, ok := p.pValue.(valueBool); ok {
-				b = bool(b1)
+			if b1, ok := asBool(p.pValue); ok {
+				b = b1
 				goto success
 			}
 		}
@@ -29,13 +30,14 @@ success:
 }
 
 func (r *Runtime) booleanproto_valueOf(call FunctionCall) Value {
-	switch o := call.This.(type) {
-	case valueBool:
-		return o
-	case *Object:
+	switch kindOf(call.This) {
+	case kindBool:
+		return call.This
+	case kindObject:
+		o, _ := asObject(call.This)
 		if p, ok := o.self.(*primitiveValueObject); ok {
-			if b, ok := p.pValue.(valueBool); ok {
-				return b
+			if b, ok := asBool(p.pValue); ok {
+				return valBool(b)
 			}
 		}
 		if o, ok := o.self.(*objectGoReflect); ok {

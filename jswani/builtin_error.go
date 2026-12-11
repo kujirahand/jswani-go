@@ -126,7 +126,7 @@ func (r *Runtime) builtin_Error(args []Value, proto *Object) *Object {
 		obj._putProp("message", args[0].toString(), true, false, true)
 	}
 	if len(args) > 1 && !isUndefinedValue(args[1]) {
-		if options, ok := args[1].(*Object); ok {
+		if options, ok := asObject(args[1]); ok {
 			if options.hasProperty(asciiString("cause")) {
 				obj.defineOwnPropertyStr("cause", PropertyDescriptor{
 					Writable:     FLAG_TRUE,
@@ -153,7 +153,7 @@ func (r *Runtime) builtin_AggregateError(args []Value, proto *Object) *Object {
 	obj._putProp("errors", r.newArrayValues(errors), true, false, true)
 
 	if len(args) > 2 && !isUndefinedValue(args[2]) {
-		if options, ok := args[2].(*Object); ok {
+		if options, ok := asObject(args[2]); ok {
 			if options.hasProperty(asciiString("cause")) {
 				obj.defineOwnPropertyStr("cause", PropertyDescriptor{
 					Writable:     FLAG_TRUE,
@@ -176,7 +176,7 @@ func (r *Runtime) newAggregateErrorErrors(errors []Value) *Object {
 }
 
 func (r *Runtime) error_isError(call FunctionCall) Value {
-	if o, ok := call.Argument(0).(*Object); ok {
+	if o, ok := asObject(call.Argument(0)); ok {
 		if o.self.className() == classError {
 			return valueTrue
 		}

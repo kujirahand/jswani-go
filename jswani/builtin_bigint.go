@@ -71,43 +71,48 @@ func (v *valueBigInt) ToObject(r *Runtime) *Object {
 }
 
 func (v *valueBigInt) SameAs(other Value) bool {
-	if o, ok := other.(*valueBigInt); ok {
+	if o, ok := asBigInt(other); ok {
 		return (*big.Int)(v).Cmp((*big.Int)(o)) == 0
 	}
 	return false
 }
 
 func (v *valueBigInt) Equals(other Value) bool {
-	switch o := other.(type) {
-	case *valueBigInt:
+	switch kindOf(other) {
+	case kindBigInt:
+		o, _ := asBigInt(other)
 		return (*big.Int)(v).Cmp((*big.Int)(o)) == 0
-	case valueInt:
-		return (*big.Int)(v).Cmp(big.NewInt(int64(o))) == 0
-	case valueFloat:
-		if IsInfinity(o) || math.IsNaN(float64(o)) {
+	case kindInt:
+		o, _ := asInt(other)
+		return (*big.Int)(v).Cmp(big.NewInt(o)) == 0
+	case kindFloat:
+		o, _ := asFloat(other)
+		if IsInfinity(other) || math.IsNaN(o) {
 			return false
 		}
-		if f := big.NewFloat(float64(o)); f.IsInt() {
+		if f := big.NewFloat(o); f.IsInt() {
 			i, _ := f.Int(nil)
 			return (*big.Int)(v).Cmp(i) == 0
 		}
 		return false
-	case String:
+	case kindASCII, kindUnicode, kindConcat, kindImported:
+		o, _ := asString(other)
 		bigInt, err := stringToBigInt(o.toTrimmedUTF8())
 		if err != nil {
 			return false
 		}
 		return bigInt.Cmp((*big.Int)(v)) == 0
-	case valueBool:
-		return (*big.Int)(v).Cmp(big.NewInt(o.ToInteger())) == 0
-	case *Object:
+	case kindBool:
+		return (*big.Int)(v).Cmp(big.NewInt(other.ToInteger())) == 0
+	case kindObject:
+		o, _ := asObject(other)
 		return v.Equals(o.toPrimitiveNumber())
 	}
 	return false
 }
 
 func (v *valueBigInt) StrictEquals(other Value) bool {
-	o, ok := other.(*valueBigInt)
+	o, ok := asBigInt(other)
 	if ok {
 		return (*big.Int)(v).Cmp((*big.Int)(o)) == 0
 	}
@@ -155,45 +160,51 @@ func toBigInt(value Value) *valueBigInt {
 	//				2. If n is undefined, throw a SyntaxError exception.
 	//				3. Return n.
 	// Symbol		Throw a TypeError exception.
-	switch prim := value.(type) {
-	case *valueBigInt:
+	switch kindOf(value) {
+	case kindBigInt:
+		prim, _ := asBigInt(value)
 		return prim
-	case String:
+	case kindASCII, kindUnicode, kindConcat, kindImported:
+		prim, _ := asString(value)
 		bigInt, err := stringToBigInt(prim.toTrimmedUTF8())
 		if err != nil {
 			panic(syntaxError(fmt.Sprintf("Cannot convert %s to a BigInt", prim)))
 		}
 		return (*valueBigInt)(bigInt)
-	case valueBool:
-		return (*valueBigInt)(big.NewInt(prim.ToInteger()))
-	case *Symbol:
+	case kindBool:
+		return (*valueBigInt)(big.NewInt(value.ToInteger()))
+	case kindSymbol:
 		panic(typeError("Cannot convert Symbol to a BigInt"))
-	case *Object:
+	case kindObject:
+		prim, _ := asObject(value)
 		return toBigInt(prim.toPrimitiveNumber())
 	default:
-		panic(typeError(fmt.Sprintf("Cannot convert %s to a BigInt", prim)))
+		panic(typeError(fmt.Sprintf("Cannot convert %s to a BigInt", value)))
 	}
 }
 
 func numberToBigInt(v Value) *valueBigInt {
-	switch v := v.(type) {
-	case *valueBigInt:
-		return v
-	case valueInt:
+	switch kindOf(v) {
+	case kindBigInt:
+		b, _ := asBigInt(v)
+		return b
+	case kindInt:
 		return (*valueBigInt)(big.NewInt(v.ToInteger()))
-	case valueFloat:
-		if IsInfinity(v) || math.IsNaN(float64(v)) {
+	case kindFloat:
+		f64, _ := asFloat(v)
+		if IsInfinity(v) || math.IsNaN(f64) {
 			panic(rangeError(fmt.Sprintf("Cannot convert %s to a BigInt", v)))
 		}
-		if f := big.NewFloat(float64(v)); f.IsInt() {
+		if f := big.NewFloat(f64); f.IsInt() {
 			n, _ := f.Int(nil)
 			return (*valueBigInt)(n)
 		}
 		panic(rangeError(fmt.Sprintf("Cannot convert %s to a BigInt", v)))
-	case *Object:
-		prim := v.toPrimitiveNumber()
-		switch prim.(type) {
-		case valueInt, valueFloat:
+	case kindObject:
+		o, _ := asObject(v)
+		prim := o.toPrimitiveNumber()
+		switch kindOf(prim) {
+		case kindInt, kindFloat:
 			return numberToBigInt(prim)
 		default:
 			return toBigInt(prim)
@@ -230,10 +241,11 @@ func stringToBigInt(str string) (*big.Int, error) {
 }
 
 func (r *Runtime) thisBigIntValue(value Value) Value {
-	switch t := value.(type) {
-	case *valueBigInt:
-		return t
-	case *Object:
+	switch kindOf(value) {
+	case kindBigInt:
+		return value
+	case kindObject:
+		t, _ := asObject(value)
 		switch t := t.self.(type) {
 		case *primitiveValueObject:
 			return r.thisBigIntValue(t.pValue)
@@ -251,6 +263,10 @@ func (r *Runtime) bigintproto_valueOf(call FunctionCall) Value {
 }
 
 func (r *Runtime) bigintproto_toString(call FunctionCall) Value {
+	// Stage 3 (issue #37) residual: this assertion is the check itself.
+	// thisBigIntValue can return a non-BigInt from an objectGoReflect
+	// valueOf, and the assertion panic is the current failure behaviour;
+	// an asBigInt ok-form would turn it into a later nil dereference.
 	x := (*big.Int)(r.thisBigIntValue(call.This).(*valueBigInt))
 	radix := call.Argument(0)
 	var radixMV int
@@ -317,8 +333,9 @@ func createBigIntTemplate() *objectTemplate {
 
 func (r *Runtime) builtin_BigInt(call FunctionCall) Value {
 	if len(call.Arguments) > 0 {
-		switch v := call.Argument(0).(type) {
-		case *valueBigInt, valueInt, valueFloat, *Object:
+		v := call.Argument(0)
+		switch kindOf(v) {
+		case kindBigInt, kindInt, kindFloat, kindObject:
 			return numberToBigInt(v)
 		default:
 			return toBigInt(v)

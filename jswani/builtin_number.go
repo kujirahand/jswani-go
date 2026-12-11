@@ -8,10 +8,11 @@ import (
 )
 
 func (r *Runtime) toNumber(v Value) Value {
-	switch t := v.(type) {
-	case valueFloat, valueInt:
+	switch kindOf(v) {
+	case kindFloat, kindInt:
 		return v
-	case *Object:
+	case kindObject:
+		t, _ := asObject(v)
 		switch t := t.self.(type) {
 		case *primitiveValueObject:
 			return r.toNumber(t.pValue)
@@ -33,10 +34,11 @@ func (r *Runtime) numberproto_valueOf(call FunctionCall) Value {
 
 func (r *Runtime) numberproto_toString(call FunctionCall) Value {
 	var numVal Value
-	switch t := call.This.(type) {
-	case valueFloat, valueInt:
-		numVal = t
-	case *Object:
+	switch kindOf(call.This) {
+	case kindFloat, kindInt:
+		numVal = call.This
+	case kindObject:
+		t, _ := asObject(call.This)
 		switch t := t.self.(type) {
 		case *primitiveValueObject:
 			numVal = r.toNumber(t.pValue)
@@ -155,11 +157,12 @@ func (r *Runtime) numberproto_toPrecision(call FunctionCall) Value {
 }
 
 func (r *Runtime) number_isFinite(call FunctionCall) Value {
-	switch arg := call.Argument(0).(type) {
-	case valueInt:
+	arg := call.Argument(0)
+	switch kindOf(arg) {
+	case kindInt:
 		return valueTrue
-	case valueFloat:
-		f := float64(arg)
+	case kindFloat:
+		f, _ := asFloat(arg)
 		return r.toBoolean(!math.IsInf(f, 0) && !math.IsNaN(f))
 	default:
 		return valueFalse
@@ -167,11 +170,12 @@ func (r *Runtime) number_isFinite(call FunctionCall) Value {
 }
 
 func (r *Runtime) number_isInteger(call FunctionCall) Value {
-	switch arg := call.Argument(0).(type) {
-	case valueInt:
+	arg := call.Argument(0)
+	switch kindOf(arg) {
+	case kindInt:
 		return valueTrue
-	case valueFloat:
-		f := float64(arg)
+	case kindFloat:
+		f, _ := asFloat(arg)
 		return r.toBoolean(!math.IsNaN(f) && !math.IsInf(f, 0) && math.Floor(f) == f)
 	default:
 		return valueFalse
@@ -179,7 +183,7 @@ func (r *Runtime) number_isInteger(call FunctionCall) Value {
 }
 
 func (r *Runtime) number_isNaN(call FunctionCall) Value {
-	if f, ok := call.Argument(0).(valueFloat); ok && math.IsNaN(float64(f)) {
+	if f, ok := asFloat(call.Argument(0)); ok && math.IsNaN(f) {
 		return valueTrue
 	}
 	return valueFalse
@@ -187,7 +191,7 @@ func (r *Runtime) number_isNaN(call FunctionCall) Value {
 
 func (r *Runtime) number_isSafeInteger(call FunctionCall) Value {
 	arg := call.Argument(0)
-	if i, ok := arg.(valueInt); ok && i >= -(maxInt-1) && i <= maxInt-1 {
+	if i, ok := asInt(arg); ok && i >= -(maxInt-1) && i <= maxInt-1 {
 		return valueTrue
 	}
 	if isFloatZeroValue(arg) {

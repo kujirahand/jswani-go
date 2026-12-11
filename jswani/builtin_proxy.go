@@ -351,8 +351,8 @@ type ProxyTrapConfig struct {
 
 func (r *Runtime) newProxy(args []Value, proto *Object) *Object {
 	if len(args) >= 2 {
-		if target, ok := args[0].(*Object); ok {
-			if proxyHandler, ok := args[1].(*Object); ok {
+		if target, ok := asObject(args[0]); ok {
+			if proxyHandler, ok := asObject(args[1]); ok {
 				return r.newProxyObject(target, proxyHandler, proto).val
 			}
 		}
@@ -380,8 +380,8 @@ func (r *Runtime) NewProxy(target *Object, nativeHandler *ProxyTrapConfig) Proxy
 
 func (r *Runtime) builtin_proxy_revocable(call FunctionCall) Value {
 	if len(call.Arguments) >= 2 {
-		if target, ok := call.Argument(0).(*Object); ok {
-			if proxyHandler, ok := call.Argument(1).(*Object); ok {
+		if target, ok := asObject(call.Argument(0)); ok {
+			if proxyHandler, ok := asObject(call.Argument(1)); ok {
 				proxy := r.newProxyObject(target, proxyHandler, nil)
 				revoke := r.newNativeFunc(func(FunctionCall) Value {
 					proxy.revoke()
