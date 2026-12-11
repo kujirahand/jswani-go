@@ -68,3 +68,45 @@ go test -bench . -benchmem -run '^$' .
 It is a separate module so the main module depends on neither goja nor
 go-quickjs. The smoke test in that module also checks that all three
 engines produce the same `__result` for every program.
+
+### Selecting engines (Issue #29)
+
+By default all three engines run. Select a subset without writing a
+`-bench` regex, either with the `BENCH_ENGINES` environment variable or
+with the `-bench-engines` flag (the flag wins). Accepted names are
+`jswani`, `goja` and `quickjs` (`go-quickjs` is an alias); an unknown
+name is an error. The smoke test honours the same selection.
+
+```sh
+BENCH_ENGINES=jswani,goja go test -bench . -benchmem -run '^$' .
+go test -bench . -benchmem -run '^$' . -bench-engines=jswani
+```
+
+Note that selection is at run time: the compare module still compiles
+all engines. To measure jswani alone without building the compare
+module at all, use the `./benchmarks` package above.
+
+## CSV output (Issue #29)
+
+`tools/benchcsv` converts `go test -bench` text output into CSV with
+the columns `benchmark,engine,iterations,ns_per_op,b_per_op,allocs_per_op,measured_at,git_revision`,
+so results can be accumulated and compared over time:
+
+```sh
+# jswani only (no compare-module build):
+just bench-csv bench.csv
+# all engines / selected engines:
+just bench-compare-csv bench-compare.csv
+BENCH_ENGINES=jswani,goja just bench-compare-csv bench-compare.csv
+# or by hand:
+go test -bench . -benchmem -run '^$' ./benchmarks | go run ./benchmarks/tools/benchcsv -o bench.csv
+```
+
+Compare two CSV files to spot allocation regressions (rows whose
+`allocs/op` grew by more than the threshold, 5% by default, are
+flagged; add `-fail-on-regression` to exit non-zero):
+
+```sh
+just bench-diff before.csv after.csv
+go run ./benchmarks/tools/benchcsv diff -threshold 10 before.csv after.csv
+```

@@ -372,3 +372,44 @@ PASS
   string literals and the fallback when numeric mode is disabled.
 - Remaining follow-ups (not in this pass): `%=` and other compound
   operators, `let`/`const` slots, and three-address forms.
+
+## Benchmark infrastructure: CSV output and engine selection (2026-12-11, Issue #29)
+
+- New tool `benchmarks/tools/benchcsv` converts `go test -bench`
+  text output (stdin or a file) into CSV with the columns
+  `benchmark,engine,iterations,ns_per_op,b_per_op,allocs_per_op,measured_at,git_revision`.
+  `measured_at` defaults to the conversion time (RFC3339) and
+  `git_revision` to `git rev-parse HEAD`; both can be overridden
+  with `-time` / `-rev`. Non-benchmark lines (`goos:`, `PASS`, ...)
+  are ignored, and sub-benchmark names (`BenchmarkX/jswani-4`) are
+  split into benchmark + engine; top-level benchmarks get the
+  `-engine` value (default `jswani`).
+- The same tool compares two CSV files:
+  `benchcsv diff [-threshold 5] [-fail-on-regression] before.csv after.csv`
+  lists the allocs and ns percent changes per benchmark/engine and
+  flags rows whose allocs grew beyond the threshold.
+- The compare harness now selects engines without a `-bench`
+  regex: the `BENCH_ENGINES` environment variable or the
+  `-bench-engines` flag (flag wins) in `benchmarks/compare`.
+  Accepted names are `jswani`, `goja`, `quickjs` (alias
+  `go-quickjs`); unknown names are an error, duplicates are
+  dropped, and the smoke test follows the same selection.
+  Selection is run-time only — measuring jswani without building
+  the compare module remains the `./benchmarks` package's job.
+- justfile recipes: `just bench-csv [file]`,
+  `just bench-compare-csv [file]` and
+  `just bench-diff <before.csv> <after.csv> [threshold]`.
+- Verified end to end on this VM: the jswani-only CSV contains
+  all 16 benchmarks, `BENCH_ENGINES=jswani,goja` produces
+  32 rows with no quickjs rows, `-bench-engines=quickjs` runs
+  only quickjs, and a self-diff reports 0.0% everywhere.
+  Mutation checks (regression comparison inverted, B/op and
+  allocs/op swapped in the parser, engine filter bypassed) are
+  all caught by the new tests.
+- A Sol review pointed out three defects, all fixed: the file
+  argument must precede no flags in the usage example (Go's flag
+  package stops at the first positional argument), `readCSV` now
+  rejects malformed or missing numeric values with a line number
+  instead of treating them as 0, and conversion now fails when
+  B/op or allocs/op are absent (a run without `-benchmem`)
+  instead of writing 0 for an unmeasured metric.
