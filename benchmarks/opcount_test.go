@@ -38,6 +38,28 @@ func TestOpCounts(t *testing.T) {
 		}
 		counts := jswani.OpCounts()
 
+		// Issue #35 call-path counters: prove the fast construct path
+		// and the slim context switch are actually exercised by the
+		// call-heavy programs (the Issue #34 lesson).
+		newFast, ctxSlim := jswani.CallPathCounts()
+		fmt.Fprintf(&tsv, "%s\t%s\t%d\n", file, "callpath.newFast", newFast)
+		fmt.Fprintf(&tsv, "%s\t%s\t%d\n", file, "callpath.ctxSlim", ctxSlim)
+		switch file {
+		case "binary-trees.js":
+			// 135,854 `new` expressions, all on plain constructors.
+			if newFast < 100000 {
+				t.Errorf("%s: newFast = %d, want >= 100000", file, newFast)
+			}
+			if ctxSlim < 100000 {
+				t.Errorf("%s: ctxSlim = %d, want >= 100000", file, ctxSlim)
+			}
+		case "recursive.js":
+			// 385,894 plain-function calls, all slot-free.
+			if ctxSlim < 300000 {
+				t.Errorf("%s: ctxSlim = %d, want >= 300000", file, ctxSlim)
+			}
+		}
+
 		names := make([]string, 0, len(counts))
 		var sum uint64
 		for n, c := range counts {

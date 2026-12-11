@@ -795,3 +795,72 @@ pc 進行）は実コードで検証し誤検出と確認した（_nOp3 が全
 1 + skip）。Medium 2件（飛ばす位置への分岐、エラー pc /
 profiler の観測可能性）は上記の設計上の不変条件として
 記録する。Test262 は PASS 39,243／FAIL 0 を維持。
+
+## 高速化 第13弾: 関数呼び出しのオーバーヘッド削減（Issue #35）
+
+[English version](benchmarks.md)
+
+着手前のプロファイル（Issue #35 に記録）: Recursive は
+呼び出し 385,894 回/実行で、call＋vmCall＋pushCtx＋_ret＋
+popCtx の入口・出口が CPU の約30%。ただし allocs は
+148/op しかなく、削る対象は確保ではなく固定費。BinaryTrees
+は通常呼び出し 271,718 回に加えて `new` が 135,854 回あり、
+こちらは VM 内で完結せず Go 側 Construct → __call（引数の
+積み直し＋pushTryFrame＋番兵フレーム＋runTryInner のネスト
+実行）を通っていた。
+
+変更は2点:
+
+1. **通常関数専用の VM 内コンストラクタ経路**（`_newCall` /
+   `_newFixup`）。`new` 式の callee が通常関数
+   （`*funcObject`、型アサーションで厳密に判定）の場合だけ、
+   construct() と同じ方法でインスタンスを生成してスタック上
+   に [callee, this, args...] を組み、vmCall と同型の入口で
+   本体に入る。戻り値が Object でない場合にインスタンスを
+   返す規則は、呼び出し側の `_newFixup` が _ret 直後に
+   this スロット（enterFunc 系が決して上書きしない）を見て
+   処理する。class・generator・async・method・native・
+   bound・Proxy と variadic な `new` は従来経路のまま。
+2. **pushCtx の slim 化**。数値スロット状態（fusedTmp /
+   slotGen）を静的に触らないことが確定できる通常関数
+   （Program の `noNumSlots`: numTmpDepth == 0 かつ非
+   dynamic スコープ）では、pushCtx の付け替え・プール操作・
+   slotEpoch 払い出しを省き（`pushCtxSlim`）、popCtx 側も
+   slim フレームではプール処理を省く。saveCtx / restoreCtx
+   は従来どおりで、例外巻き戻しと epoch の単調性は不変。
+
+経路が実際に使われた証拠（opcount のカウンタ、決定的指標）:
+BinaryTrees で newFast = 135,854（全 `new` が fast 経路）、
+ctxSlim = 271,709。Recursive で ctxSlim = 385,891（ほぼ全
+呼び出し）。数値本体を持つコンストラクタや itemCheck
+（数値モード使用）は正しく slim 対象外になる。
+
+壁時計（ベース b2dd4a2 と交互計測・中央値、共有VMのため
+目安）: BinaryTrees は約 -9〜-12%、allocs は 679,456 →
+543,601（-20.0%、コンストラクタ1回あたりちょうど1確保の
+削減＝ __call 経由の余分な確保）。Recursive は約 -3%
+（3ラウンドとも同方向だが小さい。呼び出し側マイクロベンチ
+でも約 -2〜4%で、pushCtx の付け替えは呼び出し固定費の
+一部にすぎないことが分かる）。コンストラクタのマイクロ
+ベンチは約 -15〜-24%。全16本の合計への影響は `just bench`
+の結果を Issue #5 に記録する。
+
+正しさの担保: `jswani/tests/call_fastpath_test.go` に
+意味論テスト32件（戻り値の Object 上書き、prototype の
+差し替え／非オブジェクト時のフォールバック、new.target
+（ネストしたアロー越し含む）、投げるコンストラクタと
+スタックトレース、arguments、class / generator / async /
+native / bound のコンストラクタ、数値関数と通常関数の
+相互・兄弟・再帰呼び出し、slim フレームをまたぐ例外、
+SetMaxCallStackSize での StackOverflow）。ミューテー
+ションテストは5件中4件検出（_newFixup の Object 判定
+除去、newTarget 設定の除去、slim を常に無効化→カウンタ
+で検出、pushCtxSlim の上限チェック除去→タイムアウトで
+検出）。残る1件（noNumSlots の isDynamic 条件の除去）は
+生存したが、dynamic スコープのコードはスロット命令を
+出さず（自前の融合利用は fusedDepthMax に数えられ slim
+対象外になる）、eval されたコードも dynamic として
+コンパイルされるため、保護対象の経路自体に到達できない
+ことを確認したうえで、防御として条件を残した。Codex Sol
+レビューで正確性の指摘なし。Test262 は PASS 39,243／
+FAIL 0 を維持。

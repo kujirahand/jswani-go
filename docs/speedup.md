@@ -356,3 +356,16 @@ docs/benchmarks.md, "Ninth speedup pass (reverted)".
   FannkuchRedux is unaffected (-0.2% of instructions); its
   load fusion is stage 2 of Issue #52.
 - Full record: docs/benchmarks.md, "Twelfth speedup pass".
+
+## Thirteenth speedup pass: function-call overhead (Issue #35)
+
+- `new` on plain functions now enters the constructor body
+  directly in the VM (`_newCall`/`_newFixup`) instead of the
+  Go-side __call route: BinaryTrees improves about -9 to
+  -12% in time and -20.0% in allocations (679,456 ->
+  543,601, one allocation per construction). Plain functions
+  that use no numeric slots also get a slim context push
+  (no fusedTmp/slotGen swap); Recursive improves about -3%
+  (the swap is only part of the per-call fixed cost — the
+  rest is dispatch and the enter sequence itself).
+- Full record: docs/benchmarks.md, "Thirteenth speedup pass".

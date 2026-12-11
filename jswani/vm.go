@@ -61,6 +61,10 @@ type context struct {
 	fusedTmp  []fusedTmpVal
 	slotGen   []uint32
 	slotEpoch uint32
+	// slim marks a frame pushed by pushCtxSlim (Issue #35): the
+	// activation never swapped fusedTmp/slotGen, so popCtx can skip
+	// the spare/pool handling for it.
+	slim bool
 }
 
 type tryFrame struct {
@@ -1084,6 +1088,27 @@ func (vm *vm) pushCtx() {
 	vm.slotEpoch = vm.slotEpochNext
 }
 
+// pushCtxSlim is pushCtx for callees whose Program provably never
+// touches fusedTmp/slotGen (Program.noNumSlots): it performs the same
+// call-stack overflow check and saveCtx, but skips the fusedTmp/slotGen
+// swap, the spare/pool handling and the slot epoch allocation, none of
+// which the callee can observe. saveCtx/restoreCtx are unchanged, so
+// popCtx's pool logic (which only pools slices that differ from the
+// restored context's) and handleThrow's context restoration behave
+// exactly as with a full pushCtx. A nested callee that does use slots
+// performs its own full pushCtx swap on top of the caller's slices.
+func (vm *vm) pushCtxSlim() {
+	if len(vm.callStack) > vm.maxCallStackSize {
+		ex := &StackOverflowError{}
+		ex.stack = vm.captureStack(nil, 0)
+		panic(ex)
+	}
+	vm.callStack = append(vm.callStack, context{})
+	ctx := &vm.callStack[len(vm.callStack)-1]
+	vm.saveCtx(ctx)
+	ctx.slim = true
+}
+
 func (vm *vm) restoreCtx(ctx *context) {
 	vm.prg, vm.stash, vm.privEnv, vm.newTarget, vm.result, vm.pc, vm.sb, vm.args = ctx.prg, ctx.stash, ctx.privEnv, ctx.newTarget, ctx.result, ctx.pc, ctx.sb, ctx.args
 	vm.fusedTmp = ctx.fusedTmp
@@ -1093,6 +1118,18 @@ func (vm *vm) restoreCtx(ctx *context) {
 func (vm *vm) popCtx() {
 	l := len(vm.callStack) - 1
 	ctx := &vm.callStack[l]
+	if ctx.slim {
+		// Slim frame (pushCtxSlim): the finished activation never
+		// swapped fusedTmp/slotGen, so the current slices are the
+		// caller's own and there is nothing to pool. restoreCtx still
+		// runs so all other context fields are restored as usual.
+		vm.restoreCtx(ctx)
+		if ctx.prg != nil {
+			*ctx = context{}
+		}
+		vm.callStack = vm.callStack[:l]
+		return
+	}
 	spare := vm.fusedTmp
 	spareGen := vm.slotGen
 	vm.restoreCtx(ctx)
@@ -5836,6 +5873,77 @@ func (n _new) exec(vm *vm) {
 	ctor := vm.r.toConstructor(obj)
 	vm.stack[sp-1] = ctor(vm.stack[sp:vm.sp], nil)
 	vm.sp = sp
+	vm.pc++
+}
+
+// _newCall is the fast path of _new for plain JavaScript functions
+// (*funcObject): instead of going through the Go-side Construct/__call
+// (argument restacking, try frame, sentinel frame, nested runTryInner),
+// it creates the instance and enters the constructor body directly in
+// the current run loop, like vmCall does for ordinary calls. Any other
+// callee kind (class, generator, async, method, native, bound, proxy,
+// ...) delegates to _new, so its semantics are unchanged.
+//
+// Before: [..., ctor, arg0, ..., argN-1] with vm.sp just past the args.
+// The instance is inserted between ctor and the args, producing
+// [ctor, this, arg0, ...], which is exactly enterFunc's input layout,
+// so no callee/this swap (as in vmCall) is needed here.
+type _newCall uint32
+
+func (n _newCall) exec(vm *vm) {
+	sp := vm.sp - int(n)
+	obj := vm.stack[sp-1]
+	ctorObj, ok := obj.(*Object)
+	if !ok {
+		_new(n).exec(vm)
+		return
+	}
+	f, ok := ctorObj.self.(*funcObject)
+	if !ok {
+		_new(n).exec(vm)
+		return
+	}
+
+	proto := vm.r.getPrototypeFromCtor(ctorObj, nil, vm.r.global.ObjectPrototype)
+	inst := vm.r.newBaseObject(proto, classObject).val
+
+	vm.stack.expand(vm.sp)
+	copy(vm.stack[sp+1:vm.sp+1], vm.stack[sp:vm.sp])
+	vm.stack[sp] = inst
+	vm.sp++
+
+	countNewFast()
+
+	if f.prg.noNumSlots {
+		vm.pushCtxSlim()
+		countCtxSlim()
+	} else {
+		vm.pushCtx()
+	}
+	vm.args = int(n)
+	vm.prg = f.prg
+	vm.stash = f.stash
+	vm.privEnv = f.privEnv
+	vm.newTarget = ctorObj
+	vm.pc = 0
+}
+
+// _newFixup applies the constructor return-value rule after _newCall:
+// if the constructor returned an Object, that is the result of the new
+// expression; otherwise the created instance is. It runs in the caller
+// right after the constructor's _ret, at which point vm.sp is the
+// callee's sb, stack[vm.sp-1] holds the return value and stack[vm.sp]
+// still holds the instance (the `this` slot is never overwritten by the
+// callee's locals). When _newCall delegated to _new, the result is
+// always a *Object, so this instruction is a no-op in that case.
+type _newFixup struct{}
+
+var newFixup _newFixup
+
+func (_newFixup) exec(vm *vm) {
+	if _, ok := vm.stack[vm.sp-1].(*Object); !ok {
+		vm.stack[vm.sp-1] = vm.stack[vm.sp]
+	}
 	vm.pc++
 }
 

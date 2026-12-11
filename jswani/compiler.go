@@ -75,6 +75,14 @@ type Program struct {
 	// slots (Issue #21 PR-2) live above it in the same frame.
 	numTmpDepth int
 
+	// noNumSlots is set for function programs that provably never
+	// touch fusedTmp/slotGen: they contain no numeric-mode or fused
+	// instructions (numTmpDepth == 0) and their scope is not dynamic
+	// (no direct eval, whose separately compiled code could use the
+	// slot state of the enclosing activation). Calls to such functions
+	// may skip the fusedTmp/slotGen swap in pushCtx (Issue #35).
+	noNumSlots bool
+
 	funcName unistring.String
 	src      *file.File
 	srcMap   []srcMapItem

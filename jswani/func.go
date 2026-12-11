@@ -508,6 +508,26 @@ func (f *baseJsFuncObject) vmCall(vm *vm, n int) {
 	vm.stack[vm.sp-n-1], vm.stack[vm.sp-n-2] = vm.stack[vm.sp-n-2], vm.stack[vm.sp-n-1]
 }
 
+// vmCall for plain functions shadows baseJsFuncObject.vmCall: when the
+// callee's Program provably never touches the numeric slot state
+// (Program.noNumSlots), the context switch can use pushCtxSlim and skip
+// the fusedTmp/slotGen swap. All other function kinds keep the full
+// pushCtx via baseJsFuncObject.vmCall.
+func (f *funcObject) vmCall(vm *vm, n int) {
+	if f.prg.noNumSlots {
+		vm.pushCtxSlim()
+		countCtxSlim()
+	} else {
+		vm.pushCtx()
+	}
+	vm.args = n
+	vm.prg = f.prg
+	vm.stash = f.stash
+	vm.privEnv = f.privEnv
+	vm.pc = 0
+	vm.stack[vm.sp-n-1], vm.stack[vm.sp-n-2] = vm.stack[vm.sp-n-2], vm.stack[vm.sp-n-1]
+}
+
 func (f *arrowFuncObject) assertCallable() (func(FunctionCall) Value, bool) {
 	return f.Call, true
 }
