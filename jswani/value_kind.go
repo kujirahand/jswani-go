@@ -133,6 +133,24 @@ func asProp(v Value) (*valueProperty, bool) {
 	return p, ok
 }
 
+// asBigInt succeeds only for a BigInt value.
+func asBigInt(v Value) (*valueBigInt, bool) {
+	b, ok := v.(*valueBigInt)
+	return b, ok
+}
+
+// asSymbol succeeds only for a Symbol value.
+func asSymbol(v Value) (*Symbol, bool) {
+	s, ok := v.(*Symbol)
+	return s, ok
+}
+
+// asBool succeeds only for a Boolean value and returns its Go bool.
+func asBool(v Value) (bool, bool) {
+	b, ok := v.(valueBool)
+	return bool(b), ok
+}
+
 // identical reports representation identity: true only for values that would be
 // bit-identical in the target representation (the tagged struct). It never panics
 // (a plain interface == would for unicodeString, which is a slice).

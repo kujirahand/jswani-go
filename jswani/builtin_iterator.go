@@ -107,7 +107,7 @@ func (r *Runtime) newIteratorHelper(underlying *iteratorRecord, step func() (Val
 func (r *Runtime) getIteratorDirect(obj *Object) *iteratorRecord {
 	var next func(FunctionCall) Value
 	var nextRes func(Value) (Value, bool)
-	if nextObj, ok := obj.self.getStr("next", nil).(*Object); ok {
+	if nextObj, ok := asObject(obj.self.getStr("next", nil)); ok {
 		if call, ok := nextObj.self.assertCallable(); ok {
 			next = call
 			if nf, ok := nextObj.self.(*iteratorNextFunction); ok {
@@ -123,8 +123,8 @@ func (r *Runtime) getIteratorDirect(obj *Object) *iteratorRecord {
 }
 
 func (r *Runtime) getIteratorFlattenable(obj Value, iterateStrings bool) *iteratorRecord {
-	if _, ok := obj.(*Object); !ok {
-		if _, isString := obj.(String); !isString || !iterateStrings {
+	if _, ok := asObject(obj); !ok {
+		if _, isString := asString(obj); !isString || !iterateStrings {
 			panic(r.NewTypeError("%s is not an object", obj.String()))
 		}
 	}
@@ -198,7 +198,7 @@ func (ir *iteratorRecord) callOrClose(f func(FunctionCall) Value, args ...Value)
 }
 
 func (r *Runtime) thisIteratorObject(call FunctionCall, method string) *Object {
-	if obj, ok := call.This.(*Object); ok {
+	if obj, ok := asObject(call.This); ok {
 		return obj
 	}
 	panic(r.NewTypeError("Method Iterator.prototype.%s called on incompatible receiver %s", method, call.This.String()))
@@ -209,7 +209,7 @@ func (r *Runtime) thisIteratorObject(call FunctionCall, method string) *Object {
 func (r *Runtime) iteratorWithCallback(call FunctionCall, method string) (*iteratorRecord, func(FunctionCall) Value) {
 	thisObj := r.thisIteratorObject(call, method)
 	arg := call.Argument(0)
-	if obj, ok := arg.(*Object); ok {
+	if obj, ok := asObject(arg); ok {
 		if callback, ok := obj.self.assertCallable(); ok {
 			return r.getIteratorDirect(thisObj), callback
 		}
@@ -429,7 +429,7 @@ func (r *Runtime) iteratorProto_find(call FunctionCall) Value {
 }
 
 func (r *Runtime) iteratorHelperProto_next(call FunctionCall) Value {
-	if obj, ok := call.This.(*Object); ok {
+	if obj, ok := asObject(call.This); ok {
 		if h, ok := obj.self.(*iteratorHelperObject); ok {
 			return h.next()
 		}
@@ -438,7 +438,7 @@ func (r *Runtime) iteratorHelperProto_next(call FunctionCall) Value {
 }
 
 func (r *Runtime) iteratorHelperProto_return(call FunctionCall) Value {
-	if obj, ok := call.This.(*Object); ok {
+	if obj, ok := asObject(call.This); ok {
 		if h, ok := obj.self.(*iteratorHelperObject); ok {
 			return h._return()
 		}
@@ -447,7 +447,7 @@ func (r *Runtime) iteratorHelperProto_return(call FunctionCall) Value {
 }
 
 func (r *Runtime) wrapForValidIteratorProto_next(call FunctionCall) Value {
-	if obj, ok := call.This.(*Object); ok {
+	if obj, ok := asObject(call.This); ok {
 		if w, ok := obj.self.(*wrapForValidIteratorObject); ok {
 			if w.iterated.next == nil {
 				panic(r.NewTypeError("iterator.next is missing or not a function"))
@@ -459,7 +459,7 @@ func (r *Runtime) wrapForValidIteratorProto_next(call FunctionCall) Value {
 }
 
 func (r *Runtime) wrapForValidIteratorProto_return(call FunctionCall) Value {
-	if obj, ok := call.This.(*Object); ok {
+	if obj, ok := asObject(call.This); ok {
 		if w, ok := obj.self.(*wrapForValidIteratorObject); ok {
 			iter := w.iterated.iterator
 			if method := toMethod(iter.self.getStr("return", nil)); method != nil {
@@ -494,7 +494,7 @@ func (r *Runtime) iterator_concat(call FunctionCall) Value {
 	}
 	iterables := make([]iterable, len(call.Arguments))
 	for i, item := range call.Arguments {
-		obj, ok := item.(*Object)
+		obj, ok := asObject(item)
 		if !ok {
 			panic(r.NewTypeError("%s is not an object", item.String()))
 		}
@@ -516,7 +516,7 @@ func (r *Runtime) iterator_concat(call FunctionCall) Value {
 				item := iterables[0]
 				iterables[0] = iterable{}
 				iterables = iterables[1:]
-				iter, ok := item.openMethod(FunctionCall{This: item.obj}).(*Object)
+				iter, ok := asObject(item.openMethod(FunctionCall{This: item.obj}))
 				if !ok {
 					panic(r.NewTypeError("Result of the Symbol.iterator method is not an object"))
 				}
@@ -550,13 +550,13 @@ func (r *Runtime) getIteratorZipOptions(arg Value) (mode iteratorZipMode, paddin
 	if isUndefinedValue(arg) {
 		return
 	}
-	options, ok := arg.(*Object)
+	options, ok := asObject(arg)
 	if !ok {
 		panic(r.NewTypeError("Options must be an object"))
 	}
 	m := options.self.getStr("mode", nil)
 	if !isEmptyValue(m) && !isUndefinedValue(m) {
-		s, ok := m.(String)
+		s, ok := asString(m)
 		if !ok {
 			panic(r.NewTypeError("Invalid zip mode"))
 		}
@@ -572,7 +572,7 @@ func (r *Runtime) getIteratorZipOptions(arg Value) (mode iteratorZipMode, paddin
 	}
 	if mode == iteratorZipLongest {
 		if p := options.self.getStr("padding", nil); !isEmptyValue(p) && !isUndefinedValue(p) {
-			if padding, ok = p.(*Object); !ok {
+			if padding, ok = asObject(p); !ok {
 				panic(r.NewTypeError("Padding must be an object"))
 			}
 		}
@@ -649,7 +649,7 @@ func (r *Runtime) iteratorZip(iters []*iteratorRecord, mode iteratorZipMode, pad
 }
 
 func (r *Runtime) iterator_zip(call FunctionCall) Value {
-	iterables, ok := call.Argument(0).(*Object)
+	iterables, ok := asObject(call.Argument(0))
 	if !ok {
 		panic(r.NewTypeError("%s is not an object", call.Argument(0).String()))
 	}
@@ -702,7 +702,7 @@ func (r *Runtime) iterator_zip(call FunctionCall) Value {
 }
 
 func (r *Runtime) iterator_zipKeyed(call FunctionCall) Value {
-	iterables, ok := call.Argument(0).(*Object)
+	iterables, ok := asObject(call.Argument(0))
 	if !ok {
 		panic(r.NewTypeError("%s is not an object", call.Argument(0).String()))
 	}
@@ -757,7 +757,7 @@ func (r *Runtime) builtin_newIterator(_ []Value, newTarget *Object) *Object {
 // setterThatIgnoresPrototypeProperties implements SetterThatIgnoresPrototypeProperties. It is used by the
 // accessors on Iterator.prototype, which are accessors only for web compatibility.
 func (r *Runtime) setterThatIgnoresPrototypeProperties(this Value, home *Object, homeName string, p Value, v Value) {
-	obj, ok := this.(*Object)
+	obj, ok := asObject(this)
 	if !ok {
 		panic(r.NewTypeError("%s setter called on incompatible receiver %s", homeName, this.String()))
 	}

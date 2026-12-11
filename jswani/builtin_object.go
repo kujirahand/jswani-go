@@ -35,7 +35,7 @@ func (r *Runtime) valuePropToDescriptorObject(desc Value) Value {
 	var writable, configurable, enumerable, accessor bool
 	var get, set *Object
 	var value Value
-	if v, ok := desc.(*valueProperty); ok {
+	if v, ok := asProp(desc); ok {
 		writable = v.writable
 		configurable = v.configurable
 		enumerable = v.enumerable
@@ -160,7 +160,7 @@ func (r *Runtime) toValueProp(v Value) *valueProperty {
 }
 
 func (r *Runtime) toPropertyDescriptor(v Value) (ret PropertyDescriptor) {
-	if o, ok := v.(*Object); ok {
+	if o, ok := asObject(v); ok {
 		descr := o.self
 
 		// Save the original descriptor for reference
@@ -224,7 +224,7 @@ func (r *Runtime) _defineProperties(o *Object, p Value) {
 func (r *Runtime) object_create(call FunctionCall) Value {
 	var proto *Object
 	if arg := call.Argument(0); !isNullValue(arg) {
-		if o, ok := arg.(*Object); ok {
+		if o, ok := asObject(arg); ok {
 			proto = o
 		} else {
 			r.typeErrorResult(true, "Object prototype may only be an Object or null: %s", arg.String())
@@ -240,7 +240,7 @@ func (r *Runtime) object_create(call FunctionCall) Value {
 }
 
 func (r *Runtime) object_defineProperty(call FunctionCall) (ret Value) {
-	if obj, ok := call.Argument(0).(*Object); ok {
+	if obj, ok := asObject(call.Argument(0)); ok {
 		descr := r.toPropertyDescriptor(call.Argument(2))
 		obj.defineOwnProperty(toPropertyKey(call.Argument(1)), descr, true)
 		ret = call.Argument(0)
@@ -259,14 +259,14 @@ func (r *Runtime) object_defineProperties(call FunctionCall) Value {
 func (r *Runtime) object_seal(call FunctionCall) Value {
 	// ES6
 	arg := call.Argument(0)
-	if obj, ok := arg.(*Object); ok {
+	if obj, ok := asObject(arg); ok {
 		obj.self.preventExtensions(true)
 		descr := PropertyDescriptor{
 			Configurable: FLAG_FALSE,
 		}
 
 		for item, next := obj.self.iterateKeys()(); next != nil; item, next = next() {
-			if prop, ok := item.value.(*valueProperty); ok {
+			if prop, ok := asProp(item.value); ok {
 				prop.configurable = false
 			} else {
 				obj.defineOwnProperty(item.name, descr, true)
@@ -280,7 +280,7 @@ func (r *Runtime) object_seal(call FunctionCall) Value {
 
 func (r *Runtime) object_freeze(call FunctionCall) Value {
 	arg := call.Argument(0)
-	if obj, ok := arg.(*Object); ok {
+	if obj, ok := asObject(arg); ok {
 		obj.self.preventExtensions(true)
 
 		for item, next := obj.self.iterateKeys()(); next != nil; item, next = next() {
@@ -288,7 +288,7 @@ func (r *Runtime) object_freeze(call FunctionCall) Value {
 			descr := PropertyDescriptor{
 				Configurable: FLAG_FALSE,
 			}
-			if prop, ok := prop.(*valueProperty); ok && prop.accessor {
+			if prop, ok := asProp(prop); ok && prop.accessor {
 				// no-op
 			} else {
 				descr.Writable = FLAG_FALSE
@@ -304,14 +304,14 @@ func (r *Runtime) object_freeze(call FunctionCall) Value {
 
 func (r *Runtime) object_preventExtensions(call FunctionCall) (ret Value) {
 	arg := call.Argument(0)
-	if obj, ok := arg.(*Object); ok {
+	if obj, ok := asObject(arg); ok {
 		obj.self.preventExtensions(true)
 	}
 	return arg
 }
 
 func (r *Runtime) object_isSealed(call FunctionCall) Value {
-	if obj, ok := call.Argument(0).(*Object); ok {
+	if obj, ok := asObject(call.Argument(0)); ok {
 		if obj.self.isExtensible() {
 			return valueFalse
 		}
@@ -325,7 +325,7 @@ func (r *Runtime) object_isSealed(call FunctionCall) Value {
 			} else {
 				prop = item.value
 			}
-			if prop, ok := prop.(*valueProperty); ok {
+			if prop, ok := asProp(prop); ok {
 				if prop.configurable {
 					return valueFalse
 				}
@@ -338,7 +338,7 @@ func (r *Runtime) object_isSealed(call FunctionCall) Value {
 }
 
 func (r *Runtime) object_isFrozen(call FunctionCall) Value {
-	if obj, ok := call.Argument(0).(*Object); ok {
+	if obj, ok := asObject(call.Argument(0)); ok {
 		if obj.self.isExtensible() {
 			return valueFalse
 		}
@@ -352,7 +352,7 @@ func (r *Runtime) object_isFrozen(call FunctionCall) Value {
 			} else {
 				prop = item.value
 			}
-			if prop, ok := prop.(*valueProperty); ok {
+			if prop, ok := asProp(prop); ok {
 				if prop.configurable || !isEmptyValue(prop.value) && prop.writable {
 					return valueFalse
 				}
@@ -365,7 +365,7 @@ func (r *Runtime) object_isFrozen(call FunctionCall) Value {
 }
 
 func (r *Runtime) object_isExtensible(call FunctionCall) Value {
-	if obj, ok := call.Argument(0).(*Object); ok {
+	if obj, ok := asObject(call.Argument(0)); ok {
 		if obj.self.isExtensible() {
 			return valueTrue
 		}
@@ -418,7 +418,7 @@ func (r *Runtime) objectproto_hasOwnProperty(call FunctionCall) Value {
 }
 
 func (r *Runtime) objectproto_isPrototypeOf(call FunctionCall) Value {
-	if v, ok := call.Argument(0).(*Object); ok {
+	if v, ok := asObject(call.Argument(0)); ok {
 		o := call.This.ToObject(r)
 		for {
 			v = v.self.proto()
@@ -440,7 +440,7 @@ func (r *Runtime) objectproto_propertyIsEnumerable(call FunctionCall) Value {
 	if isEmptyValue(pv) {
 		return valueFalse
 	}
-	if prop, ok := pv.(*valueProperty); ok {
+	if prop, ok := asProp(pv); ok {
 		if !prop.enumerable {
 			return valueFalse
 		}
@@ -449,13 +449,13 @@ func (r *Runtime) objectproto_propertyIsEnumerable(call FunctionCall) Value {
 }
 
 func (r *Runtime) objectproto_toString(call FunctionCall) Value {
-	switch o := call.This.(type) {
-	case valueNull:
+	switch kindOf(call.This) {
+	case kindNull:
 		return stringObjectNull
-	case valueUndefined:
+	case kindUndefined:
 		return stringObjectUndefined
 	default:
-		obj := o.ToObject(r)
+		obj := call.This.ToObject(r)
 		if o, ok := obj.self.(*objectGoReflect); ok {
 			if toString := o.toString; toString != nil {
 				return toString()
@@ -468,7 +468,7 @@ func (r *Runtime) objectproto_toString(call FunctionCall) Value {
 			clsName = obj.self.className()
 		}
 		if tag := obj.self.getSym(SymToStringTag, nil); !isEmptyValue(tag) {
-			if str, ok := tag.(String); ok {
+			if str, ok := asString(tag); ok {
 				clsName = str.String()
 			}
 		}
@@ -496,13 +496,13 @@ func (r *Runtime) setObjectProto(o, arg Value) {
 	r.checkObjectCoercible(o)
 	var proto *Object
 	if !isNullValue(arg) {
-		if obj, ok := arg.(*Object); ok {
+		if obj, ok := asObject(arg); ok {
 			proto = obj
 		} else {
 			return
 		}
 	}
-	if o, ok := o.(*Object); ok {
+	if o, ok := asObject(o); ok {
 		o.self.setProto(proto, true)
 	}
 }
@@ -536,7 +536,7 @@ func (r *Runtime) lookupLegacyAccessor(call FunctionCall, setter bool) Value {
 	key := toPropertyKey(call.Argument(0))
 	for o != nil {
 		if prop := o.getOwnProp(key); !isEmptyValue(prop) {
-			if prop, ok := prop.(*valueProperty); ok && prop.accessor {
+			if prop, ok := asProp(prop); ok && prop.accessor {
 				f := prop.getterFunc
 				if setter {
 					f = prop.setterFunc
@@ -594,7 +594,7 @@ func (r *Runtime) object_is(call FunctionCall) Value {
 
 func (r *Runtime) toProto(proto Value) *Object {
 	if !isNullValue(proto) {
-		if obj, ok := proto.(*Object); ok {
+		if obj, ok := asObject(proto); ok {
 			return obj
 		} else {
 			panic(r.NewTypeError("Object prototype may only be an Object or null: %s", proto))
@@ -607,7 +607,7 @@ func (r *Runtime) object_setPrototypeOf(call FunctionCall) Value {
 	o := call.Argument(0)
 	r.checkObjectCoercible(o)
 	proto := r.toProto(call.Argument(1))
-	if o, ok := o.(*Object); ok {
+	if o, ok := asObject(o); ok {
 		o.self.setProto(proto, true)
 	}
 
@@ -649,7 +649,7 @@ func (r *Runtime) groupBy(items, callback Value, propertyKeys bool) (keys []Valu
 		key := fn(FunctionCall{This: _undefined, Arguments: []Value{value, intToValue(k)}})
 		if propertyKeys {
 			key = toPropertyKey(key)
-			if _, ok := key.(*Symbol); !ok {
+			if _, ok := asSymbol(key); !ok {
 				// make sure equal keys (e.g. 1 and "1") end up in the same group
 				key = key.toString()
 			}

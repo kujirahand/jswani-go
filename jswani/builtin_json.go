@@ -140,7 +140,7 @@ func (r *Runtime) builtinJSON_decodeArray(d *json.Decoder) (*Object, error) {
 func (r *Runtime) builtinJSON_reviveWalk(reviver func(FunctionCall) Value, holder *Object, name Value) Value {
 	value := nilSafe(holder.get(name, nil))
 
-	if object, ok := value.(*Object); ok {
+	if object, ok := asObject(value); ok {
 		if isArray(object) {
 			length := toLength(object.self.getStr("length", nil))
 			for index := int64(0); index < length; index++ {
@@ -185,7 +185,7 @@ func (r *Runtime) builtinJSON_stringify(call FunctionCall) Value {
 		allAscii: true,
 	}
 
-	replacer, _ := call.Argument(1).(*Object)
+	replacer, _ := asObject(call.Argument(1))
 	if replacer != nil {
 		if isArray(replacer) {
 			length := toLength(replacer.self.getStr("length", nil))
@@ -195,10 +195,11 @@ func (r *Runtime) builtinJSON_stringify(call FunctionCall) Value {
 			for index := range propertyList {
 				var name string
 				value := replacer.self.getIdx(valueInt(int64(index)), nil)
-				switch v := value.(type) {
-				case valueFloat, valueInt, String:
+				switch kindOf(value) {
+				case kindFloat, kindInt, kindASCII, kindUnicode, kindConcat, kindImported:
 					name = value.String()
-				case *Object:
+				case kindObject:
+					v, _ := asObject(value)
 					switch v.self.className() {
 					case classNumber, classString:
 						name = value.String()
@@ -221,11 +222,11 @@ func (r *Runtime) builtinJSON_stringify(call FunctionCall) Value {
 		}
 	}
 	if spaceValue := call.Argument(2); !isUndefinedValue(spaceValue) {
-		if o, ok := spaceValue.(*Object); ok {
+		if o, ok := asObject(spaceValue); ok {
 			switch oImpl := o.self.(type) {
 			case *primitiveValueObject:
-				switch oImpl.pValue.(type) {
-				case valueInt, valueFloat:
+				switch kindOf(oImpl.pValue) {
+				case kindInt, kindFloat:
 					spaceValue = o.ToNumber()
 				}
 			case *stringObject:
@@ -234,10 +235,10 @@ func (r *Runtime) builtinJSON_stringify(call FunctionCall) Value {
 		}
 		isNum := false
 		var num int64
-		if i, ok := spaceValue.(valueInt); ok {
-			num = int64(i)
+		if i, ok := asInt(spaceValue); ok {
+			num = i
 			isNum = true
-		} else if f, ok := spaceValue.(valueFloat); ok {
+		} else if f, ok := asFloat(spaceValue); ok {
 			num = int64(f)
 			isNum = true
 		}
@@ -249,7 +250,7 @@ func (r *Runtime) builtinJSON_stringify(call FunctionCall) Value {
 				ctx.gap = strings.Repeat(" ", int(num))
 			}
 		} else {
-			if s, ok := spaceValue.(String); ok {
+			if s, ok := asString(spaceValue); ok {
 				str := s.String()
 				if len(str) > 10 {
 					ctx.gap = str[:10]
@@ -281,9 +282,9 @@ func (ctx *_builtinJSON_stringifyContext) do(v Value) bool {
 func (ctx *_builtinJSON_stringifyContext) str(key Value, holder *Object) bool {
 	value := nilSafe(holder.get(key, nil))
 
-	switch value.(type) {
-	case *Object, *valueBigInt:
-		if toJSON, ok := ctx.r.getVStr(value, "toJSON").(*Object); ok {
+	switch kindOf(value) {
+	case kindObject, kindBigInt:
+		if toJSON, ok := asObject(ctx.r.getVStr(value, "toJSON")); ok {
 			if c, ok := toJSON.self.assertCallable(); ok {
 				value = c(FunctionCall{
 					This:      value,
@@ -300,14 +301,14 @@ func (ctx *_builtinJSON_stringifyContext) str(key Value, holder *Object) bool {
 		})
 	}
 
-	if o, ok := value.(*Object); ok {
+	if o, ok := asObject(value); ok {
 		switch o1 := o.self.(type) {
 		case *primitiveValueObject:
-			switch pValue := o1.pValue.(type) {
-			case valueInt, valueFloat:
+			switch kindOf(o1.pValue) {
+			case kindInt, kindFloat:
 				value = o.ToNumber()
 			default:
-				value = pValue
+				value = o1.pValue
 			}
 		case *stringObject:
 			value = o.toString()
@@ -342,6 +343,12 @@ func (ctx *_builtinJSON_stringifyContext) str(key Value, holder *Object) bool {
 		}
 	}
 
+	// Stage 3 (issue #37) residual: this switch deliberately keeps the type
+	// switch form. The kindOf + asString form measured +75,009 allocs/op on
+	// the JSON benchmark: asString returns a String interface value through a
+	// non-inlined function boundary, which boxes every string value on the
+	// heap, while the type switch keeps it stack-local. Revisit at stage 6,
+	// when String becomes a struct sharing the Value representation.
 	switch value1 := value.(type) {
 	case valueBool:
 		if value1 {
@@ -538,9 +545,9 @@ func (r *Runtime) builtinJSON_rawJSON(call FunctionCall) Value {
 	arg := call.Argument(0)
 
 	var jsonString String
-	switch dd := arg.(type) {
-	case String:
-		jsonString = dd
+	switch kindOf(arg) {
+	case kindASCII, kindUnicode, kindConcat, kindImported:
+		jsonString, _ = asString(arg)
 		if jsonString.Length() == 0 {
 			panic(r.newSyntaxError("\"\" is unacceptable as raw JSON"))
 		}
@@ -554,9 +561,9 @@ func (r *Runtime) builtinJSON_rawJSON(call FunctionCall) Value {
 		if !json.Valid([]byte(jsonString.String())) {
 			panic(r.newSyntaxError("\"" + arg.String() + "\" is not a valid JSON"))
 		}
-	case valueBool, valueInt, *valueBigInt, valueFloat, valueNull:
-		jsonString = dd.toString()
-	case *Symbol:
+	case kindBool, kindInt, kindBigInt, kindFloat, kindNull:
+		jsonString = arg.toString()
+	case kindSymbol:
 		panic(r.NewTypeError("Cannot convert a Symbol value to a string"))
 	default:
 		panic(r.newSyntaxError(arg.String() + " is not a valid JSON"))
@@ -570,7 +577,7 @@ func (r *Runtime) builtinJSON_rawJSON(call FunctionCall) Value {
 
 func (r *Runtime) builtinJSON_isRawJSON(call FunctionCall) Value {
 	arg := call.Argument(0)
-	if o, ok := arg.(*Object); ok {
+	if o, ok := asObject(arg); ok {
 		if o.self.className() == classRawJSON {
 			return valueTrue
 		}

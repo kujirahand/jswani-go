@@ -181,3 +181,26 @@ func joinHits(hs []guardHit) string {
 	}
 	return strings.Join(parts, "\n  ")
 }
+
+// Stage 3 of issue #37 replaces type switches and type assertions on Value
+// with the stage-1 accessors (asObject, asInt, asFloat, asString, asProp,
+// asBigInt, asSymbol, asBool) and kindOf. reValueAssert matches the assertion
+// spellings that operate on representation types. This is a line-based
+// ratchet like the stage-2 guards above: it counts every spelling in the
+// non-test sources (including the accessors' own bodies in value_kind.go and
+// the stage-5 files vm.go / vm_numeric.go) and caps the total. The cap is
+// monotonic: each stage-3 PR lowers it, and it must never be raised.
+var reValueAssert = regexp.MustCompile(`\.\((?:type|\*?Object|valueInt|valueFloat|\*?valueProperty|\*?valueBigInt|\*?Symbol|valueBool|String|valueUndefined|valueNull|asciiString|unicodeString|\*?concatString|\*?importedString|\*?mappedProperty|\*?yieldMarker|valueUnresolved)\)`)
+
+const maxValueAssertions = 535
+
+func TestReprGuardValueAssertions(t *testing.T) {
+	total := 0
+	scanSources(t, func(file string, n int, line string) {
+		total += len(reValueAssert.FindAllString(line, -1))
+	})
+	if total > maxValueAssertions {
+		t.Errorf("%d type switches/assertions on representation types (cap %d); use the stage-1 accessors (asObject / asInt / asFloat / asString / asProp / asBigInt / asSymbol / asBool) and kindOf instead",
+			total, maxValueAssertions)
+	}
+}
