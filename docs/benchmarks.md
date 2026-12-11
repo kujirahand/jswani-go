@@ -583,3 +583,54 @@ not registered; nil-shape links register and later miss when
 they demote), a concurrent-Runtimes race test, and mutation
 checks (dropping the link shape check or the dictionary-mode
 check is caught). Test262 stays at PASS 39,243 / FAIL 0.
+
+## Eleventh speedup pass, part 1: toPropertyKey fast path (Issue #36, PR-1)
+
+`toPropertyKey` used to call `key.ToString()` unconditionally.
+For the primitive types whose `ToString()` returns the receiver
+unchanged (`valueInt`, `valueFloat`, `valueBool`, `valueNull`,
+`valueUndefined`, `*valueBigInt`, `*Symbol`, `asciiString`,
+`unicodeString`, `*importedString`), that call threw away the
+already-boxed `Value` and re-converted the concrete value into
+an interface, allocating a new box for every integer outside
+Go's interface cache range (-256..1023). Profiling had put
+51.4% of NSieve's allocations on this path. The function now
+returns its argument unchanged for those types and falls back
+to `ToString()` for everything else, including `*Object` (goes
+through toPrimitive) and `*concatString` (whose `ToString()`
+may return its left operand rather than itself, so it is
+deliberately excluded). Semantics do not change: the result is
+the same value as before, and the property accessors
+(get/set/setOwn/getOwnProp/defineOwnProperty) already dispatch
+on it by type — `valueInt` to the index path, `*Symbol` to the
+symbol path, anything else through `.string()`. All call sites
+were audited (VM instructions, `builtin_object.go`,
+`builtin_reflect.go`, `groupBy`) and none relies on the result
+being a different value than what `ToString()` returned before.
+
+Measured against main (fedadee), `-benchmem -benchtime=5x`,
+two rounds each (allocations are deterministic and identical
+across rounds; wall clock on this shared VM is noisy):
+
+- NSieve: 2,060,459 → 1,139,453 allocs/op (-44.7%),
+  49,184,976 → 41,783,936 B/op (-15.0%). The remaining
+  allocations are dominated by value creation (`intToValue`),
+  which is a separate path.
+- ArrayOps: 2,959,899 → 2,948,114 allocs/op (-0.4%). This
+  suite's keys mostly hit other paths, so PR-1 barely moves
+  it; the append guard (PR-2) is the part aimed at ArrayOps.
+
+Correctness work: 11 semantic test groups in
+`jswani/tests/topropertykey_test.go` (large indices beyond the
+cache range, the 2^32-1 array-index boundary, 1.0 / -0 / 1.5
+float keys, Symbol and BigInt keys, object keys via the old
+fallback, Reflect / defineProperty / computed keys). Mutation
+checks: removing the fast path restores NSieve allocations to
+2,060,472 (caught by the allocation measurement; the semantic
+tests pass either way, as they must if semantics are truly
+unchanged), dropping `valueInt` alone also restores the full
+baseline, and adding `*Object` to the fast path is caught by
+the object-key test. Adding `*concatString` survived the
+tests — the exclusion is kept anyway because its `ToString()`
+is not an unconditional self-return and the cost of excluding
+it is negligible. Test262 stays at PASS 39,243 / FAIL 0.

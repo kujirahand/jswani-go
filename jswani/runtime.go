@@ -2814,7 +2814,19 @@ func createDataPropertyOrThrow(o *Object, p Value, v Value) {
 	}, true)
 }
 
+// toPropertyKey returns key itself for primitive types whose ToString() already returns the receiver unchanged.
+// Calling ToString() on those through the interface converts the concrete value back into a Value, which
+// allocates a new box for integers outside the interface cache (e.g. large array indices). Returning the
+// argument avoids that without changing semantics: the result is the same value as before, and the property
+// accessors (get/set/setOwn/getOwnProp/defineOwnProperty) already dispatch on it by type (valueInt -> index
+// path, *Symbol -> symbol path, anything else -> .string()).
+// *concatString is deliberately excluded: its ToString() may return its left operand rather than itself.
 func toPropertyKey(key Value) Value {
+	switch key.(type) {
+	case valueInt, valueFloat, valueBool, valueNull, valueUndefined, *valueBigInt, *Symbol,
+		asciiString, unicodeString, *importedString:
+		return key
+	}
 	return key.ToString()
 }
 
