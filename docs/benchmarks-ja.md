@@ -1061,3 +1061,23 @@ Codex Sol が見つけて本PRで修正した実際の落とし穴が1件ある�
 - 時間の goja 比は今回の実行で x1.33（共有VMのノイズ）
 - Test262: PASS 39,243 / FAIL 0
 - Codex Sol レビュー: Low 指摘1件（上記 _pushArrayItem のパニック型。アサーション残置で対応）、他の指摘なし
+
+## 値表現の段階5b: VM ホットパスの暗黙変換の明示化（Issue #37）
+
+段階5の後半。vm.go / vm_numeric.go の暗黙変換が対象。監査125件（vm.go 120件、vm_numeric.go 5件。段階4監査からは2件減った。段階5a で cmp の identical() 呼び出し側を書き換えたため）のうち110件を、恒等変換である構築子（valObj 63件、valStr 23件、valBig 21件、valProp 2件、valSym 1件）で包んだ。段階4と同じ監査駆動の決定的書き換えである。これで両ファイルの段階5監査は完了した。
+
+残置（15件、理由つき）:
+- 構築子自身の本体（3件）: intToValue / floatToValue の return。valInt は intToValue、valFloat は floatToValue そのものであるため、包むと再帰するか正規化が二重になる
+- 非正規化の表現値を意図的に生む箇所（6件）: _neg / negValue / _inc / _dec は非正規化の valueInt / valueFloat を作る（例: float の 5.0 をインクリメントした後の valueFloat(6.0)、符号反転で生じる -0 や非標準 NaN）。valInt / valFloat で包むと正規化（int 化、-0 と NaN の標準化）が起き、生成される値の動的型と同一性が変わる
+- 段階1に構築子がない箇所（6件）: valueUnresolved の複合リテラル（2件）、*yieldMarker（3件）、*mappedProperty（1件）。表現型自身を書き換える段階6で、段階4の value.go / object_gomap_reflect.go の残置とまとめて解消される想定。nil → Value の515件も段階6への引き継ぎのまま
+
+ミューテーションテスト: 包んだ箇所への mutant 3件（valBig の return を undefined に置換、グローバルオブジェクトの valObj を nil に置換、_typeof の valStr を別の文字列に置換）は全てユニットテストで検出した。
+
+結果（`just bench`、全16本の合計。基準線は段階5a完了後）:
+
+- jswani の allocs/op: 14,360,571 → 14,360,583（合計 +12。ベンチ単体の変動は最大16で両方向あり、ノイズの範囲。ホットパス対象の5ベンチは完全一致で不変）
+- 時間の goja 比は今回の実行で x1.24（共有VMのノイズ）
+- Test262: PASS 39,243 / FAIL 0
+- Codex Sol レビュー: 指摘なし
+
+本PRで段階5は完了。#37 の残りは、段階6（表現の反転そのもの）にはユーザーの判断 D1（公開 API の非互換の受け入れ）と D2（2-E の16Bレイアウトか、2-C の24Bへのフォールバックか）が必要で、その後に段階7（後片付け）がある。

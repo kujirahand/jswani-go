@@ -1323,3 +1323,53 @@ complete, main 9d9f693):
 - Codex Sol review: one Low finding (the _pushArrayItem panic
   type above; addressed by keeping the assertion), no other
   findings.
+
+## Value representation stage 5b: implicit conversions in the VM hot path (issue #37)
+
+The second half of stage 5: implicit concrete-type -> Value
+conversions in vm.go / vm_numeric.go. Of the 125 audited sites
+(vm.go 120, vm_numeric.go 5; the count dropped by 2 from the
+stage-4 audit because stage 5a rewrote the cmp() identical()
+call sites), 110 were wrapped with the identity constructors
+(valObj 63, valStr 23, valBig 21, valProp 2, valSym 1) using the
+same audit-driven deterministic rewrite as stage 4. The stage-5
+audit is now exhausted for both files.
+
+Left in place, with reasons (15 sites):
+- The constructors' own bodies: intToValue / floatToValue returns
+  (3 sites). valInt is intToValue and valFloat is floatToValue,
+  so wrapping would recurse or duplicate the normalization.
+- Raw representation producers (6 sites): _neg / negValue /
+  _inc / _dec deliberately produce unnormalized valueInt /
+  valueFloat results (e.g. valueFloat(6.0) after incrementing a
+  float 5.0, a -0 or a non-canonical NaN from negation).
+  valInt / valFloat would normalize (int conversion, -0 and NaN
+  canonicalization) and change the dynamic type and identity of
+  the produced value.
+- No stage-1 constructor exists (6 sites): valueUnresolved
+  composite literals (2), *yieldMarker (3), *mappedProperty (1).
+  Stage 6, which rewrites the representation types themselves,
+  is expected to absorb these together with the stage-4
+  residuals in value.go / object_gomap_reflect.go. The nil ->
+  Value sites (515) also remain stage-6 handover.
+
+Mutation testing: 3 mutants at wrapped sites (a valBig return
+replaced by undefined, a valObj wrap of the global object
+replaced by nil, a valStr wrap in _typeof swapped to another
+string); all three were killed by the unit tests.
+
+Results (`just bench`, 16 programs, totals; baseline = after
+stage 5a):
+
+- jswani allocs/op: 14,360,571 -> 14,360,583 (+12 in total; per-
+  benchmark moves are at most 16 in either direction — noise.
+  The five hot-path benchmarks are exactly unchanged).
+- Wall-clock goja ratio x1.24 in this run (shared-VM noise).
+- Test262: PASS 39,243 / FAIL 0.
+- Codex Sol review: no findings.
+
+Stage 5 is complete with this PR. Remaining for issue #37:
+stage 6 (the representation flip itself) needs the user's
+decisions D1 (accepting the public-API breakage) and D2
+(2-E 16-byte layout vs the 2-C 24-byte fallback), and stage 7
+(cleanups).

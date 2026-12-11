@@ -374,11 +374,11 @@ type privateRefRes struct {
 }
 
 func (p *privateRefRes) get() Value {
-	return (*getPrivatePropRes)(p.name)._get(p.base, p.base.runtime.vm)
+	return (*getPrivatePropRes)(p.name)._get(valObj(p.base), p.base.runtime.vm)
 }
 
 func (p *privateRefRes) set(value Value) {
-	(*setPrivatePropRes)(p.name)._set(p.base, value, p.base.runtime.vm)
+	(*setPrivatePropRes)(p.name)._set(valObj(p.base), value, p.base.runtime.vm)
 }
 
 func (p *privateRefRes) init(value Value) {
@@ -395,11 +395,11 @@ type privateRefId struct {
 }
 
 func (p *privateRefId) get() Value {
-	return p.base.runtime.vm.getPrivateProp(p.base, p.id.name, p.id.typ, p.id.idx, p.id.isMethod)
+	return p.base.runtime.vm.getPrivateProp(valObj(p.base), p.id.name, p.id.typ, p.id.idx, p.id.isMethod)
 }
 
 func (p *privateRefId) set(value Value) {
-	p.base.runtime.vm.setPrivateProp(p.base, p.id.name, p.id.typ, p.id.idx, p.id.isMethod, value)
+	p.base.runtime.vm.setPrivateProp(valObj(p.base), p.id.name, p.id.typ, p.id.idx, p.id.isMethod, value)
 }
 
 func (p *privateRefId) init(value Value) {
@@ -546,7 +546,7 @@ func toNumeric(value Value) Value {
 		o, _ := asObject(value)
 		primValue := o.toPrimitiveNumber()
 		if bigint, ok := asBigInt(primValue); ok {
-			return bigint
+			return valBig(bigint)
 		}
 		return primValue.ToNumber()
 	}
@@ -1234,7 +1234,7 @@ type _loadGlobalObject struct{}
 var loadGlobalObject _loadGlobalObject
 
 func (_loadGlobalObject) exec(vm *vm) {
-	vm.push(vm.r.globalObject)
+	vm.push(valObj(vm.r.globalObject))
 	vm.pc++
 }
 
@@ -1443,7 +1443,7 @@ type importNamespace struct {
 }
 
 func (i importNamespace) exec(vm *vm) {
-	vm.push(vm.r.NamespaceObjectFor(i.module))
+	vm.push(valObj(vm.r.NamespaceObjectFor(i.module)))
 	vm.pc++
 }
 
@@ -1596,7 +1596,7 @@ func addValues(left, right Value) Value {
 		if !isRightString {
 			rightString = right.toString()
 		}
-		ret = leftString.Concat(rightString)
+		ret = valStr(leftString.Concat(rightString))
 	} else {
 		if li, ok := asInt(left); ok {
 			if ri, ok := asInt(right); ok {
@@ -1608,7 +1608,7 @@ func addValues(left, right Value) Value {
 			}
 		} else if lb, ok := asBigInt(left); ok {
 			if rb, ok := asBigInt(right); ok {
-				ret = (*valueBigInt)(new(big.Int).Add((*big.Int)(lb), (*big.Int)(rb)))
+				ret = valBig((*valueBigInt)(new(big.Int).Add((*big.Int)(lb), (*big.Int)(rb))))
 			} else {
 				panic(errMixBigIntType)
 			}
@@ -1681,7 +1681,7 @@ func subValues(left, right Value) Value {
 		}
 	} else if lb, ok := asBigInt(left); ok {
 		if rb, ok := asBigInt(right); ok {
-			return (*valueBigInt)(new(big.Int).Sub((*big.Int)(lb), (*big.Int)(rb)))
+			return valBig((*valueBigInt)(new(big.Int).Sub((*big.Int)(lb), (*big.Int)(rb))))
 		}
 		panic(errMixBigIntType)
 	}
@@ -1752,7 +1752,7 @@ func mulValues(left, right Value) Value {
 		}
 	} else if lb, ok := asBigInt(left); ok {
 		if rb, ok := asBigInt(right); ok {
-			return (*valueBigInt)(new(big.Int).Mul((*big.Int)(lb), (*big.Int)(rb)))
+			return valBig((*valueBigInt)(new(big.Int).Mul((*big.Int)(lb), (*big.Int)(rb))))
 		}
 		panic(errMixBigIntType)
 	}
@@ -1974,7 +1974,7 @@ func (_exp) exec(vm *vm) {
 			if (*big.Int)(y).Cmp(big0) < 0 {
 				panic(vm.r.newError(vm.r.getRangeError(), "exponent must be positive"))
 			}
-			result = (*valueBigInt)(new(big.Int).Exp((*big.Int)(x), (*big.Int)(y), nil))
+			result = valBig((*valueBigInt)(new(big.Int).Exp((*big.Int)(x), (*big.Int)(y), nil)))
 			goto end
 		}
 		panic(errMixBigIntType)
@@ -2011,10 +2011,10 @@ func (_div) exec(vm *vm) {
 				panic(vm.r.newError(vm.r.getRangeError(), "Division by zero"))
 			}
 			if (*big.Int)(left).CmpAbs((*big.Int)(right)) < 0 {
-				result = (*valueBigInt)(big0)
+				result = valBig((*valueBigInt)(big0))
 			} else {
 				i, _ := new(big.Int).QuoRem((*big.Int)(left), (*big.Int)(right), &big.Int{})
-				result = (*valueBigInt)(i)
+				result = valBig((*valueBigInt)(i))
 			}
 			goto end
 		}
@@ -2112,9 +2112,9 @@ func (_mod) exec(vm *vm) {
 			case (*big.Int)(lb).Cmp(big0) < 0:
 				abs := new(big.Int).Abs((*big.Int)(lb))
 				v := new(big.Int).Mod(abs, (*big.Int)(rb))
-				result = (*valueBigInt)(v.Neg(v))
+				result = valBig((*valueBigInt)(v.Neg(v)))
 			default:
-				result = (*valueBigInt)(new(big.Int).Mod((*big.Int)(lb), (*big.Int)(rb)))
+				result = valBig((*valueBigInt)(new(big.Int).Mod((*big.Int)(lb), (*big.Int)(rb))))
 			}
 			goto end
 		}
@@ -2139,7 +2139,7 @@ func (_neg) exec(vm *vm) {
 
 	num := toNumeric(operand)
 	if n, ok := asBigInt(num); ok {
-		result = (*valueBigInt)(new(big.Int).Neg((*big.Int)(n)))
+		result = valBig((*valueBigInt)(new(big.Int).Neg((*big.Int)(n))))
 	} else if n, ok := asInt(num); ok {
 		if n == 0 {
 			result = _negativeZero
@@ -2175,7 +2175,7 @@ func (_inc) exec(vm *vm) {
 	v := vm.stack[vm.sp-1]
 
 	if n, ok := asBigInt(v); ok {
-		v = (*valueBigInt)(new(big.Int).Add((*big.Int)(n), big1))
+		v = valBig((*valueBigInt)(new(big.Int).Add((*big.Int)(n), big1)))
 	} else if n, ok := asInt(v); ok {
 		v = intToValue(n + 1)
 	} else {
@@ -2194,7 +2194,7 @@ func (_dec) exec(vm *vm) {
 	v := vm.stack[vm.sp-1]
 
 	if n, ok := asBigInt(v); ok {
-		v = (*valueBigInt)(new(big.Int).Sub((*big.Int)(n), big1))
+		v = valBig((*valueBigInt)(new(big.Int).Sub((*big.Int)(n), big1)))
 	} else if n, ok := asInt(v); ok {
 		v = intToValue(n - 1)
 	} else {
@@ -2216,7 +2216,7 @@ func (_and) exec(vm *vm) {
 
 	if left, ok := asBigInt(left); ok {
 		if right, ok := asBigInt(right); ok {
-			result = (*valueBigInt)(new(big.Int).And((*big.Int)(left), (*big.Int)(right)))
+			result = valBig((*valueBigInt)(new(big.Int).And((*big.Int)(left), (*big.Int)(right))))
 			goto end
 		}
 		panic(errMixBigIntType)
@@ -2242,7 +2242,7 @@ func (_or) exec(vm *vm) {
 
 	if left, ok := asBigInt(left); ok {
 		if right, ok := asBigInt(right); ok {
-			result = (*valueBigInt)(new(big.Int).Or((*big.Int)(left), (*big.Int)(right)))
+			result = valBig((*valueBigInt)(new(big.Int).Or((*big.Int)(left), (*big.Int)(right))))
 			goto end
 		}
 		panic(errMixBigIntType)
@@ -2268,7 +2268,7 @@ func (_xor) exec(vm *vm) {
 
 	if left, ok := asBigInt(left); ok {
 		if right, ok := asBigInt(right); ok {
-			result = (*valueBigInt)(new(big.Int).Xor((*big.Int)(left), (*big.Int)(right)))
+			result = valBig((*valueBigInt)(new(big.Int).Xor((*big.Int)(left), (*big.Int)(right))))
 			goto end
 		}
 		panic(errMixBigIntType)
@@ -2291,7 +2291,7 @@ func (_bnot) exec(vm *vm) {
 	v := vm.stack[vm.sp-1]
 	num := toNumeric(v)
 	if n, ok := asBigInt(num); ok {
-		v = (*valueBigInt)(new(big.Int).Not((*big.Int)(n)))
+		v = valBig((*valueBigInt)(new(big.Int).Not((*big.Int)(n))))
 	} else {
 		v = intToValue(int64(^toInt32(num)))
 	}
@@ -2327,7 +2327,7 @@ func (_sal) exec(vm *vm) {
 
 	if left, ok := asBigInt(left); ok {
 		if right, ok := asBigInt(right); ok {
-			result = (*valueBigInt)(bigIntShift((*big.Int)(left), (*big.Int)(right)))
+			result = valBig((*valueBigInt)(bigIntShift((*big.Int)(left), (*big.Int)(right))))
 			goto end
 		}
 		panic(errMixBigIntType)
@@ -2353,7 +2353,7 @@ func (_sar) exec(vm *vm) {
 
 	if left, ok := asBigInt(left); ok {
 		if right, ok := asBigInt(right); ok {
-			result = (*valueBigInt)(bigIntShift((*big.Int)(left), new(big.Int).Neg((*big.Int)(right))))
+			result = valBig((*valueBigInt)(bigIntShift((*big.Int)(left), new(big.Int).Neg((*big.Int)(right)))))
 			goto end
 		}
 		panic(errMixBigIntType)
@@ -2406,7 +2406,7 @@ type _toString struct{}
 
 func (_toString) exec(vm *vm) {
 	p := vm.sp - 1
-	vm.stack[p] = vm.stack[p].toString()
+	vm.stack[p] = valStr(vm.stack[p].toString())
 	vm.pc++
 }
 
@@ -2515,7 +2515,7 @@ func (_setElem1Named) exec(vm *vm) {
 	propName := vm.stack[vm.sp-2]
 	val := vm.stack[vm.sp-1]
 	vm.r.toObject(val).self.defineOwnPropertyStr("name", PropertyDescriptor{
-		Value:        funcName("", propName),
+		Value:        valStr(funcName("", propName)),
 		Configurable: FLAG_TRUE,
 	}, true)
 	base.set(propName, val, receiver, true)
@@ -2533,11 +2533,11 @@ func (d *defineMethod) exec(vm *vm) {
 	propName := vm.stack[vm.sp-2]
 	method := vm.r.toObject(vm.stack[vm.sp-1])
 	method.self.defineOwnPropertyStr("name", PropertyDescriptor{
-		Value:        funcName("", propName),
+		Value:        valStr(funcName("", propName)),
 		Configurable: FLAG_TRUE,
 	}, true)
 	obj.defineOwnProperty(propName, PropertyDescriptor{
-		Value:        method,
+		Value:        valObj(method),
 		Writable:     FLAG_TRUE,
 		Configurable: FLAG_TRUE,
 		Enumerable:   ToFlag(d.enumerable),
@@ -3107,7 +3107,7 @@ func (d *defineMethodKeyed) exec(vm *vm) {
 	method := vm.r.toObject(vm.stack[vm.sp-1])
 
 	obj.self.defineOwnPropertyStr(d.key, PropertyDescriptor{
-		Value:        method,
+		Value:        valObj(method),
 		Writable:     FLAG_TRUE,
 		Configurable: FLAG_TRUE,
 		Enumerable:   ToFlag(d.enumerable),
@@ -3138,7 +3138,7 @@ func (s *defineGetterKeyed) exec(vm *vm) {
 	val := vm.stack[vm.sp-1]
 	method := vm.r.toObject(val)
 	method.self.defineOwnPropertyStr("name", PropertyDescriptor{
-		Value:        asciiString("get ").Concat(stringValueFromRaw(s.key)),
+		Value:        valStr(asciiString("get ").Concat(stringValueFromRaw(s.key))),
 		Configurable: FLAG_TRUE,
 	}, true)
 	descr := PropertyDescriptor{
@@ -3163,7 +3163,7 @@ func (s *defineSetterKeyed) exec(vm *vm) {
 	val := vm.stack[vm.sp-1]
 	method := vm.r.toObject(val)
 	method.self.defineOwnPropertyStr("name", PropertyDescriptor{
-		Value:        asciiString("set ").Concat(stringValueFromRaw(s.key)),
+		Value:        valStr(asciiString("set ").Concat(stringValueFromRaw(s.key))),
 		Configurable: FLAG_TRUE,
 	}, true)
 
@@ -3189,7 +3189,7 @@ func (s *defineGetter) exec(vm *vm) {
 	val := vm.stack[vm.sp-1]
 	method := vm.r.toObject(val)
 	method.self.defineOwnPropertyStr("name", PropertyDescriptor{
-		Value:        funcName("get ", propName),
+		Value:        valStr(funcName("get ", propName)),
 		Configurable: FLAG_TRUE,
 	}, true)
 
@@ -3216,7 +3216,7 @@ func (s *defineSetter) exec(vm *vm) {
 	method := vm.r.toObject(val)
 
 	method.self.defineOwnPropertyStr("name", PropertyDescriptor{
-		Value:        funcName("set ", propName),
+		Value:        valStr(funcName("set ", propName)),
 		Configurable: FLAG_TRUE,
 	}, true)
 
@@ -3622,7 +3622,7 @@ type _newObject struct{}
 var newObject _newObject
 
 func (_newObject) exec(vm *vm) {
-	vm.push(vm.r.NewObject())
+	vm.push(valObj(vm.r.NewObject()))
 	vm.pc++
 }
 
@@ -3630,7 +3630,7 @@ type newArray uint32
 
 func (l newArray) exec(vm *vm) {
 	values := make([]Value, 0, l)
-	vm.push(vm.r.newArrayValues(values))
+	vm.push(valObj(vm.r.newArrayValues(values)))
 	vm.pc++
 }
 
@@ -3703,7 +3703,7 @@ func (_newArrayFromIter) exec(vm *vm) {
 			values = append(values, val)
 		})
 	}
-	vm.push(vm.r.newArrayValues(values))
+	vm.push(valObj(vm.r.newArrayValues(values)))
 	vm.pc++
 }
 
@@ -3713,7 +3713,7 @@ type newRegexp struct {
 }
 
 func (n *newRegexp) exec(vm *vm) {
-	vm.push(vm.r.newRegExpp(n.pattern.clone(), n.src, vm.r.getRegExpPrototype()).val)
+	vm.push(valObj(vm.r.newRegExpp(n.pattern.clone(), n.src, vm.r.getRegExpPrototype()).val))
 	vm.pc++
 }
 
@@ -4002,7 +4002,7 @@ func (g *loadMixed) exec(vm *vm) {
 		if v, found := stash.getByName(name, g.strict); found {
 			if g.callee {
 				if stash.obj != nil {
-					vm.push(stash.obj)
+					vm.push(valObj(stash.obj))
 				} else {
 					vm.push(_undefined)
 				}
@@ -4035,7 +4035,7 @@ func (g *loadMixedLex) exec(vm *vm) {
 		if v, found := stash.getByName(name, g.strict); found {
 			if g.callee {
 				if stash.obj != nil {
-					vm.push(stash.obj)
+					vm.push(valObj(stash.obj))
 				} else {
 					vm.push(_undefined)
 				}
@@ -4081,7 +4081,7 @@ func (g *loadMixedStack) exec(vm *vm) {
 		if v, found := stash.getByName(name, g.strict); found {
 			if g.callee {
 				if stash.obj != nil {
-					vm.push(stash.obj)
+					vm.push(valObj(stash.obj))
 				} else {
 					vm.push(_undefined)
 				}
@@ -4108,7 +4108,7 @@ func (g *loadMixedStack1) exec(vm *vm) {
 		if v, found := stash.getByName(name, g.strict); found {
 			if g.callee {
 				if stash.obj != nil {
-					vm.push(stash.obj)
+					vm.push(valObj(stash.obj))
 				} else {
 					vm.push(_undefined)
 				}
@@ -4140,7 +4140,7 @@ func (g *loadMixedStackLex) exec(vm *vm) {
 		if v, found := stash.getByName(name, g.strict); found {
 			if g.callee {
 				if stash.obj != nil {
-					vm.push(stash.obj)
+					vm.push(valObj(stash.obj))
 				} else {
 					vm.push(_undefined)
 				}
@@ -4167,7 +4167,7 @@ func (g *loadMixedStack1Lex) exec(vm *vm) {
 		if v, found := stash.getByName(name, g.strict); found {
 			if g.callee {
 				if stash.obj != nil {
-					vm.push(stash.obj)
+					vm.push(valObj(stash.obj))
 				} else {
 					vm.push(_undefined)
 				}
@@ -4451,7 +4451,7 @@ func (n loadDynamicCallee) exec(vm *vm) {
 		}
 	}
 	if callee != nil {
-		vm.push(callee)
+		vm.push(valObj(callee))
 	} else {
 		vm.push(_undefined)
 	}
@@ -4524,14 +4524,14 @@ var boxThis _boxThis
 func (_boxThis) exec(vm *vm) {
 	v := vm.stack[vm.sb]
 	if isUndefinedValue(v) || isNullValue(v) {
-		vm.stack[vm.sb] = vm.r.globalObject
+		vm.stack[vm.sb] = valObj(vm.r.globalObject)
 	} else {
-		vm.stack[vm.sb] = v.ToObject(vm.r)
+		vm.stack[vm.sb] = valObj(v.ToObject(vm.r))
 	}
 	vm.pc++
 }
 
-var variadicMarker Value = newSymbol(asciiString("[variadic marker]"))
+var variadicMarker Value = valSym(newSymbol(asciiString("[variadic marker]")))
 
 type _startVariadic struct{}
 
@@ -4913,7 +4913,7 @@ func (n *newFunc) exec(vm *vm) {
 	obj.stash = vm.stash
 	obj.privEnv = vm.privEnv
 	obj.src = n.source
-	vm.push(obj.val)
+	vm.push(valObj(obj.val))
 	vm.pc++
 }
 
@@ -4931,7 +4931,7 @@ func (n *newAsyncFunc) exec(vm *vm) {
 	obj.stash = vm.stash
 	obj.privEnv = vm.privEnv
 	obj.src = n.source
-	vm.push(obj.val)
+	vm.push(valObj(obj.val))
 	vm.pc++
 }
 
@@ -4941,7 +4941,7 @@ type loadModulePromise struct {
 
 func (n *loadModulePromise) exec(vm *vm) {
 	mi := vm.r.modules[n.moduleCore].(*SourceTextModuleInstance)
-	vm.push(mi.pcap.promise)
+	vm.push(valObj(mi.pcap.promise))
 	vm.pc++
 }
 
@@ -4956,7 +4956,7 @@ func (n *newModule) exec(vm *vm) {
 	obj.stash = vm.stash
 	obj.privEnv = vm.privEnv
 	obj.src = n.source
-	vm.push(obj.val)
+	vm.push(valObj(obj.val))
 	vm.pc++
 }
 
@@ -4980,7 +4980,7 @@ func (n *newGeneratorFunc) exec(vm *vm) {
 	obj.stash = vm.stash
 	obj.privEnv = vm.privEnv
 	obj.src = n.source
-	vm.push(obj.val)
+	vm.push(valObj(obj.val))
 	vm.pc++
 }
 
@@ -4994,7 +4994,7 @@ func (n *newAsyncGeneratorFunc) exec(vm *vm) {
 	obj.stash = vm.stash
 	obj.privEnv = vm.privEnv
 	obj.src = n.source
-	vm.push(obj.val)
+	vm.push(valObj(obj.val))
 	vm.pc++
 }
 
@@ -5011,7 +5011,7 @@ func (n *newMethod) _exec(vm *vm, obj *methodFuncObject) {
 	if n.homeObjOffset > 0 {
 		obj.homeObject = vm.r.toObject(vm.stack[vm.sp-int(n.homeObjOffset)])
 	}
-	vm.push(obj.val)
+	vm.push(valObj(obj.val))
 	vm.pc++
 }
 
@@ -5081,9 +5081,9 @@ func getHomeObject(v Value) *Object {
 		case *classFuncObject:
 			return o.runtime.toObject(fn.getStr("prototype", nil))
 		case *arrowFuncObject:
-			return getHomeObject(fn.funcObj)
+			return getHomeObject(valObj(fn.funcObj))
 		case *asyncArrowFuncObject:
-			return getHomeObject(fn.funcObj)
+			return getHomeObject(valObj(fn.funcObj))
 		}
 	}
 	panic(newTypeError("Compiler bug: getHomeObject() on the wrong value: %T", v))
@@ -5097,7 +5097,7 @@ func (n *newArrowFunc) _exec(vm *vm, obj *arrowFuncObject) {
 	if vm.sb > 0 {
 		obj.funcObj = getFuncObject(vm.stack[vm.sb-1])
 	}
-	vm.push(obj.val)
+	vm.push(valObj(obj.val))
 	vm.pc++
 }
 
@@ -5869,7 +5869,7 @@ func (n _new) exec(vm *vm) {
 	sp := vm.sp - int(n)
 	obj := vm.stack[sp-1]
 	ctor := vm.r.toConstructor(obj)
-	vm.stack[sp-1] = ctor(vm.stack[sp:vm.sp], nil)
+	vm.stack[sp-1] = valObj(ctor(vm.stack[sp:vm.sp], nil))
 	vm.sp = sp
 	vm.pc++
 }
@@ -5907,7 +5907,7 @@ func (n _newCall) exec(vm *vm) {
 
 	vm.stack.expand(vm.sp)
 	copy(vm.stack[sp+1:vm.sp+1], vm.stack[sp:vm.sp])
-	vm.stack[sp] = inst
+	vm.stack[sp] = valObj(inst)
 	vm.sp++
 
 	countNewFast()
@@ -5922,7 +5922,7 @@ func (n _newCall) exec(vm *vm) {
 	vm.prg = f.prg
 	vm.stash = f.stash
 	vm.privEnv = f.privEnv
-	vm.newTarget = ctorObj
+	vm.newTarget = valObj(ctorObj)
 	vm.pc = 0
 }
 
@@ -5968,10 +5968,10 @@ func (s superCall) exec(vm *vm) {
 	sp := vm.sp - int(s)
 	newTarget := vm.r.toObject(vm.newTarget)
 	v := cls.createInstance(vm.stack[sp:vm.sp], newTarget)
-	thisRef.set(v)
+	thisRef.set(valObj(v))
 	vm.sp = sp
 	cls._initFields(v)
-	vm.push(v)
+	vm.push(valObj(v))
 	vm.pc++
 }
 
@@ -6004,7 +6004,7 @@ func (_loadImportMeta) exec(vm *vm) {
 	// https://262.ecma-international.org/13.0/#sec-meta-properties-runtime-semantics-evaluation
 	t := vm.r.GetActiveScriptOrModule()
 	m := t.(ModuleRecord) // There should be now way for this to have compiled
-	vm.push(vm.r.getImportMetaFor(m))
+	vm.push(valObj(vm.r.getImportMetaFor(m)))
 	vm.pc++
 }
 
@@ -6029,10 +6029,10 @@ func (_loadDynamicImport) exec(vm *vm) {
 			} else {
 				pcap.reject(vm.r.ToValue(err))
 			}
-			return pcap.promise
+			return valObj(pcap.promise)
 		}
 		if vm.r.importModuleDynamically == nil {
-			pcap.reject(asciiString("dynamic modules not enabled in the host program"))
+			pcap.reject(valStr(asciiString("dynamic modules not enabled in the host program")))
 		} else {
 			pcapInput := vm.r.newPromiseCapability(vm.r.getPromise())
 			onFullfill := vm.r.ToValue(func(call FunctionCall) Value {
@@ -6049,9 +6049,9 @@ func (_loadDynamicImport) exec(vm *vm) {
 				return nil
 			})
 			vm.r.performPromiseThen(pcapInput.promise.Export().(*Promise), onFullfill, rejectionClosure, nil)
-			vm.r.importModuleDynamically(t, specifierStr, pcapInput)
+			vm.r.importModuleDynamically(t, valStr(specifierStr), pcapInput)
 		}
-		return pcap.promise
+		return valObj(pcap.promise)
 	}))
 	vm.pc++
 }
@@ -6070,22 +6070,22 @@ func (_typeof) exec(vm *vm) {
 	}
 	switch kindOf(v) {
 	case kindUndefined, kindUnresolved:
-		r = stringUndefined
+		r = valStr(stringUndefined)
 	case kindNull:
-		r = stringObjectC
+		r = valStr(stringObjectC)
 	case kindObject:
 		o, _ := asObject(v)
-		r = o.self.typeOf()
+		r = valStr(o.self.typeOf())
 	case kindBool:
-		r = stringBoolean
+		r = valStr(stringBoolean)
 	case kindASCII, kindUnicode, kindConcat, kindImported:
-		r = stringString
+		r = valStr(stringString)
 	case kindInt, kindFloat:
-		r = stringNumber
+		r = valStr(stringNumber)
 	case kindBigInt:
-		r = stringBigInt
+		r = valStr(stringBigInt)
 	case kindSymbol:
-		r = stringSymbol
+		r = valStr(stringSymbol)
 	default:
 		panic(newTypeError("Compiler bug: unknown type: %T", v))
 	}
@@ -6127,8 +6127,8 @@ func (formalArgs createArgsMapped) exec(vm *vm) {
 	}
 
 	args._putProp("callee", vm.stack[vm.sb-1], true, false, true)
-	args._putSym(SymIterator, valueProp(vm.r.getArrayValues(), true, false, true))
-	vm.push(v)
+	args._putSym(SymIterator, valueProp(valObj(vm.r.getArrayValues()), true, false, true))
+	vm.push(valObj(v))
 	vm.pc++
 }
 
@@ -6153,8 +6153,8 @@ func (formalArgs createArgsUnmapped) exec(vm *vm) {
 
 	args._putProp("length", intToValue(int64(vm.args)), true, false, true)
 	args._put("callee", vm.r.newThrowerProperty(false))
-	args._putSym(SymIterator, valueProp(vm.r.getArrayValues(), true, false, true))
-	vm.push(args.val)
+	args._putSym(SymIterator, valueProp(valObj(vm.r.getArrayValues()), true, false, true))
+	vm.push(valObj(args.val))
 	vm.pc++
 }
 
@@ -6279,7 +6279,7 @@ func (_asyncIterNext) exec(vm *vm) {
 		panic(vm.r.NewTypeError("iterator.next is not a function"))
 	}
 	vm.stack.expand(vm.sp + 1)
-	vm.stack[vm.sp] = iter.next(FunctionCall{This: iter.iterator})
+	vm.stack[vm.sp] = iter.next(FunctionCall{This: valObj(iter.iterator)})
 	vm.sp++
 	// await
 	vm.stack[vm.sp] = await
@@ -6308,7 +6308,7 @@ func (jmp asyncIterClose) exec(vm *vm) {
 	iter := vm.iterStack[len(vm.iterStack)-1].aiter
 	if ret := toMethod(iter.iterator.self.getStr("return", nil)); ret != nil {
 		vm.stack.expand(vm.sp + 1)
-		vm.stack[vm.sp] = ret(FunctionCall{This: iter.iterator})
+		vm.stack[vm.sp] = ret(FunctionCall{This: valObj(iter.iterator)})
 		vm.sp++
 		// await
 		vm.stack[vm.sp] = await
@@ -6429,7 +6429,7 @@ type _copyRest struct{}
 var copyRest _copyRest
 
 func (_copyRest) exec(vm *vm) {
-	vm.push(vm.r.NewObject())
+	vm.push(valObj(vm.r.NewObject()))
 	vm.r.copyDataProperties(vm.stack[vm.sp-1], vm.stack[vm.sp-2])
 	vm.pc++
 }
@@ -6441,7 +6441,7 @@ var createDestructSrc _createDestructSrc
 func (_createDestructSrc) exec(vm *vm) {
 	v := vm.stack[vm.sp-1]
 	vm.r.checkObjectCoercible(v)
-	vm.push(vm.r.newDestructKeyedSource(v))
+	vm.push(valObj(vm.r.newDestructKeyedSource(v)))
 	vm.pc++
 }
 
@@ -6463,7 +6463,7 @@ func (n createArgsRestStack) exec(vm *vm) {
 		values = make([]Value, delta)
 		copy(values, vm.stack[vm.sb+int(n)+1:])
 	}
-	vm.push(vm.r.newArrayValues(values))
+	vm.push(valObj(vm.r.newArrayValues(values)))
 	vm.pc++
 }
 
@@ -6472,7 +6472,7 @@ type _createArgsRestStash struct{}
 var createArgsRestStash _createArgsRestStash
 
 func (_createArgsRestStash) exec(vm *vm) {
-	vm.push(vm.r.newArrayValues(vm.stash.extraArgs))
+	vm.push(valObj(vm.r.newArrayValues(vm.stash.extraArgs)))
 	vm.stash.extraArgs = nil
 	vm.pc++
 }
@@ -6493,16 +6493,16 @@ func (n concatStrings) exec(vm *vm) {
 		case *importedString:
 			s.ensureScanned()
 			if s.u != nil {
-				strs[i] = s.u
+				strs[i] = valStr(s.u)
 				length += s.u.Length()
 				allAscii = false
 			} else {
-				strs[i] = asciiString(s.s)
+				strs[i] = valStr(asciiString(s.s))
 				length += len(s.s)
 			}
 		case *concatString:
 			flat := s.flatten()
-			strs[i] = flat
+			strs[i] = valStr(flat)
 			if _, ok := flat.(asciiString); ok {
 				length += flat.Length()
 			} else {
@@ -6521,14 +6521,14 @@ func (n concatStrings) exec(vm *vm) {
 		for _, s := range strs {
 			buf.WriteString(string(s.(asciiString)))
 		}
-		vm.stack[vm.sp-1] = asciiString(buf.String())
+		vm.stack[vm.sp-1] = valStr(asciiString(buf.String()))
 	} else {
 		var buf unicodeStringBuilder
 		buf.Grow(length)
 		for _, s := range strs {
 			buf.writeString(s.(String))
 		}
-		vm.stack[vm.sp-1] = buf.String()
+		vm.stack[vm.sp-1] = valStr(buf.String())
 	}
 	vm.pc++
 }
@@ -6570,14 +6570,14 @@ func (c *getTaggedTmplObject) exec(vm *vm) {
 		idPtr:       &c.raw,
 	}
 
-	cooked._putProp("raw", raw.val, false, false, false)
+	cooked._putProp("raw", valObj(raw.val), false, false, false)
 	cooked.preventExtensions(true)
 	cooked.val.self = &taggedTemplateArray{
 		arrayObject: cooked,
 		idPtr:       &c.cooked,
 	}
 
-	vm.push(cooked.val)
+	vm.push(valObj(cooked.val))
 	vm.pc++
 }
 
@@ -6588,7 +6588,7 @@ var loadSuper _loadSuper
 func (_loadSuper) exec(vm *vm) {
 	homeObject := getHomeObject(vm.stack[vm.sb-1])
 	if proto := homeObject.Prototype(); proto != nil {
-		vm.push(proto)
+		vm.push(valObj(proto))
 	} else {
 		vm.push(_undefined)
 	}
@@ -6646,8 +6646,8 @@ func (vm *vm) fillPrivateNamesMap(typ *privateEnvType, privateFields, privateMet
 func (c *newClass) create(protoParent, ctorParent *Object, vm *vm, derived bool) (prototype, cls *Object) {
 	proto := vm.r.newBaseObject(protoParent, classObject)
 	f := vm.r.newClassFunc(c.name, c.length, ctorParent, derived)
-	f._putProp("prototype", proto.val, false, false, false)
-	proto._putProp("constructor", f.val, true, false, true)
+	f._putProp("prototype", valObj(proto.val), false, false, false)
+	proto._putProp("constructor", valObj(f.val), true, false, true)
 	f.prg = c.ctor
 	f.stash = vm.stash
 	f.src = c.source
@@ -6668,8 +6668,8 @@ func (c *newClass) exec(vm *vm) {
 	proto, cls := c.create(vm.r.global.ObjectPrototype, vm.r.getFunctionPrototype(), vm, false)
 	sp := vm.sp
 	vm.stack.expand(sp + 1)
-	vm.stack[sp] = proto
-	vm.stack[sp+1] = cls
+	vm.stack[sp] = valObj(proto)
+	vm.stack[sp+1] = valObj(cls)
 	vm.sp = sp + 2
 	vm.pc++
 }
@@ -6698,8 +6698,8 @@ func (c *newDerivedClass) exec(vm *vm) {
 	}
 
 	proto, cls := c.create(protoParent, superClass, vm, true)
-	vm.stack[vm.sp-1] = proto
-	vm.push(cls)
+	vm.stack[vm.sp-1] = valObj(proto)
+	vm.push(valObj(cls))
 	vm.pc++
 }
 
@@ -6717,7 +6717,7 @@ func (c *newStaticFieldInit) exec(vm *vm) {
 	}
 	f.initFields = c.initFields
 	f.stash = vm.stash
-	vm.push(f.val)
+	vm.push(valObj(f.val))
 	vm.pc++
 }
 
@@ -6766,7 +6766,7 @@ func (getThisDynamic) exec(vm *vm) {
 			}
 		}
 	}
-	vm.push(vm.r.globalObject)
+	vm.push(valObj(vm.r.globalObject))
 	vm.pc++
 }
 
@@ -6897,7 +6897,7 @@ func (d *definePrivateGetter) exec(vm *vm) {
 		p = &valueProperty{
 			accessor: true,
 		}
-		methods[d.idx] = p
+		methods[d.idx] = valProp(p)
 	}
 	if p.getterFunc != nil {
 		vm.throw(vm.r.NewTypeError("Private getter has already been declared"))
@@ -6921,7 +6921,7 @@ func (d *definePrivateSetter) exec(vm *vm) {
 		p = &valueProperty{
 			accessor: true,
 		}
-		methods[d.idx] = p
+		methods[d.idx] = valProp(p)
 	}
 	if p.setterFunc != nil {
 		vm.throw(vm.r.NewTypeError("Private setter has already been declared"))
@@ -7010,7 +7010,7 @@ func (vm *vm) getPrivateProp(base Value, name unistring.String, typ *privateEnvT
 		if prop.getterFunc == nil {
 			panic(vm.r.NewTypeError("'#%s' was defined without a getter", name))
 		}
-		v = prop.get(obj)
+		v = prop.get(valObj(obj))
 	}
 	return v
 }
@@ -7059,7 +7059,7 @@ func (vm *vm) exceptionFromValue(x interface{}) *Exception {
 	switch x1 := x.(type) {
 	case *Object:
 		ex = &Exception{
-			val: x1,
+			val: valObj(x1),
 		}
 		if er, ok := x1.self.(*errorObject); ok {
 			ex.stack = er.stack
@@ -7072,7 +7072,7 @@ func (vm *vm) exceptionFromValue(x interface{}) *Exception {
 		ex = x1
 	case typeError:
 		ex = &Exception{
-			val: vm.r.NewTypeError(string(x1)),
+			val: valObj(vm.r.NewTypeError(string(x1))),
 		}
 	case referenceError:
 		ex = &Exception{
