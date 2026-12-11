@@ -37,13 +37,13 @@ func TestNumericSlotEmission(t *testing.T) {
 	}{
 		// Mandelbrot inner-loop shape: slots.
 		{"function f(zr,zi,cr,ci){ var tr = zr*zr - zi*zi + cr; var ti = 2*zr*zi + ci; zr = tr; zi = ti; return zr*zr + zi*zi } f(1,2,3,4);", true},
-		// A += accumulator has no numeric access points: no slot.
-		{"function f(){ var s = 0; for (var i = 0; i < 3; i++) { s += i * 1.5 } return s } f();", false},
+		// A += accumulator is numeric since PR-3: it slots.
+		{"function f(){ var s = 0; for (var i = 0; i < 3; i++) { s += i * 1.5 } return s } f();", true},
 		// A closure-captured var lives in the stash: no slot.
 		{"function f(){ var a = 1*2 + 3; var g = function(){ return a }; return g() } f();", false},
 		// A var read mostly generically (one numeric read in a
 		// comparison, three generic reads) stays on the stack.
-		{"function f(){ var k = 1; var t = 0; for (k = 1; k <= 3; k++) { t += k } if (k * 2 > 5) { t += 1 } return t } f();", false},
+		{"function f(){ var k = 1; var o = {s: ''}; for (k = 1; k <= 3; k++) { o.s += String(k) } if (k * 2 > 5) { o.s += 'x' } return o.s } f();", false},
 	}
 	for _, tc := range tests {
 		prg := MustCompile("test.js", tc.src, false)

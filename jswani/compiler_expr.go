@@ -1156,7 +1156,90 @@ func isNumericArithOp(op token.Token) bool {
 	return false
 }
 
+// tryEmitNumericCompoundAssign compiles a compound assignment
+// (+=, -=, *=, /=) to an identifier through the numeric access
+// points (Issue #21 PR-3): the target's current value is loaded
+// into tmp[idx], the right-hand side is evaluated into tmp[idx+1]
+// (as a numeric tree when it is one), the numeric operator combines
+// them in place, and the result is stored back through the numeric
+// access point. Evaluation and conversion order match the generic
+// path: the target is read before the right-hand side is evaluated,
+// and both operands are converted by the operator itself.
+func (e *compiledIdentifierExpr) tryEmitNumericCompoundAssign(operator token.Token, right compiledExpr, putOnStack bool) bool {
+	switch operator {
+	case token.PLUS, token.MINUS, token.MULTIPLY, token.SLASH:
+	default:
+		return false
+	}
+	b, noDynamics := e.c.scope.lookupName(e.name)
+	if !noDynamics || b == nil || !b.isVar || b.isArg || b.getIndirect != nil {
+		return false
+	}
+	if lit, ok := right.(*compiledLiteral); ok {
+		if _, isStr := lit.val.(String); isStr {
+			return false
+		}
+	}
+	c := e.c
+	idx := uint32(c.fusedDepth)
+	// The target occupies idx and the right-hand side starts at
+	// idx+1; account for both in fusedDepthMax so numeric local
+	// slots are based above every tmp this activation can use.
+	if int(idx)+2 > c.fusedDepthMax {
+		c.fusedDepthMax = int(idx) + 2
+	}
+	b.emitGetNum(idx)
+	// Reserve [idx, idx+2) for the whole right-hand side emission:
+	// a nested compound or plain numeric assignment inside the
+	// right-hand side allocates its temporaries from fusedDepth and
+	// must not overwrite the saved target value in tmp[idx].
+	savedDepth := c.fusedDepth
+	c.fusedDepth = int(idx) + 2
+	defer func() { c.fusedDepth = savedDepth }()
+	switch r := right.(type) {
+	case *compiledBinaryExpr:
+		if isNumericArithOp(r.operator) && !containsStringLiteral(r) {
+			c.emitNumericTree(r, idx+1)
+		} else {
+			r.emitGetter(true)
+			c.emit(_toNum{idx: idx + 1})
+		}
+	case *compiledUnaryExpr:
+		if (r.operator == token.MINUS || r.operator == token.PLUS) && !r.postfix {
+			c.emitNumericTree(r, idx+1)
+		} else {
+			r.emitGetter(true)
+			c.emit(_toNum{idx: idx + 1})
+		}
+	case *compiledIdentifierExpr:
+		if rb, noDyn2 := c.scope.lookupName(r.name); noDyn2 && rb != nil && rb.isVar && !rb.isArg && rb.getIndirect == nil {
+			rb.emitGetNum(idx + 1)
+		} else {
+			r.emitGetter(true)
+			c.emit(_toNum{idx: idx + 1})
+		}
+	default:
+		right.emitGetter(true)
+		c.emit(_toNum{idx: idx + 1})
+	}
+	switch operator {
+	case token.PLUS:
+		c.emit(_nAdd{idx: idx})
+	case token.MINUS:
+		c.emit(_nSub{idx: idx})
+	case token.MULTIPLY:
+		c.emit(_nMul{idx: idx})
+	case token.SLASH:
+		c.emit(_nDiv{idx: idx})
+	}
+	b.emitSetNum(idx, putOnStack)
+	return true
+}
+
 func (e *compiledAssignExpr) emitGetter(putOnStack bool) {
+	if id, ok := e.left.(*compiledIdentifierExpr); ok && id.tryEmitNumericCompoundAssign(e.operator, e.right, putOnStack) {
+		return
+	}
 	switch e.operator {
 	case token.ASSIGN:
 		if id, ok := e.left.(*compiledIdentifierExpr); ok && id.tryEmitNumericAssign(e.right, putOnStack) {
