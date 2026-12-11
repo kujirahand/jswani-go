@@ -218,22 +218,22 @@ func unhex(c byte) byte {
 
 func (r *Runtime) builtin_decodeURI(call FunctionCall) Value {
 	uriString := call.Argument(0).toString()
-	return r._decode(uriString, &uriReservedHash)
+	return valStr(r._decode(uriString, &uriReservedHash))
 }
 
 func (r *Runtime) builtin_decodeURIComponent(call FunctionCall) Value {
 	uriString := call.Argument(0).toString()
-	return r._decode(uriString, &emptyEscapeSet)
+	return valStr(r._decode(uriString, &emptyEscapeSet))
 }
 
 func (r *Runtime) builtin_encodeURI(call FunctionCall) Value {
 	uriString := call.Argument(0).toString()
-	return r._encode(uriString, &uriReservedUnescapedHash)
+	return valStr(r._encode(uriString, &uriReservedUnescapedHash))
 }
 
 func (r *Runtime) builtin_encodeURIComponent(call FunctionCall) Value {
 	uriString := call.Argument(0).toString()
-	return r._encode(uriString, &uriUnescaped)
+	return valStr(r._encode(uriString, &uriUnescaped))
 }
 
 func (r *Runtime) builtin_escape(call FunctionCall) Value {
@@ -257,7 +257,7 @@ func (r *Runtime) builtin_escape(call FunctionCall) Value {
 			sb.WriteByte(hexUpper[r&0xf])
 		}
 	}
-	return asciiString(sb.String())
+	return valStr(asciiString(sb.String()))
 }
 
 func (r *Runtime) builtin_unescape(call FunctionCall) Value {
@@ -321,10 +321,10 @@ func (r *Runtime) builtin_unescape(call FunctionCall) Value {
 		i++
 	}
 	if unicode {
-		return unicodeString(unicodeBuf)
+		return valStr(unicodeString(unicodeBuf))
 	}
 
-	return asciiString(asciiBuf)
+	return valStr(asciiString(asciiBuf))
 }
 
 func createGlobalObjectTemplate() *objectTemplate {
@@ -333,48 +333,48 @@ func createGlobalObjectTemplate() *objectTemplate {
 		return r.global.ObjectPrototype
 	}
 
-	t.putStr("Object", func(r *Runtime) Value { return valueProp(r.getObject(), true, false, true) })
-	t.putStr("Function", func(r *Runtime) Value { return valueProp(r.getFunction(), true, false, true) })
-	t.putStr("Array", func(r *Runtime) Value { return valueProp(r.getArray(), true, false, true) })
-	t.putStr("String", func(r *Runtime) Value { return valueProp(r.getString(), true, false, true) })
-	t.putStr("Number", func(r *Runtime) Value { return valueProp(r.getNumber(), true, false, true) })
-	t.putStr("BigInt", func(r *Runtime) Value { return valueProp(r.getBigInt(), true, false, true) })
-	t.putStr("RegExp", func(r *Runtime) Value { return valueProp(r.getRegExp(), true, false, true) })
-	t.putStr("Date", func(r *Runtime) Value { return valueProp(r.getDate(), true, false, true) })
-	t.putStr("Boolean", func(r *Runtime) Value { return valueProp(r.getBoolean(), true, false, true) })
-	t.putStr("Proxy", func(r *Runtime) Value { return valueProp(r.getProxy(), true, false, true) })
-	t.putStr("Reflect", func(r *Runtime) Value { return valueProp(r.getReflect(), true, false, true) })
-	t.putStr("Error", func(r *Runtime) Value { return valueProp(r.getError(), true, false, true) })
-	t.putStr("AggregateError", func(r *Runtime) Value { return valueProp(r.getAggregateError(), true, false, true) })
-	t.putStr("TypeError", func(r *Runtime) Value { return valueProp(r.getTypeError(), true, false, true) })
-	t.putStr("ReferenceError", func(r *Runtime) Value { return valueProp(r.getReferenceError(), true, false, true) })
-	t.putStr("SyntaxError", func(r *Runtime) Value { return valueProp(r.getSyntaxError(), true, false, true) })
-	t.putStr("RangeError", func(r *Runtime) Value { return valueProp(r.getRangeError(), true, false, true) })
-	t.putStr("EvalError", func(r *Runtime) Value { return valueProp(r.getEvalError(), true, false, true) })
-	t.putStr("URIError", func(r *Runtime) Value { return valueProp(r.getURIError(), true, false, true) })
-	t.putStr("GoError", func(r *Runtime) Value { return valueProp(r.getGoError(), true, false, true) })
+	t.putStr("Object", func(r *Runtime) Value { return valueProp(valObj(r.getObject()), true, false, true) })
+	t.putStr("Function", func(r *Runtime) Value { return valueProp(valObj(r.getFunction()), true, false, true) })
+	t.putStr("Array", func(r *Runtime) Value { return valueProp(valObj(r.getArray()), true, false, true) })
+	t.putStr("String", func(r *Runtime) Value { return valueProp(valObj(r.getString()), true, false, true) })
+	t.putStr("Number", func(r *Runtime) Value { return valueProp(valObj(r.getNumber()), true, false, true) })
+	t.putStr("BigInt", func(r *Runtime) Value { return valueProp(valObj(r.getBigInt()), true, false, true) })
+	t.putStr("RegExp", func(r *Runtime) Value { return valueProp(valObj(r.getRegExp()), true, false, true) })
+	t.putStr("Date", func(r *Runtime) Value { return valueProp(valObj(r.getDate()), true, false, true) })
+	t.putStr("Boolean", func(r *Runtime) Value { return valueProp(valObj(r.getBoolean()), true, false, true) })
+	t.putStr("Proxy", func(r *Runtime) Value { return valueProp(valObj(r.getProxy()), true, false, true) })
+	t.putStr("Reflect", func(r *Runtime) Value { return valueProp(valObj(r.getReflect()), true, false, true) })
+	t.putStr("Error", func(r *Runtime) Value { return valueProp(valObj(r.getError()), true, false, true) })
+	t.putStr("AggregateError", func(r *Runtime) Value { return valueProp(valObj(r.getAggregateError()), true, false, true) })
+	t.putStr("TypeError", func(r *Runtime) Value { return valueProp(valObj(r.getTypeError()), true, false, true) })
+	t.putStr("ReferenceError", func(r *Runtime) Value { return valueProp(valObj(r.getReferenceError()), true, false, true) })
+	t.putStr("SyntaxError", func(r *Runtime) Value { return valueProp(valObj(r.getSyntaxError()), true, false, true) })
+	t.putStr("RangeError", func(r *Runtime) Value { return valueProp(valObj(r.getRangeError()), true, false, true) })
+	t.putStr("EvalError", func(r *Runtime) Value { return valueProp(valObj(r.getEvalError()), true, false, true) })
+	t.putStr("URIError", func(r *Runtime) Value { return valueProp(valObj(r.getURIError()), true, false, true) })
+	t.putStr("GoError", func(r *Runtime) Value { return valueProp(valObj(r.getGoError()), true, false, true) })
 
-	t.putStr("eval", func(r *Runtime) Value { return valueProp(r.getEval(), true, false, true) })
+	t.putStr("eval", func(r *Runtime) Value { return valueProp(valObj(r.getEval()), true, false, true) })
 
-	t.putStr("Math", func(r *Runtime) Value { return valueProp(r.getMath(), true, false, true) })
-	t.putStr("JSON", func(r *Runtime) Value { return valueProp(r.getJSON(), true, false, true) })
+	t.putStr("Math", func(r *Runtime) Value { return valueProp(valObj(r.getMath()), true, false, true) })
+	t.putStr("JSON", func(r *Runtime) Value { return valueProp(valObj(r.getJSON()), true, false, true) })
 	addTypedArrays(t)
-	t.putStr("Symbol", func(r *Runtime) Value { return valueProp(r.getSymbol(), true, false, true) })
-	t.putStr("WeakSet", func(r *Runtime) Value { return valueProp(r.getWeakSet(), true, false, true) })
-	t.putStr("WeakMap", func(r *Runtime) Value { return valueProp(r.getWeakMap(), true, false, true) })
-	t.putStr("Map", func(r *Runtime) Value { return valueProp(r.getMap(), true, false, true) })
-	t.putStr("Set", func(r *Runtime) Value { return valueProp(r.getSet(), true, false, true) })
-	t.putStr("Promise", func(r *Runtime) Value { return valueProp(r.getPromise(), true, false, true) })
-	t.putStr("Iterator", func(r *Runtime) Value { return valueProp(r.getIteratorCtor(), true, false, true) })
+	t.putStr("Symbol", func(r *Runtime) Value { return valueProp(valObj(r.getSymbol()), true, false, true) })
+	t.putStr("WeakSet", func(r *Runtime) Value { return valueProp(valObj(r.getWeakSet()), true, false, true) })
+	t.putStr("WeakMap", func(r *Runtime) Value { return valueProp(valObj(r.getWeakMap()), true, false, true) })
+	t.putStr("Map", func(r *Runtime) Value { return valueProp(valObj(r.getMap()), true, false, true) })
+	t.putStr("Set", func(r *Runtime) Value { return valueProp(valObj(r.getSet()), true, false, true) })
+	t.putStr("Promise", func(r *Runtime) Value { return valueProp(valObj(r.getPromise()), true, false, true) })
+	t.putStr("Iterator", func(r *Runtime) Value { return valueProp(valObj(r.getIteratorCtor()), true, false, true) })
 
-	t.putStr("globalThis", func(r *Runtime) Value { return valueProp(r.globalObject, true, false, true) })
+	t.putStr("globalThis", func(r *Runtime) Value { return valueProp(valObj(r.globalObject), true, false, true) })
 	t.putStr("NaN", func(r *Runtime) Value { return valueProp(_NaN, false, false, false) })
 	t.putStr("undefined", func(r *Runtime) Value { return valueProp(_undefined, false, false, false) })
 	t.putStr("Infinity", func(r *Runtime) Value { return valueProp(_positiveInf, false, false, false) })
 
 	t.putStr("isNaN", func(r *Runtime) Value { return r.methodProp(r.builtin_isNaN, "isNaN", 1) })
-	t.putStr("parseInt", func(r *Runtime) Value { return valueProp(r.getParseInt(), true, false, true) })
-	t.putStr("parseFloat", func(r *Runtime) Value { return valueProp(r.getParseFloat(), true, false, true) })
+	t.putStr("parseInt", func(r *Runtime) Value { return valueProp(valObj(r.getParseInt()), true, false, true) })
+	t.putStr("parseFloat", func(r *Runtime) Value { return valueProp(valObj(r.getParseFloat()), true, false, true) })
 	t.putStr("isFinite", func(r *Runtime) Value { return r.methodProp(r.builtin_isFinite, "isFinite", 1) })
 	t.putStr("decodeURI", func(r *Runtime) Value { return r.methodProp(r.builtin_decodeURI, "decodeURI", 1) })
 	t.putStr("decodeURIComponent", func(r *Runtime) Value { return r.methodProp(r.builtin_decodeURIComponent, "decodeURIComponent", 1) })
@@ -385,7 +385,7 @@ func createGlobalObjectTemplate() *objectTemplate {
 
 	// TODO: Annex B
 
-	t.putSym(SymToStringTag, func(r *Runtime) Value { return valueProp(asciiString(classGlobal), false, false, true) })
+	t.putSym(SymToStringTag, func(r *Runtime) Value { return valueProp(valStr(asciiString(classGlobal)), false, false, true) })
 
 	return t
 }
@@ -549,7 +549,7 @@ func parseLargeInt(n float64, s string, base int, sign bool) (Value, error) {
 		n = -n
 	}
 	// We know it can't be represented as int, so use valueFloat instead of floatToValue
-	return valueFloat(n), nil
+	return valFloat(float64(valueFloat(n))), nil
 }
 
 var (

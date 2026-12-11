@@ -1178,3 +1178,32 @@ stage 3c):
   and the mechanical application was done by the deterministic
   rewriter under supervisor verification (audit re-run, build,
   full suite, Test262, benchmarks).
+
+## Value representation stage 4b: implicit conversions, builtin layer part 2 and modules (issue #37)
+
+The second stage-4 slice: 383 audited sites (381 unique
+expressions) in builtin_promise/iterator/global/set/map/object/
+function/reflect/symbol/weakmap/weakset/proxy/asyncgenerator
+and modules/modules_namespace, replaced with the stage-1
+constructors by the same audit-driven deterministic rewriter
+and verified by re-running the audit (zero remaining sites in
+these fifteen files; 423 sites remain for stage 4c, including
+the 4 pinned representation bodies in value.go).
+
+Mutation testing: 4 mutants at wrapped sites (promise result ->
+undefined, Object prototype -> null, iterator `This` -> nil
+object, the global `Object` property -> the `Function` object);
+all four were killed by the unit tests alone.
+
+Results (`just bench`, 16 programs, totals; baseline = after
+stage 4a):
+
+- jswani allocs/op: 14,360,555 -> 14,360,575 (+20 in total; no
+  benchmark moved by more than 8 — noise, no systematic
+  worsening).
+- Wall-clock goja ratio x1.26 in this run (shared-VM noise).
+- Test262: PASS 39,243 / FAIL 0.
+- Codex Sol review: no findings; it explicitly confirmed that
+  `valObj(nil)` keeps the typed-nil interface behavior of the
+  previous implicit conversion, and that the numeric double
+  conversions preserve signed zero and NaN payloads.

@@ -34,7 +34,7 @@ func (o *setIterObject) nextResult(_ Value) (Value, bool) {
 	case iterationKindValue:
 		result = entry.key
 	default:
-		result = o.val.runtime.newArrayValues([]Value{entry.key, entry.key})
+		result = valObj(o.val.runtime.newArrayValues([]Value{entry.key, entry.key}))
 	}
 
 	return result, true
@@ -137,7 +137,7 @@ func (r *Runtime) setProto_add(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	so, ok := thisObj.self.(*setObject)
 	if !ok {
-		panic(r.NewTypeError("Method Set.prototype.add called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method Set.prototype.add called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 
 	so.m.set(call.Argument(0), nil)
@@ -148,7 +148,7 @@ func (r *Runtime) setProto_clear(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	so, ok := thisObj.self.(*setObject)
 	if !ok {
-		panic(r.NewTypeError("Method Set.prototype.clear called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method Set.prototype.clear called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 
 	so.m.clear()
@@ -159,7 +159,7 @@ func (r *Runtime) setProto_delete(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	so, ok := thisObj.self.(*setObject)
 	if !ok {
-		panic(r.NewTypeError("Method Set.prototype.delete called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method Set.prototype.delete called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 
 	return r.toBoolean(so.m.remove(call.Argument(0)))
@@ -173,7 +173,7 @@ func (r *Runtime) setProto_forEach(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	so, ok := thisObj.self.(*setObject)
 	if !ok {
-		panic(r.NewTypeError("Method Set.prototype.forEach called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method Set.prototype.forEach called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	callbackFn, ok := r.toObject(call.Argument(0)).self.assertCallable()
 	if !ok {
@@ -186,7 +186,7 @@ func (r *Runtime) setProto_forEach(call FunctionCall) Value {
 		if entry == nil {
 			break
 		}
-		callbackFn(FunctionCall{This: t, Arguments: []Value{entry.key, entry.key, thisObj}})
+		callbackFn(FunctionCall{This: t, Arguments: []Value{entry.key, entry.key, valObj(thisObj)}})
 	}
 
 	return _undefined
@@ -196,7 +196,7 @@ func (r *Runtime) setProto_has(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	so, ok := thisObj.self.(*setObject)
 	if !ok {
-		panic(r.NewTypeError("Method Set.prototype.has called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method Set.prototype.has called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 
 	return r.toBoolean(so.m.has(call.Argument(0)))
@@ -206,7 +206,7 @@ func (r *Runtime) setProto_getSize(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	so, ok := thisObj.self.(*setObject)
 	if !ok {
-		panic(r.NewTypeError("Method get Set.prototype.size called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method get Set.prototype.size called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 
 	return intToValue(int64(so.m.size))
@@ -216,7 +216,7 @@ func (r *Runtime) setProto_difference(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	so, ok := thisObj.self.(*setObject)
 	if !ok {
-		panic(r.NewTypeError("Method Set.prototype.difference called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method Set.prototype.difference called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	otherRecord := r.getSetRecord(call.Argument(0))
 	result := r.newSetObject()
@@ -242,14 +242,14 @@ func (r *Runtime) setProto_difference(call FunctionCall) Value {
 			return true
 		})
 	}
-	return result.val
+	return valObj(result.val)
 }
 
 func (r *Runtime) setProto_intersection(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	so, ok := thisObj.self.(*setObject)
 	if !ok {
-		panic(r.NewTypeError("Method Set.prototype.intersection called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method Set.prototype.intersection called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	otherRecord := r.getSetRecord(call.Argument(0))
 	result := r.newSetObject()
@@ -273,14 +273,14 @@ func (r *Runtime) setProto_intersection(call FunctionCall) Value {
 			return true
 		})
 	}
-	return result.val
+	return valObj(result.val)
 }
 
 func (r *Runtime) setProto_isDisjointFrom(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	so, ok := thisObj.self.(*setObject)
 	if !ok {
-		panic(r.NewTypeError("Method Set.prototype.isDisjointFrom called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method Set.prototype.isDisjointFrom called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	otherRecord := r.getSetRecord(call.Argument(0))
 
@@ -313,7 +313,7 @@ func (r *Runtime) setProto_isSubsetOf(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	so, ok := thisObj.self.(*setObject)
 	if !ok {
-		panic(r.NewTypeError("Method Set.prototype.isSubsetOf called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method Set.prototype.isSubsetOf called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	otherRecord := r.getSetRecord(call.Argument(0))
 
@@ -338,7 +338,7 @@ func (r *Runtime) setProto_isSupersetOf(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	so, ok := thisObj.self.(*setObject)
 	if !ok {
-		panic(r.NewTypeError("Method Set.prototype.isSupersetOf called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method Set.prototype.isSupersetOf called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	otherRecord := r.getSetRecord(call.Argument(0))
 
@@ -361,7 +361,7 @@ func (r *Runtime) setProto_symmetricDifference(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	so, ok := thisObj.self.(*setObject)
 	if !ok {
-		panic(r.NewTypeError("Method Set.prototype.symmetricDifference called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method Set.prototype.symmetricDifference called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	otherRecord := r.getSetRecord(call.Argument(0))
 	result := r.newSetObject()
@@ -386,14 +386,14 @@ func (r *Runtime) setProto_symmetricDifference(call FunctionCall) Value {
 		}
 		return true
 	})
-	return result.val
+	return valObj(result.val)
 }
 
 func (r *Runtime) setProto_union(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	so, ok := thisObj.self.(*setObject)
 	if !ok {
-		panic(r.NewTypeError("Method Set.prototype.union called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method Set.prototype.union called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	otherRecord := r.getSetRecord(call.Argument(0))
 	result := r.newSetObject()
@@ -403,7 +403,7 @@ func (r *Runtime) setProto_union(call FunctionCall) Value {
 		result.m.set(key, nil)
 		return true
 	})
-	return result.val
+	return valObj(result.val)
 }
 
 func (r *Runtime) setProto_values(call FunctionCall) Value {
@@ -421,7 +421,7 @@ func (r *Runtime) builtin_newSet(args []Value, newTarget *Object) *Object {
 		if arg := args[0]; !isEmptyValue(arg) && !isUndefinedValue(arg) && !isNullValue(arg) {
 			adder := so.getStr("add", nil)
 			stdArr := r.checkStdArray(arg)
-			if identical(adder, r.global.setAdder) {
+			if identical(adder, valObj(r.global.setAdder)) {
 				ir := r.getIterator(arg, nil)
 				if stdArr != nil && ir.nextRes != nil {
 					for _, v := range stdArr.values {
@@ -440,11 +440,11 @@ func (r *Runtime) builtin_newSet(args []Value, newTarget *Object) *Object {
 				ir := r.getIterator(arg, nil)
 				if stdArr != nil && ir.nextRes != nil {
 					for _, item := range stdArr.values {
-						adderFn(FunctionCall{This: o, Arguments: []Value{item}})
+						adderFn(FunctionCall{This: valObj(o), Arguments: []Value{item}})
 					}
 				} else {
 					ir.iterate(func(item Value) {
-						adderFn(FunctionCall{This: o, Arguments: []Value{item}})
+						adderFn(FunctionCall{This: valObj(o), Arguments: []Value{item}})
 					})
 				}
 			}
@@ -473,7 +473,7 @@ func (r *Runtime) createSetIterator(setValue Value, kind iterationKind) Value {
 	si.prototype = r.getSetIteratorPrototype()
 	si.init()
 
-	return o
+	return valObj(o)
 }
 
 func (r *Runtime) setIterProto_next(call FunctionCall) Value {
@@ -481,7 +481,7 @@ func (r *Runtime) setIterProto_next(call FunctionCall) Value {
 	if iter, ok := thisObj.self.(*setIterObject); ok {
 		return iter.next()
 	}
-	panic(r.NewTypeError("Method Set Iterator.prototype.next called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+	panic(r.NewTypeError("Method Set Iterator.prototype.next called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 }
 
 type setRecord struct {
@@ -492,7 +492,7 @@ type setRecord struct {
 }
 
 func (sr *setRecord) iterateKeys(step func(Value) bool) {
-	sr.o.runtime.forOfMethod(sr.o, sr.keysFn, step)
+	sr.o.runtime.forOfMethod(valObj(sr.o), sr.keysFn, step)
 }
 
 func (r *Runtime) getSetRecord(value Value) *setRecord {
@@ -542,11 +542,11 @@ func (r *Runtime) getSetRecord(value Value) *setRecord {
 		keysFn: keysFn,
 	}
 
-	if setObj, ok := o.self.(*setObject); ok && identical(has, r.global.setHas) {
+	if setObj, ok := o.self.(*setObject); ok && identical(has, valObj(r.global.setHas)) {
 		sr.has = setObj.m.has
 	} else {
 		sr.has = func(v Value) bool {
-			return nilSafe(hasFn(FunctionCall{This: o, Arguments: []Value{v}})).ToBoolean()
+			return nilSafe(hasFn(FunctionCall{This: valObj(o), Arguments: []Value{v}})).ToBoolean()
 		}
 	}
 
@@ -556,36 +556,36 @@ func (r *Runtime) getSetRecord(value Value) *setRecord {
 func (r *Runtime) createSetProto(val *Object) objectImpl {
 	o := newBaseObjectObj(val, r.global.ObjectPrototype, classObject)
 
-	o._putProp("constructor", r.getSet(), true, false, true)
+	o._putProp("constructor", valObj(r.getSet()), true, false, true)
 	r.global.setAdder = r.newNativeFunc(r.setProto_add, "add", 1)
-	o._putProp("add", r.global.setAdder, true, false, true)
+	o._putProp("add", valObj(r.global.setAdder), true, false, true)
 
-	o._putProp("clear", r.newNativeFunc(r.setProto_clear, "clear", 0), true, false, true)
-	o._putProp("delete", r.newNativeFunc(r.setProto_delete, "delete", 1), true, false, true)
-	o._putProp("forEach", r.newNativeFunc(r.setProto_forEach, "forEach", 1), true, false, true)
+	o._putProp("clear", valObj(r.newNativeFunc(r.setProto_clear, "clear", 0)), true, false, true)
+	o._putProp("delete", valObj(r.newNativeFunc(r.setProto_delete, "delete", 1)), true, false, true)
+	o._putProp("forEach", valObj(r.newNativeFunc(r.setProto_forEach, "forEach", 1)), true, false, true)
 	r.global.setHas = r.newNativeFunc(r.setProto_has, "has", 1)
-	o._putProp("has", r.global.setHas, true, false, true)
-	o.setOwnStr("size", &valueProperty{
+	o._putProp("has", valObj(r.global.setHas), true, false, true)
+	o.setOwnStr("size", valProp(&valueProperty{
 		getterFunc:   r.newNativeFunc(r.setProto_getSize, "get size", 0),
 		accessor:     true,
 		writable:     true,
 		configurable: true,
-	}, true)
+	}), true)
 
-	o._putProp("difference", r.newNativeFunc(r.setProto_difference, "difference", 1), true, false, true)
-	o._putProp("intersection", r.newNativeFunc(r.setProto_intersection, "intersection", 1), true, false, true)
-	o._putProp("isDisjointFrom", r.newNativeFunc(r.setProto_isDisjointFrom, "isDisjointFrom", 1), true, false, true)
-	o._putProp("isSubsetOf", r.newNativeFunc(r.setProto_isSubsetOf, "isSubsetOf", 1), true, false, true)
-	o._putProp("isSupersetOf", r.newNativeFunc(r.setProto_isSupersetOf, "isSupersetOf", 1), true, false, true)
-	o._putProp("symmetricDifference", r.newNativeFunc(r.setProto_symmetricDifference, "symmetricDifference", 1), true, false, true)
-	o._putProp("union", r.newNativeFunc(r.setProto_union, "union", 1), true, false, true)
+	o._putProp("difference", valObj(r.newNativeFunc(r.setProto_difference, "difference", 1)), true, false, true)
+	o._putProp("intersection", valObj(r.newNativeFunc(r.setProto_intersection, "intersection", 1)), true, false, true)
+	o._putProp("isDisjointFrom", valObj(r.newNativeFunc(r.setProto_isDisjointFrom, "isDisjointFrom", 1)), true, false, true)
+	o._putProp("isSubsetOf", valObj(r.newNativeFunc(r.setProto_isSubsetOf, "isSubsetOf", 1)), true, false, true)
+	o._putProp("isSupersetOf", valObj(r.newNativeFunc(r.setProto_isSupersetOf, "isSupersetOf", 1)), true, false, true)
+	o._putProp("symmetricDifference", valObj(r.newNativeFunc(r.setProto_symmetricDifference, "symmetricDifference", 1)), true, false, true)
+	o._putProp("union", valObj(r.newNativeFunc(r.setProto_union, "union", 1)), true, false, true)
 
 	setValues := r.newNativeFunc(r.setProto_values, "values", 0)
-	o._putProp("values", setValues, true, false, true)
-	o._putProp("keys", setValues, true, false, true)
-	o._putProp("entries", r.newNativeFunc(r.setProto_entries, "entries", 0), true, false, true)
-	o._putSym(SymIterator, valueProp(setValues, true, false, true))
-	o._putSym(SymToStringTag, valueProp(asciiString(classSet), false, false, true))
+	o._putProp("values", valObj(setValues), true, false, true)
+	o._putProp("keys", valObj(setValues), true, false, true)
+	o._putProp("entries", valObj(r.newNativeFunc(r.setProto_entries, "entries", 0)), true, false, true)
+	o._putSym(SymIterator, valueProp(valObj(setValues), true, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classSet)), false, false, true))
 
 	return o
 }
@@ -599,13 +599,13 @@ func (r *Runtime) createSet(val *Object) objectImpl {
 
 func (r *Runtime) createSetIterProto(val *Object) objectImpl {
 	o := newBaseObjectObj(val, r.getIteratorPrototype(), classObject)
-	o._putProp("next", r.newIteratorNextFunc(r.setIterProto_next, 0, func(iterator *Object) func(Value) (Value, bool) {
+	o._putProp("next", valObj(r.newIteratorNextFunc(r.setIterProto_next, 0, func(iterator *Object) func(Value) (Value, bool) {
 		if i, ok := iterator.self.(*setIterObject); ok {
 			return i.nextResult
 		}
 		return nil
-	}), true, false, true)
-	o._putSym(SymToStringTag, valueProp(asciiString(classSetIterator), false, false, true))
+	})), true, false, true)
+	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classSetIterator)), false, false, true))
 
 	return o
 }

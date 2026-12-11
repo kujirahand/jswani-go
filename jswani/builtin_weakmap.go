@@ -118,7 +118,7 @@ func (r *Runtime) weakMapProto_delete(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	wmo, ok := thisObj.self.(*weakMapObject)
 	if !ok {
-		panic(r.NewTypeError("Method WeakMap.prototype.delete called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method WeakMap.prototype.delete called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	if wmo.m.remove(r.getWeakMapRefs(call.Argument(0), false)) {
 		return valueTrue
@@ -130,7 +130,7 @@ func (r *Runtime) weakMapProto_get(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	wmo, ok := thisObj.self.(*weakMapObject)
 	if !ok {
-		panic(r.NewTypeError("Method WeakMap.prototype.get called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method WeakMap.prototype.get called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	res := wmo.m.get(r.getWeakMapRefs(call.Argument(0), false))
 	if isEmptyValue(res) {
@@ -143,7 +143,7 @@ func (r *Runtime) weakMapProto_getOrInsert(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	wmo, ok := thisObj.self.(*weakMapObject)
 	if !ok {
-		panic(r.NewTypeError("Method WeakMap.prototype.getOrInsert called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method WeakMap.prototype.getOrInsert called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	refs := r.weakMapKeyRefs(call.Argument(0))
 	if v := wmo.m.get(refs); !isEmptyValue(v) {
@@ -158,7 +158,7 @@ func (r *Runtime) weakMapProto_getOrInsertComputed(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	wmo, ok := thisObj.self.(*weakMapObject)
 	if !ok {
-		panic(r.NewTypeError("Method WeakMap.prototype.getOrInsertComputed called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method WeakMap.prototype.getOrInsertComputed called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	key := call.Argument(0)
 	refs := r.weakMapKeyRefs(key)
@@ -175,7 +175,7 @@ func (r *Runtime) weakMapProto_has(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	wmo, ok := thisObj.self.(*weakMapObject)
 	if !ok {
-		panic(r.NewTypeError("Method WeakMap.prototype.has called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method WeakMap.prototype.has called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	if wmo.m.has(r.getWeakMapRefs(call.Argument(0), false)) {
 		return valueTrue
@@ -187,7 +187,7 @@ func (r *Runtime) weakMapProto_set(call FunctionCall) Value {
 	thisObj := r.toObject(call.This)
 	wmo, ok := thisObj.self.(*weakMapObject)
 	if !ok {
-		panic(r.NewTypeError("Method WeakMap.prototype.set called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: thisObj})))
+		panic(r.NewTypeError("Method WeakMap.prototype.set called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 	wmo.m.set(r.weakMapKeyRefs(call.Argument(0)), call.Argument(1))
 	return call.This
@@ -244,7 +244,7 @@ func (r *Runtime) builtin_newWeakMap(args []Value, newTarget *Object) *Object {
 			iter := r.getIterator(arg, nil)
 			i0 := valueInt(0)
 			i1 := valueInt(1)
-			if identical(adder, r.global.weakMapAdder) {
+			if identical(adder, valObj(r.global.weakMapAdder)) {
 				iter.iterate(func(item Value) {
 					itemObj := r.toObject(item)
 					k := itemObj.self.getIdx(i0, nil)
@@ -256,7 +256,7 @@ func (r *Runtime) builtin_newWeakMap(args []Value, newTarget *Object) *Object {
 					itemObj := r.toObject(item)
 					k := itemObj.self.getIdx(i0, nil)
 					v := itemObj.self.getIdx(i1, nil)
-					adderFn(FunctionCall{This: o, Arguments: []Value{k, v}})
+					adderFn(FunctionCall{This: valObj(o), Arguments: []Value{k, v}})
 				})
 			}
 		}
@@ -267,16 +267,16 @@ func (r *Runtime) builtin_newWeakMap(args []Value, newTarget *Object) *Object {
 func (r *Runtime) createWeakMapProto(val *Object) objectImpl {
 	o := newBaseObjectObj(val, r.global.ObjectPrototype, classObject)
 
-	o._putProp("constructor", r.getWeakMap(), true, false, true)
+	o._putProp("constructor", valObj(r.getWeakMap()), true, false, true)
 	r.global.weakMapAdder = r.newNativeFunc(r.weakMapProto_set, "set", 2)
-	o._putProp("set", r.global.weakMapAdder, true, false, true)
-	o._putProp("delete", r.newNativeFunc(r.weakMapProto_delete, "delete", 1), true, false, true)
-	o._putProp("has", r.newNativeFunc(r.weakMapProto_has, "has", 1), true, false, true)
-	o._putProp("get", r.newNativeFunc(r.weakMapProto_get, "get", 1), true, false, true)
-	o._putProp("getOrInsert", r.newNativeFunc(r.weakMapProto_getOrInsert, "getOrInsert", 2), true, false, true)
-	o._putProp("getOrInsertComputed", r.newNativeFunc(r.weakMapProto_getOrInsertComputed, "getOrInsertComputed", 2), true, false, true)
+	o._putProp("set", valObj(r.global.weakMapAdder), true, false, true)
+	o._putProp("delete", valObj(r.newNativeFunc(r.weakMapProto_delete, "delete", 1)), true, false, true)
+	o._putProp("has", valObj(r.newNativeFunc(r.weakMapProto_has, "has", 1)), true, false, true)
+	o._putProp("get", valObj(r.newNativeFunc(r.weakMapProto_get, "get", 1)), true, false, true)
+	o._putProp("getOrInsert", valObj(r.newNativeFunc(r.weakMapProto_getOrInsert, "getOrInsert", 2)), true, false, true)
+	o._putProp("getOrInsertComputed", valObj(r.newNativeFunc(r.weakMapProto_getOrInsertComputed, "getOrInsertComputed", 2)), true, false, true)
 
-	o._putSym(SymToStringTag, valueProp(asciiString(classWeakMap), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classWeakMap)), false, false, true))
 
 	return o
 }

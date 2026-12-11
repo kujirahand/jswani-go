@@ -31,7 +31,7 @@ func (r *Runtime) createNamespaceObject(m ModuleRecord) *namespaceObject {
 	no.val = o
 	no.extensible = true
 	no.defineOwnPropertySym(SymToStringTag, PropertyDescriptor{
-		Value: newStringValue("Module"),
+		Value: valStr(newStringValue("Module")),
 	}, true)
 	no.extensible = false
 	o.self = no
@@ -55,7 +55,7 @@ func (no *namespaceObject) stringKeys(all bool, accum []Value) []Value {
 		if !all { //  TODO this seems off
 			_ = no.getOwnPropStr(name)
 		}
-		accum = append(accum, stringValueFromRaw(name))
+		accum = append(accum, valStr(stringValueFromRaw(name)))
 	}
 	// TODO optimize this
 	sort.Slice(accum, func(i, j int) bool {
@@ -85,7 +85,7 @@ func (i *namespacePropIter) next() (propIterItem, iterNextFunc) {
 		i.idx++
 		prop := i.no.getOwnPropStr(name)
 		if !isEmptyValue(prop) {
-			return propIterItem{name: stringValueFromRaw(name), value: prop}, i.next
+			return propIterItem{name: valStr(stringValueFromRaw(name)), value: prop}, i.next
 		}
 	}
 	return propIterItem{}, nil
@@ -100,12 +100,12 @@ func (no *namespaceObject) getOwnPropStr(name unistring.String) Value {
 		no.val.runtime.throwReferenceError((name))
 	}
 	if v.BindingName == "*namespace*" {
-		return &valueProperty{
-			value:        no.val.runtime.NamespaceObjectFor(v.Module),
+		return valProp(&valueProperty{
+			value:        valObj(no.val.runtime.NamespaceObjectFor(v.Module)),
 			writable:     true,
 			configurable: false,
 			enumerable:   true,
-		}
+		})
 	}
 
 	mi := no.val.runtime.modules[v.Module]
@@ -115,12 +115,12 @@ func (no *namespaceObject) getOwnPropStr(name unistring.String) Value {
 		// which isn't really correct in a particular test around isFrozen
 		b = _null
 	}
-	return &valueProperty{
+	return valProp(&valueProperty{
 		value:        b,
 		writable:     true,
 		configurable: false,
 		enumerable:   true,
-	}
+	})
 }
 
 func (no *namespaceObject) hasOwnPropertyStr(name unistring.String) bool {
@@ -132,7 +132,7 @@ func (no *namespaceObject) getStr(name unistring.String, receiver Value) Value {
 	prop := no.getOwnPropStr(name)
 	if prop, ok := asProp(prop); ok {
 		if isEmptyValue(receiver) {
-			return prop.get(no.val)
+			return prop.get(valObj(no.val))
 		}
 		return prop.get(receiver)
 	}

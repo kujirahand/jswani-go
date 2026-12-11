@@ -25,7 +25,7 @@ func (r *Runtime) object_getPrototypeOf(call FunctionCall) Value {
 	if p == nil {
 		return _null
 	}
-	return p
+	return valObj(p)
 }
 
 func (r *Runtime) valuePropToDescriptorObject(desc Value) Value {
@@ -57,12 +57,12 @@ func (r *Runtime) valuePropToDescriptorObject(desc Value) Value {
 		obj.setOwnStr("writable", r.toBoolean(writable), false)
 	} else {
 		if get != nil {
-			obj.setOwnStr("get", get, false)
+			obj.setOwnStr("get", valObj(get), false)
 		} else {
 			obj.setOwnStr("get", _undefined, false)
 		}
 		if set != nil {
-			obj.setOwnStr("set", set, false)
+			obj.setOwnStr("set", valObj(set), false)
 		} else {
 			obj.setOwnStr("set", _undefined, false)
 		}
@@ -70,7 +70,7 @@ func (r *Runtime) valuePropToDescriptorObject(desc Value) Value {
 	obj.setOwnStr("enumerable", r.toBoolean(enumerable), false)
 	obj.setOwnStr("configurable", r.toBoolean(configurable), false)
 
-	return ret
+	return valObj(ret)
 }
 
 func (r *Runtime) object_getOwnPropertyDescriptor(call FunctionCall) Value {
@@ -97,18 +97,18 @@ func (r *Runtime) object_getOwnPropertyDescriptors(call FunctionCall) Value {
 			createDataPropertyOrThrow(result, item.name, descriptor)
 		}
 	}
-	return result
+	return valObj(result)
 }
 
 func (r *Runtime) object_getOwnPropertyNames(call FunctionCall) Value {
 	obj := call.Argument(0).ToObject(r)
 
-	return r.newArrayValues(obj.self.stringKeys(true, nil))
+	return valObj(r.newArrayValues(obj.self.stringKeys(true, nil)))
 }
 
 func (r *Runtime) object_getOwnPropertySymbols(call FunctionCall) Value {
 	obj := call.Argument(0).ToObject(r)
-	return r.newArrayValues(obj.self.symbols(true, nil))
+	return valObj(r.newArrayValues(obj.self.symbols(true, nil)))
 }
 
 func (r *Runtime) toValueProp(v Value) *valueProperty {
@@ -236,7 +236,7 @@ func (r *Runtime) object_create(call FunctionCall) Value {
 		r._defineProperties(o, props)
 	}
 
-	return o
+	return valObj(o)
 }
 
 func (r *Runtime) object_defineProperty(call FunctionCall) (ret Value) {
@@ -253,7 +253,7 @@ func (r *Runtime) object_defineProperty(call FunctionCall) (ret Value) {
 func (r *Runtime) object_defineProperties(call FunctionCall) Value {
 	obj := r.toObject(call.Argument(0))
 	r._defineProperties(obj, call.Argument(1))
-	return obj
+	return valObj(obj)
 }
 
 func (r *Runtime) object_seal(call FunctionCall) Value {
@@ -273,7 +273,7 @@ func (r *Runtime) object_seal(call FunctionCall) Value {
 			}
 		}
 
-		return obj
+		return valObj(obj)
 	}
 	return arg
 }
@@ -295,7 +295,7 @@ func (r *Runtime) object_freeze(call FunctionCall) Value {
 			}
 			obj.defineOwnProperty(item.name, descr, true)
 		}
-		return obj
+		return valObj(obj)
 	} else {
 		// ES6 behavior
 		return arg
@@ -380,7 +380,7 @@ func (r *Runtime) object_isExtensible(call FunctionCall) Value {
 func (r *Runtime) object_keys(call FunctionCall) Value {
 	obj := call.Argument(0).ToObject(r)
 
-	return r.newArrayValues(obj.self.stringKeys(false, nil))
+	return valObj(r.newArrayValues(obj.self.stringKeys(false, nil)))
 }
 
 func (r *Runtime) object_entries(call FunctionCall) Value {
@@ -389,10 +389,10 @@ func (r *Runtime) object_entries(call FunctionCall) Value {
 	var values []Value
 
 	for item, next := iterateEnumerableStringProperties(obj)(); next != nil; item, next = next() {
-		values = append(values, r.newArrayValues([]Value{item.name, item.value}))
+		values = append(values, valObj(r.newArrayValues([]Value{item.name, item.value})))
 	}
 
-	return r.newArrayValues(values)
+	return valObj(r.newArrayValues(values))
 }
 
 func (r *Runtime) object_values(call FunctionCall) Value {
@@ -404,7 +404,7 @@ func (r *Runtime) object_values(call FunctionCall) Value {
 		values = append(values, item.value)
 	}
 
-	return r.newArrayValues(values)
+	return valObj(r.newArrayValues(values))
 }
 
 func (r *Runtime) objectproto_hasOwnProperty(call FunctionCall) Value {
@@ -451,9 +451,9 @@ func (r *Runtime) objectproto_propertyIsEnumerable(call FunctionCall) Value {
 func (r *Runtime) objectproto_toString(call FunctionCall) Value {
 	switch kindOf(call.This) {
 	case kindNull:
-		return stringObjectNull
+		return valStr(stringObjectNull)
 	case kindUndefined:
-		return stringObjectUndefined
+		return valStr(stringObjectUndefined)
 	default:
 		obj := call.This.ToObject(r)
 		if o, ok := obj.self.(*objectGoReflect); ok {
@@ -472,7 +472,7 @@ func (r *Runtime) objectproto_toString(call FunctionCall) Value {
 				clsName = str.String()
 			}
 		}
-		return newStringValue(fmt.Sprintf("[object %s]", clsName))
+		return valStr(newStringValue(fmt.Sprintf("[object %s]", clsName)))
 	}
 }
 
@@ -487,7 +487,7 @@ func (r *Runtime) objectproto_toLocaleString(call FunctionCall) Value {
 func (r *Runtime) objectproto_getProto(call FunctionCall) Value {
 	proto := call.This.ToObject(r).self.proto()
 	if proto != nil {
-		return proto
+		return valObj(proto)
 	}
 	return _null
 }
@@ -542,7 +542,7 @@ func (r *Runtime) lookupLegacyAccessor(call FunctionCall, setter bool) Value {
 					f = prop.setterFunc
 				}
 				if f != nil {
-					return f
+					return valObj(f)
 				}
 			}
 			return _undefined
@@ -569,7 +569,7 @@ func (r *Runtime) objectproto_lookupSetter(call FunctionCall) Value {
 }
 
 func (r *Runtime) objectproto_valueOf(call FunctionCall) Value {
-	return call.This.ToObject(r)
+	return valObj(call.This.ToObject(r))
 }
 
 func (r *Runtime) object_assign(call FunctionCall) Value {
@@ -585,7 +585,7 @@ func (r *Runtime) object_assign(call FunctionCall) Value {
 		}
 	}
 
-	return to
+	return valObj(to)
 }
 
 func (r *Runtime) object_is(call FunctionCall) Value {
@@ -633,7 +633,7 @@ func (r *Runtime) object_fromEntries(call FunctionCall) Value {
 		createDataPropertyOrThrow(result, key, v)
 	})
 
-	return result
+	return valObj(result)
 }
 
 // groupBy implements the GroupBy abstract operation. If propertyKeys is true the keys are coerced
@@ -651,7 +651,7 @@ func (r *Runtime) groupBy(items, callback Value, propertyKeys bool) (keys []Valu
 			key = toPropertyKey(key)
 			if _, ok := asSymbol(key); !ok {
 				// make sure equal keys (e.g. 1 and "1") end up in the same group
-				key = key.toString()
+				key = valStr(key.toString())
 			}
 		} else if isFloatZeroValue(key) {
 			key = intToValue(0)
@@ -673,9 +673,9 @@ func (r *Runtime) object_groupBy(call FunctionCall) Value {
 	keys, groups := r.groupBy(call.Argument(0), call.Argument(1), true)
 	obj := r.newBaseObject(nil, classObject).val
 	for i, key := range keys {
-		createDataPropertyOrThrow(obj, key, r.newArrayValues(groups[i]))
+		createDataPropertyOrThrow(obj, key, valObj(r.newArrayValues(groups[i])))
 	}
-	return obj
+	return valObj(obj)
 }
 
 func (r *Runtime) object_hasOwn(call FunctionCall) Value {
@@ -697,9 +697,9 @@ func createObjectTemplate() *objectTemplate {
 	}
 
 	t.putStr("length", func(r *Runtime) Value { return valueProp(intToValue(1), false, false, true) })
-	t.putStr("name", func(r *Runtime) Value { return valueProp(asciiString("Object"), false, false, true) })
+	t.putStr("name", func(r *Runtime) Value { return valueProp(valStr(asciiString("Object")), false, false, true) })
 
-	t.putStr("prototype", func(r *Runtime) Value { return valueProp(r.global.ObjectPrototype, false, false, false) })
+	t.putStr("prototype", func(r *Runtime) Value { return valueProp(valObj(r.global.ObjectPrototype), false, false, false) })
 
 	t.putStr("assign", func(r *Runtime) Value { return r.methodProp(r.object_assign, "assign", 2) })
 	t.putStr("defineProperty", func(r *Runtime) Value { return r.methodProp(r.object_defineProperty, "defineProperty", 3) })
@@ -750,7 +750,7 @@ func (r *Runtime) getObject() *Object {
 		ret = &Object{runtime: r}
 		r.global.Object = ret
 		r.newTemplatedFuncObject(getObjectTemplate(), ret, func(call FunctionCall) Value {
-			return r.builtin_Object(call.Arguments, nil)
+			return valObj(r.builtin_Object(call.Arguments, nil))
 		}, r.builtin_Object)
 	}
 	return ret
@@ -783,7 +783,7 @@ func createObjectProtoTemplate() *objectTemplate {
 
 	// null prototype
 
-	t.putStr("constructor", func(r *Runtime) Value { return valueProp(r.getObject(), true, false, true) })
+	t.putStr("constructor", func(r *Runtime) Value { return valueProp(valObj(r.getObject()), true, false, true) })
 
 	t.putStr("toString", func(r *Runtime) Value { return r.methodProp(r.objectproto_toString, "toString", 0) })
 	t.putStr("toLocaleString", func(r *Runtime) Value { return r.methodProp(r.objectproto_toLocaleString, "toLocaleString", 0) })
@@ -798,12 +798,12 @@ func createObjectProtoTemplate() *objectTemplate {
 	t.putStr("__lookupGetter__", func(r *Runtime) Value { return r.methodProp(r.objectproto_lookupGetter, "__lookupGetter__", 1) })
 	t.putStr("__lookupSetter__", func(r *Runtime) Value { return r.methodProp(r.objectproto_lookupSetter, "__lookupSetter__", 1) })
 	t.putStr(__proto__, func(r *Runtime) Value {
-		return &valueProperty{
+		return valProp(&valueProperty{
 			accessor:     true,
 			getterFunc:   r.newNativeFunc(r.objectproto_getProto, "get __proto__", 0),
 			setterFunc:   r.newNativeFunc(r.objectproto_setProto, "set __proto__", 1),
 			configurable: true,
-		}
+		})
 	})
 
 	return t

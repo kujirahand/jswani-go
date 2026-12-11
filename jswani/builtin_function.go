@@ -56,10 +56,10 @@ func (r *Runtime) functionproto_toString(call FunctionCall) Value {
 	obj := r.toObject(call.This)
 	switch f := obj.self.(type) {
 	case funcObjectImpl:
-		return f.source()
+		return valStr(f.source())
 	case *proxyObject:
 		if _, ok := f.target.self.(funcObjectImpl); ok {
-			return asciiString("function () { [native code] }")
+			return valStr(asciiString("function () { [native code] }"))
 		}
 	}
 	panic(r.NewTypeError("Function.prototype.toString requires that 'this' be a Function"))
@@ -206,7 +206,7 @@ lenNotInt:
 	bf.prototype = obj.self.proto()
 	v.self = bf
 
-	return v
+	return valObj(v)
 }
 
 func (r *Runtime) getThrower() *Object {
@@ -214,19 +214,19 @@ func (r *Runtime) getThrower() *Object {
 	if ret == nil {
 		ret = r.newNativeFunc(r.builtin_thrower, "", 0)
 		r.global.thrower = ret
-		r.object_freeze(FunctionCall{This: _undefined, Arguments: []Value{ret}})
+		r.object_freeze(FunctionCall{This: _undefined, Arguments: []Value{valObj(ret)}})
 	}
 	return ret
 }
 
 func (r *Runtime) newThrowerProperty(configurable bool) Value {
 	thrower := r.getThrower()
-	return &valueProperty{
+	return valProp(&valueProperty{
 		getterFunc:   thrower,
 		setterFunc:   thrower,
 		accessor:     true,
 		configurable: configurable,
-	}
+	})
 }
 
 func createFunctionProtoTemplate() *objectTemplate {
@@ -235,10 +235,10 @@ func createFunctionProtoTemplate() *objectTemplate {
 		return r.global.ObjectPrototype
 	}
 
-	t.putStr("constructor", func(r *Runtime) Value { return valueProp(r.getFunction(), true, false, true) })
+	t.putStr("constructor", func(r *Runtime) Value { return valueProp(valObj(r.getFunction()), true, false, true) })
 
 	t.putStr("length", func(r *Runtime) Value { return valueProp(_positiveZero, false, false, true) })
-	t.putStr("name", func(r *Runtime) Value { return valueProp(stringEmpty, false, false, true) })
+	t.putStr("name", func(r *Runtime) Value { return valueProp(valStr(stringEmpty), false, false, true) })
 
 	t.putStr("apply", func(r *Runtime) Value { return r.methodProp(r.functionproto_apply, "apply", 2) })
 	t.putStr("bind", func(r *Runtime) Value { return r.methodProp(r.functionproto_bind, "bind", 1) })
@@ -249,7 +249,7 @@ func createFunctionProtoTemplate() *objectTemplate {
 	t.putStr("arguments", func(r *Runtime) Value { return r.newThrowerProperty(true) })
 
 	t.putSym(SymHasInstance, func(r *Runtime) Value {
-		return valueProp(r.newNativeFunc(r.functionproto_hasInstance, "[Symbol.hasInstance]", 1), false, false, false)
+		return valueProp(valObj(r.newNativeFunc(r.functionproto_hasInstance, "[Symbol.hasInstance]", 1)), false, false, false)
 	})
 
 	return t
@@ -290,9 +290,9 @@ func (r *Runtime) createAsyncFunctionProto(val *Object) objectImpl {
 	}
 	o.init()
 
-	o._putProp("constructor", r.getAsyncFunction(), true, false, true)
+	o._putProp("constructor", valObj(r.getAsyncFunction()), true, false, true)
 
-	o._putSym(SymToStringTag, valueProp(asciiString(classAsyncFunction), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classAsyncFunction)), false, false, true))
 
 	return o
 }
@@ -354,9 +354,9 @@ func (r *Runtime) builtin_genproto_throw(call FunctionCall) Value {
 func (r *Runtime) createGeneratorFunctionProto(val *Object) objectImpl {
 	o := newBaseObjectObj(val, r.getFunctionPrototype(), classObject)
 
-	o._putProp("constructor", r.getGeneratorFunction(), false, false, true)
-	o._putProp("prototype", r.getGeneratorPrototype(), false, false, true)
-	o._putSym(SymToStringTag, valueProp(asciiString(classGeneratorFunction), false, false, true))
+	o._putProp("constructor", valObj(r.getGeneratorFunction()), false, false, true)
+	o._putProp("prototype", valObj(r.getGeneratorPrototype()), false, false, true)
+	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classGeneratorFunction)), false, false, true))
 
 	return o
 }
@@ -391,17 +391,17 @@ func (r *Runtime) getGeneratorFunction() *Object {
 func (r *Runtime) createGeneratorProto(val *Object) objectImpl {
 	o := newBaseObjectObj(val, r.getIteratorPrototype(), classObject)
 
-	o._putProp("constructor", r.getGeneratorFunctionPrototype(), false, false, true)
-	o._putProp("next", r.newIteratorNextFunc(r.builtin_genproto_next, 1, func(iterator *Object) func(Value) (Value, bool) {
+	o._putProp("constructor", valObj(r.getGeneratorFunctionPrototype()), false, false, true)
+	o._putProp("next", valObj(r.newIteratorNextFunc(r.builtin_genproto_next, 1, func(iterator *Object) func(Value) (Value, bool) {
 		if i, ok := iterator.self.(*generatorObject); ok {
 			return i.nextResult
 		}
 		return nil
-	}), true, false, true)
-	o._putProp("return", r.newNativeFunc(r.builtin_genproto_return, "return", 1), true, false, true)
-	o._putProp("throw", r.newNativeFunc(r.builtin_genproto_throw, "throw", 1), true, false, true)
+	})), true, false, true)
+	o._putProp("return", valObj(r.newNativeFunc(r.builtin_genproto_return, "return", 1)), true, false, true)
+	o._putProp("throw", valObj(r.newNativeFunc(r.builtin_genproto_throw, "throw", 1)), true, false, true)
 
-	o._putSym(SymToStringTag, valueProp(asciiString(classGenerator), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classGenerator)), false, false, true))
 
 	return o
 }

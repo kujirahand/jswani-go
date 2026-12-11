@@ -10,7 +10,7 @@ type nativeProxyHandler struct {
 
 func (h *nativeProxyHandler) getPrototypeOf(target *Object) (Value, bool) {
 	if trap := h.handler.GetPrototypeOf; trap != nil {
-		return trap(target), true
+		return valObj(trap(target)), true
 	}
 	return nil, false
 }
@@ -242,7 +242,7 @@ func (h *nativeProxyHandler) apply(target *Object, this Value, args []Value) (Va
 
 func (h *nativeProxyHandler) construct(target *Object, args []Value, newTarget *Object) (Value, bool) {
 	if trap := h.handler.Construct; trap != nil {
-		return trap(target, args, newTarget), true
+		return valObj(trap(target, args, newTarget)), true
 	}
 	return nil, false
 }
@@ -388,9 +388,9 @@ func (r *Runtime) builtin_proxy_revocable(call FunctionCall) Value {
 					return _undefined
 				}, "", 0)
 				ret := r.NewObject()
-				ret.self._putProp("proxy", proxy.val, true, true, true)
-				ret.self._putProp("revoke", revoke, true, true, true)
-				return ret
+				ret.self._putProp("proxy", valObj(proxy.val), true, true, true)
+				ret.self._putProp("revoke", valObj(revoke), true, true, true)
+				return valObj(ret)
 			}
 		}
 	}
@@ -400,7 +400,7 @@ func (r *Runtime) builtin_proxy_revocable(call FunctionCall) Value {
 func (r *Runtime) createProxy(val *Object) objectImpl {
 	o := r.newNativeConstructOnly(val, r.builtin_newProxy, nil, "Proxy", 2)
 
-	o._putProp("revocable", r.newNativeFunc(r.builtin_proxy_revocable, "revocable", 2), true, false, true)
+	o._putProp("revocable", valObj(r.newNativeFunc(r.builtin_proxy_revocable, "revocable", 2)), true, false, true)
 	return o
 }
 
