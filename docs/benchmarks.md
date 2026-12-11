@@ -499,3 +499,46 @@ keyed on (shape, slot):
   just a shape lookup plus a slot store after PR-1).
 - Allocs are unchanged by the caches; they remove lookup work,
   not allocations. Full test suite and Test262 pass throughout.
+
+## Ninth speedup pass (reverted): opcode dispatch (Issue #34)
+
+An opcode-switch dispatch was built and measured, and the result
+was negative: PRs #45, #47 and #48 were reverted, keeping only the
+PR-0 measurement infrastructure. The record is kept so the
+experiment is not repeated blindly.
+
+What was built: the compiler kept emitting instruction objects,
+and at finalisation each Program gained a parallel `ops []opWord`
+array (8-byte fixed words, same indices as `code`). Jumps, stack
+loads/stores, loadVal, the numeric/fused instructions and generic
+arithmetic were converted to native opcodes executed in a switch
+loop with a localised pc and interrupt checks thinned to every
+128 instructions; everything else fell back to `exec`.
+
+What the measurements showed:
+
+- The entry-program gate (`hasNativeOps`) meant the benchmarks
+  almost never entered the new loop: top-level programs contain
+  few converted instructions, and JS-to-JS calls continue in the
+  same `run()`. Earlier "neutral" results for the conversion PRs
+  were therefore legacy-loop versus legacy-loop.
+- With the loop forced on (interleaved, 4 rounds, -benchtime=10x):
+  NBody +14.8%, Recursive +4.4%, ObjectAccess +2.8%,
+  BinaryTrees +2.3%, Mandelbrot -3% versus main.
+- Ablation — the switch loop with every instruction left
+  generic — cost +42% (Mandelbrot), +35% (NBody) and +31%
+  (Recursive) on its own. The loop's fixed cost (the ops fetch,
+  the switch dispatch, pc synchronisation around every delegated
+  `exec`, program-change checks) is far larger than what native
+  cases can win back: a native case saves only one indirect call
+  over its `exec` body, and Go's ABI (no callee-saved registers)
+  means a localised pc is spilled and reloaded around every call
+  anyway.
+
+Conclusion: for this engine's instruction granularity and call
+structure, partial opcode conversion cannot repay the generic
+boundary's fixed costs. Future work should reduce the number of
+instructions executed (more fusion) and the cost of the heavy
+instructions themselves (calls, property access), not the
+dispatch mechanism. The build-tagged instruction counter from
+PR-0 (`jswani_opcount`) remains for that work.
