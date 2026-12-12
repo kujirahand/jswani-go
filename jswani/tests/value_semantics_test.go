@@ -96,12 +96,8 @@ func TestValueSemanticsNegZero(t *testing.T) {
 	})
 }
 
-// 既知の現行の逸脱（このテストでは固定しない）: 2^53 以上の Map/Set キー。
-// 9007199254740993 === 9007199254740992 は true で String 化も一致するのに、
-// Map に 9007199254740992 をキーとして入れて 9007199254740993 で引くと undefined になる。
-// 整数リテラル・算術結果・float のキー表現が正規化されず、SameValueZero が
-// キー同一性に反映されていない。値表現の移行（#37）とは別に直すべき既存の問題として
-// Issue #37 の段階0報告に記録した。
+// The 2^53 Map/Set key identity deviation (int vs float hash mismatch) was
+// fixed in Issue #85; the map*/set*2p53 cases below pin the fixed behavior.
 func TestValueSemanticsSameValueZero(t *testing.T) {
 	runValueSemantics(t, []valueSemanticsCase{
 		{"mapNegZeroKey", `String(new Map([[-0, "a"]]).get(0))`, "a"},
@@ -117,6 +113,32 @@ func TestValueSemanticsSameValueZero(t *testing.T) {
 		{"setStringVsNumber", `String(new Set([1, "1"]).size)`, "2"},
 		{"mapSafeIntKeys", `var m = new Map(); m.set(9007199254740991, "a"); String(m.get(9007199254740991))`, "a"},
 		{"mapComputedFloatKey", `var m = new Map(); m.set(1.5 + 1.5, "a"); String(m.get(3))`, "a"},
+		{"map2p53LiteralForward", `var m = new Map([[9007199254740992, "a"]]); String(m.get(9007199254740993))`, "a"},
+		{"map2p53LiteralReverse", `var m = new Map([[9007199254740993, "a"]]); String(m.get(9007199254740992))`, "a"},
+		{"map2p53HasForward", `String(new Map([[9007199254740992, 1]]).has(9007199254740993))`, "true"},
+		{"map2p53HasReverse", `String(new Map([[9007199254740993, 1]]).has(9007199254740992))`, "true"},
+		{"map2p53Negative", `var m = new Map([[-9007199254740992, "a"]]); String(m.get(-9007199254740993)) + String(new Map([[-9007199254740993, "b"]]).get(-9007199254740992))`, "ab"},
+		{"set2p53Dedup", `String(new Set([9007199254740992, 9007199254740993]).size)`, "1"},
+		{"set2p53DedupReverse", `String(new Set([9007199254740993, 9007199254740992]).size)`, "1"},
+		{"set2p53NegativeDedup", `String(new Set([-9007199254740992, -9007199254740993]).size)`, "1"},
+		{"set2p53Has", `var s = new Set([9007199254740992]); String(s.has(9007199254740993))`, "true"},
+		{"map2p53Overwrite", `var m = new Map(); m.set(9007199254740993, "a"); m.set(9007199254740992, "b"); String(m.size) + m.get(9007199254740993)`, "1b"},
+		{"set2p53Overwrite", `var s = new Set(); s.add(9007199254740993); s.add(9007199254740992); String(s.size)`, "1"},
+		{"map2p53Delete", `var m = new Map([[9007199254740992, "a"]]); String(m.delete(9007199254740993)) + String(m.size)`, "true0"},
+		{"set2p53Delete", `var s = new Set([9007199254740993]); String(s.delete(9007199254740992)) + String(s.size)`, "true0"},
+		{"map2p53ArithKey", `var m = new Map(); m.set(9007199254740991 + 1, "a"); String(m.get(9007199254740993))`, "a"},
+		{"map2p53PowKey", `var m = new Map(); m.set(Math.pow(2, 53), "a"); String(m.get(9007199254740993))`, "a"},
+		{"set2p53ArithDedup", `String(new Set([9007199254740991 + 1, Math.pow(2, 53), 9007199254740993]).size)`, "1"},
+		{"map2p53FloatBeyond", `var m = new Map([[9007199254740994, "a"]]); String(m.get(9007199254740992 + 2))`, "a"},
+		{"set2p53DistinctValues", `String(new Set([9007199254740992, 9007199254740994]).size)`, "2"},
+		{"map2p53DistinctValues", `var m = new Map([[9007199254740992, "a"]]); String(m.has(9007199254740994))`, "false"},
+		{"setNaNDifferentSources", `String(new Set([NaN, 0 / 0, Math.sqrt(-1), Number("x")]).size)`, "1"},
+		{"mapNaNPayloadKey", `var b = new ArrayBuffer(8); var dv = new DataView(b); dv.setUint32(0, 2146959361); dv.setUint32(4, 7); var np = dv.getFloat64(0); var m = new Map([[np, "a"]]); String(Number.isNaN(np)) + String(m.get(NaN)) + String(new Set([np, NaN]).size)`, "truea1"},
+		{"objectIs2p53Symmetric", `String(Object.is(9007199254740992, 9007199254740993)) + String(Object.is(9007199254740993, 9007199254740992))`, "truetrue"},
+		{"objectIs2p53Distinct", `String(Object.is(9007199254740992, 9007199254740994)) + String(Object.is(9007199254740994, 9007199254740992))`, "falsefalse"},
+		{"objectIsIntFloatZeroSign", `String(Object.is(0, -0)) + String(Object.is(-0, 0)) + String(Object.is(0, 0.0))`, "falsefalsetrue"},
+		{"includes2p53FloatElementIntSearch", `String([9007199254740993].includes(9007199254740992))`, "true"},
+		{"includes2p53IntElementFloatSearch", `String([9007199254740992].includes(9007199254740993))`, "true"},
 		{"includesNaN", `String([NaN].includes(NaN))`, "true"},
 		{"indexOfNaN", `String([NaN].indexOf(NaN))`, "-1"},
 		{"lastIndexOfNaN", `String([NaN].lastIndexOf(NaN))`, "-1"},

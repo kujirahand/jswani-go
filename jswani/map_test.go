@@ -83,10 +83,24 @@ func TestOrderedMap(t *testing.T) {
 
 func TestOrderedMapCollision(t *testing.T) {
 	m := newOrderedMap(&maphash.Hash{})
-	n1 := uint64(123456789)
-	n2 := math.Float64frombits(n1)
-	n1Key := intToValue(int64(n1))
-	n2Key := floatToValue(n2)
+	// Construct a genuine hash collision between two distinct keys.
+	// Before Issue #85 this paired an int key with a float key whose bits
+	// equalled the int value, but numeric hashes are now canonical
+	// (Float64bits of the numeric value), so numerically distinct numbers
+	// never collide. Instead, take a BigInt key's hash and use a float key
+	// whose bits are exactly that hash: the two keys are of different
+	// types, are not SameAs, and share one hash bucket.
+	var n1Key Value
+	var n2Key Value
+	for i := int64(1); ; i++ {
+		candidate := valBig((*valueBigInt)(big.NewInt(i)))
+		h := candidate.hash(m.hash)
+		if f := math.Float64frombits(h); f != 0 && !math.IsNaN(f) {
+			n1Key = candidate
+			n2Key = valFloatRaw(f)
+			break
+		}
+	}
 	m.set(n1Key, valStr(strASCII(asciiString("n1"))))
 	m.set(n2Key, valStr(strASCII(asciiString("n2"))))
 	if m.size == len(m.hashTable) {
