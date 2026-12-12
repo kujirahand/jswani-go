@@ -14,6 +14,11 @@ package jswani
 // The stores cover var (storeStackP/storeStack1P) and let
 // (storeStackLexP/storeStack1LexP) bindings.
 //
+// A second step (threadLoopEnds) shortens the end of a loop:
+//
+//	jump -> regCmpJump   -> regLoopJump (tests the condition in place)
+//	regIncDec + jump     -> one regIncDec that also takes the jump
+//
 // where X and Y are each a loadStack/loadStack1/loadStackLex/
 // loadStack1Lex/loadVal.
 //
@@ -376,6 +381,24 @@ type regIncDec struct {
 	orig  instruction
 	dst   regDst
 	delta int8
+
+	// The instruction following the statement, when it is a jump that
+	// this one takes itself: loop if it was threaded onto the loop
+	// condition, else a plain jump by jmp if hasJmp.
+	hasJmp bool
+	jmp    int32
+	loop   *regLoopJump
+}
+
+// finish moves past the three instructions of the statement and takes the
+// absorbed jump, whose offsets are relative to its own pc.
+func (r *regIncDec) finish(vm *vm) {
+	vm.pc += 3
+	if r.loop != nil {
+		r.loop.exec(vm)
+	} else if r.hasJmp {
+		vm.pc += int(r.jmp)
+	}
 }
 
 func (r *regIncDec) exec(vm *vm) {
@@ -384,17 +407,86 @@ func (r *regIncDec) exec(vm *vm) {
 	if p, ok := r.dst.slot(vm); ok {
 		if n, ok := asInt(*p); ok {
 			*p = intToValue(n + int64(r.delta))
-			vm.pc += 3
+			r.finish(vm)
 			return
 		}
 		if f, ok := asFloat(*p); ok {
 			// _inc/_dec store the raw float without normalising.
 			*p = valFloatRaw(f + float64(r.delta))
-			vm.pc += 3
+			r.finish(vm)
 			return
 		}
 	}
 	r.orig.exec(vm)
+}
+
+// regLoopJump replaces a `jump` whose target is a regCmpJump (the back
+// edge of a loop) and evaluates that condition itself. All offsets are
+// relative to the jump's pc. If the fast path does not apply it moves to
+// the target and runs the instruction the regCmpJump there replaced, as
+// the regCmpJump's own fallback would, so the operands are not checked a
+// second time (review of PR #93).
+type regLoopJump struct {
+	a, b            regSrc
+	orig            instruction // the original first instruction at the target
+	back            int32
+	ifTrue, ifFalse int32
+	op              uint8
+}
+
+func (r *regLoopJump) exec(vm *vm) {
+	if a, ok := r.a.get(vm); ok {
+		if b, ok := r.b.get(vm); ok {
+			if c, ok := regCompare(r.op, a, b); ok {
+				if c {
+					vm.pc += int(r.ifTrue)
+				} else {
+					vm.pc += int(r.ifFalse)
+				}
+				return
+			}
+		}
+	}
+	vm.pc += int(r.back)
+	r.orig.exec(vm)
+}
+
+// threadLoopEnds rewrites jumps that lead to a regCmpJump, then lets each
+// regIncDec absorb the jump that follows it. The rewritten jump stays in
+// place, so it still works when reached from elsewhere.
+func threadLoopEnds(code []instruction) {
+	for i, ins := range code {
+		j, ok := ins.(jump)
+		if !ok {
+			continue
+		}
+		t := i + int(j)
+		if t < 0 || t >= len(code) {
+			continue
+		}
+		c, ok := code[t].(*regCmpJump)
+		if !ok {
+			continue
+		}
+		// c skips its jneP/jeqP at t+3: body at t+4, jump target t+3+off.
+		body, target := int32(j)+4, int32(j)+3+c.off
+		r := &regLoopJump{a: c.a, b: c.b, orig: c.orig, op: c.op, back: int32(j), ifTrue: body, ifFalse: target}
+		if c.onTrue {
+			r.ifTrue, r.ifFalse = target, body
+		}
+		code[i] = r
+	}
+	for i, ins := range code {
+		r, ok := ins.(*regIncDec)
+		if !ok || i+3 >= len(code) {
+			continue
+		}
+		if l, ok := code[i+3].(*regLoopJump); ok {
+			r.loop = l
+		} else if j, ok := code[i+3].(jump); ok {
+			r.jmp, r.hasJmp = int32(j), true
+		}
+	}
 }
 
 // fuseRegOpsTree fuses p and every Program nested in it. It runs once
@@ -443,6 +535,7 @@ func (p *Program) fuseRegOps() {
 	for i := 0; i < len(code); {
 		i += 1 + fuseRegAt(code, i)
 	}
+	threadLoopEnds(code)
 }
 
 func fuseRegAt(code []instruction, i int) int {

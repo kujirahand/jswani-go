@@ -134,6 +134,17 @@ func TestRegOpsDifferential(t *testing.T) {
 		`(function () { function f(p) { var i = 0, s = 0; while (i < 5) { s = s + i; i++; } return function () { return p; }() + s; } return f(1); })()`,
 		// Generators resume inside fused loops.
 		`(function () { function* g(n) { for (let i = 0; i < n; i++) { yield i * 2; } } var s = []; for (var v of g(4)) s.push(v); return s.join(); })()`,
+		// Loop ends: break, continue, nesting, do-while, for(;;), and a
+		// condition that leaves the fast path part way through.
+		`(function () { var i = 0, r = []; while (i < 6) { i++; if (i === 2) continue; if (i === 5) break; r.push(i); } return r.join() + " " + i; })()`,
+		`(function () { var r = []; for (var i = 0; i < 4; i++) { for (let j = 3; j > i; j--) { r.push(i + "" + j); } } return r.join(); })()`,
+		`(function () { var i = 0; do { i++; } while (i !== 5); return i; })()`,
+		`(function () { var i = 0; for (;;) { if (i >= 3) break; i++; } return i; })()`,
+		`(function () { var log = "", n = 4; for (var i = 0; i < n; i++) { log += i + " "; if (i === 1) n = {valueOf: function () { log += "v "; return 3; }}; } return log; })()`,
+		`(function () { var r = []; for (var i = 0; i < 6; i++) { r.push(typeof i + i); if (i === 2) i = 2.5; if (i > 4) i = "5"; } return r.join(); })()`,
+		`(function () { var n = 0; for (var s = "a"; s !== "aaaa"; s = s + "a") { n++; } return n; })()`,
+		`(function () { var i = 0; while (i < x) { i++; } let x = 3; })()`,
+		`(function () { var r = 0; for (let i = 0; i < 3; i++) { r += (function () { return i; })(); } return r; })()`,
 		// Direct eval keeps bindings dynamic.
 		`(function () { var i = 0; eval("i++; i = i + 1"); return i; })()`,
 	)
@@ -166,7 +177,7 @@ func TestRegOpsEmitted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var bin, stored, jumps, incs int
+	var bin, stored, jumps, incs, loops, incLoops int
 	p.walkPrograms(func(q *Program) {
 		for _, ins := range q.code {
 			if b, ok := ins.(*regBin); ok {
@@ -178,13 +189,24 @@ func TestRegOpsEmitted(t *testing.T) {
 			if _, ok := ins.(*regCmpJump); ok {
 				jumps++
 			}
-			if _, ok := ins.(*regIncDec); ok {
+			if r, ok := ins.(*regIncDec); ok {
 				incs++
+				if r.loop != nil {
+					incLoops++
+				}
+			}
+			if _, ok := ins.(*regLoopJump); ok {
+				loops++
 			}
 		}
 	})
 	if jumps != 3 || incs != 3 || stored < 1 || bin < 2 {
 		t.Fatalf("regBin=%d (stored %d), regCmpJump=%d, regIncDec=%d", bin, stored, jumps, incs)
+	}
+	// Three back edges, plus the jump into the condition that the let loop
+	// emits before its first test.
+	if loops != 4 || incLoops != 3 {
+		t.Fatalf("regLoopJump=%d, regIncDec with a loop condition=%d", loops, incLoops)
 	}
 }
 
