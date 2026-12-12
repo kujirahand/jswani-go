@@ -547,12 +547,51 @@ func (r *regexpObject) getLastIndex() int64 {
 	return lastIndex
 }
 
+// updateRegExpLegacyProps records a successful match in the realm's legacy
+// RegExp state (RegExp.$1-$9, input, lastMatch, lastParen, leftContext,
+// rightContext). It must only be called for successful matches; failed
+// matches leave the previous values untouched.
+func (r *Runtime) updateRegExpLegacyProps(target String, result regexpResult) {
+	if len(result.indexes) < 2 {
+		return
+	}
+	start, end := result.indexes[0], result.indexes[1]
+	r.regexpLegacy.input = target
+	r.regexpLegacy.lastMatch = target.Substring(start, end)
+	r.regexpLegacy.leftContext = target.Substring(0, start)
+	r.regexpLegacy.rightContext = target.Substring(end, target.Length())
+	lastParen := stringEmpty
+	captureCount := len(result.indexes) >> 1
+	for i := 0; i < len(r.regexpLegacy.captures); i++ {
+		capture := stringEmpty
+		if i+1 < captureCount {
+			offset := (i + 1) << 1
+			if result.indexes[offset] >= 0 && result.indexes[offset+1] >= result.indexes[offset] {
+				capture = target.Substring(result.indexes[offset], result.indexes[offset+1])
+				lastParen = capture
+			}
+		}
+		r.regexpLegacy.captures[i] = capture
+	}
+	r.regexpLegacy.lastParen = lastParen
+}
+
+func legacyString(s String) String {
+	if s.IsZero() {
+		return stringEmpty
+	}
+	return s
+}
+
 func (r *regexpObject) execRegexp(target String) (match bool, result regexpResult) {
 	index := r.getLastIndex()
 	if index >= 0 && index <= int64(target.Length()) {
 		result = r.pattern.findSubmatchIndex(target, int(index))
 	}
 	match = len(result.indexes) > 0 && (!r.pattern.sticky || int64(result.indexes[0]) == index)
+	if match {
+		r.val.runtime.updateRegExpLegacyProps(target, result)
+	}
 
 	if r.pattern.global || r.pattern.sticky {
 		var newLastIndex int64
