@@ -2079,3 +2079,18 @@ matching sequences.
 Remaining (Issue #90): property/element access and call arguments (stage D) and
 register allocation for temporaries (stage E). `/`, bitwise operators and `==`
 are not covered yet.
+
+### Compile-time cost
+
+The table above compiles before the timer starts, so it excludes the fusion
+pass. `BenchmarkRegOpsCompile` in package `jswani` compares fusion off and on
+(medians of `-count=6`, Apple Silicon).
+
+| Workload | time off → on | bytes/op | allocs/op |
+|---|---:|---:|---:|
+| Short script via `RunString` (includes creating the runtime) | 6.66 → 6.89 µs (+3.5%) | 15,000 → 15,272 | 203 → 207 |
+| Compiling all 19 `benchmarks/*.js` | 1.17 → 1.24 ms (+5.8%) | 1,884,833 → 1,910,112 | 28,811 → 29,221 |
+
+Each fused site costs one instruction allocation. A script that runs even a
+short loop earns it back at run time; code that mostly runs once pays it as
+overhead.
