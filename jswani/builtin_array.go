@@ -36,12 +36,11 @@ func setArrayLength(a *arrayObject, l int64) *arrayObject {
 }
 
 // enableArrayPrealloc and arrayPreallocMax: `new Array(n)` for a moderate
-// n allocates its n holes up front, so filling it does not grow the
-// backing slice by repeated doubling and copying (Issue #90 round 25).
-// Holes are empty Values, as elsewhere in arrayObject.values; objCount
-// stays 0 until elements are written. The limit is V8's for the same
-// decision (kInitialMaxFastElementArray), so a huge length still starts
-// empty and may become sparse.
+// n reserves backing capacity, so filling it does not grow the slice
+// by repeated doubling and copying (Issue #90 round 25). Keep the slice
+// length zero: enumerating keys must not scan unwritten holes, and the
+// regular growth path must still be able to migrate sparse writes.
+// The limit is V8's kInitialMaxFastElementArray.
 var enableArrayPrealloc = true
 
 const arrayPreallocMax = 100000
@@ -49,7 +48,7 @@ const arrayPreallocMax = 100000
 // newArrayOfLength is setArrayLength for a fresh, empty array.
 func newArrayOfLength(a *arrayObject, l int64) *arrayObject {
 	if enableArrayPrealloc && l > 0 && l <= arrayPreallocMax && len(a.values) == 0 {
-		a.values = make([]Value, l)
+		a.values = make([]Value, 0, l)
 	}
 	return setArrayLength(a, l)
 }

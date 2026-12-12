@@ -1675,7 +1675,7 @@ Test262 は PASS 39,244 / FAIL 0。
 
 ## 高速化 第25弾: 配列要素の読み書き（Issue #90）
 
-- `new Array(n)` は、n が 100,000 以下なら最初から n 個の穴を確保する（`enableArrayPrealloc`）。これまでは長さだけを設定し、埋めるたびに倍々で確保とコピーをしていた。上限は V8 が同じ判断に使う値（`kInitialMaxFastElementArray`）。
+- `new Array(n)` は、n が 100,000 以下なら最初から n 要素分の容量を確保する（`enableArrayPrealloc`）。実際に書き込むまでは内部スライスの長さを伸ばさないため、列挙で未使用の穴を走査せず、疎な書き込みは従来どおり疎配列へ移行する。これまでは長さだけを設定し、埋めるたびに倍々で確保とコピーをしていた。上限は V8 が同じ判断に使う値（`kInitialMaxFastElementArray`）。
   - NSieve の割り当ては **181.9MB → 36.5MB/op**、2,139 → 314 allocs/op になった（quickjs は 36.5MB、302 allocs）。
 - 要素の書き込み（`_setElem`、`_setElemP`、`_setElemStrict`、`_setElemStrictP`）は、密な配列の既存要素への整数添字の書き込みを、`ToObject` と `toPropertyKey` より先に試す（`enableSetElemFast`）。受け手がオブジェクトで添字が整数なら、この2つは何もしないので、観測できる違いはない。
 - 配列、添字、値がレジスタオペランドで書ける要素の読み書きを1命令にした（`regGetElem`、`regSetElem`、`enableRegElem`）。添字は `k - i` のような2項の算術でもよい。速い経路から外れたら、置き換えた最初の命令をそのまま実行する。

@@ -94,7 +94,7 @@ func TestArrayElemEmitted(t *testing.T) {
 	}
 }
 
-// new Array(n) allocates its holes up front only up to arrayPreallocMax.
+// new Array(n) reserves capacity without materializing holes only up to arrayPreallocMax.
 func TestArrayPrealloc(t *testing.T) {
 	r := New()
 	for _, c := range []struct {
@@ -107,8 +107,29 @@ func TestArrayPrealloc(t *testing.T) {
 		}
 		o, _ := asObject(v)
 		a := o.self.(*arrayObject)
-		if len(a.values) != c.want || a.length != uint32(c.n) || a.objCount != 0 {
-			t.Errorf("new Array(%d): len(values)=%d length=%d objCount=%d", c.n, len(a.values), a.length, a.objCount)
+		if len(a.values) != 0 || cap(a.values) != c.want || a.length != uint32(c.n) || a.objCount != 0 {
+			t.Errorf("new Array(%d): len(values)=%d cap(values)=%d length=%d objCount=%d", c.n, len(a.values), cap(a.values), a.length, a.objCount)
 		}
+	}
+}
+
+// A high isolated write must still take the sparse path. Otherwise even a
+// single property makes Object.keys scan the entire preallocated backing store.
+func TestArrayPreallocPreservesSparseGrowth(t *testing.T) {
+	r := New()
+	v, err := r.RunString(`var a = new Array(100000); a[99999] = 1; a`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, _ := asObject(v)
+	if _, ok := o.self.(*sparseArrayObject); !ok {
+		t.Fatalf("isolated write stayed dense: %T", o.self)
+	}
+	keys, err := r.RunString(`JSON.stringify([a.length, Object.keys(a), a[99999], 0 in a])`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := keys.String(); got != `[100000,["99999"],1,false]` {
+		t.Fatal(got)
 	}
 }

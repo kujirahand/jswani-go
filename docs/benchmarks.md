@@ -2277,7 +2277,7 @@ Test262: 39,244 passed, 0 failed.
 
 ## Twenty-fifth speedup pass: array element reads and writes (Issue #90)
 
-- `new Array(n)` allocates its n holes up front when n is at most 100,000 (`enableArrayPrealloc`). Before, it only set the length, and filling the array grew the backing slice by repeated doubling and copying. The limit is V8's for the same decision (`kInitialMaxFastElementArray`).
+- `new Array(n)` reserves backing capacity up front when n is at most 100,000 (`enableArrayPrealloc`). The backing slice stays empty until writes grow it, so enumeration does not scan unwritten holes and isolated writes may still migrate to sparse storage. Before, it only set the length, and filling the array grew the backing slice by repeated doubling and copying. The limit is V8's for the same decision (`kInitialMaxFastElementArray`).
   - NSieve now allocates **36.5 MB/op instead of 181.9 MB**, and 314 allocs/op instead of 2,139 (quickjs: 36.5 MB, 302 allocs).
 - Element stores (`_setElem`, `_setElemP`, `_setElemStrict`, `_setElemStrictP`) try a write of an existing element of a dense array at an int index before `ToObject` and `toPropertyKey` (`enableSetElemFast`). For an object receiver and an int key those two do nothing, so nothing observable changes.
 - An element read or write whose array, index and value are register operands is one instruction (`regGetElem`, `regSetElem`, `enableRegElem`). The index may also be a binary arithmetic expression such as `k - i`. Off the fast path, the replaced first instruction runs as before.
