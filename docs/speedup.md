@@ -447,3 +447,16 @@ docs/benchmarks.md, "Ninth speedup pass (reverted)".
   (`just bench`); all other programs' allocs are identical. Total
   goja ratio x1.49 → x1.54 in the same runs.
 - Full record: docs/benchmarks.md, "Nineteenth speedup pass".
+## Twentieth speedup pass: StringRegexp allocation reduction (Issue #82)
+
+- A pprof pass over StringRegexp (464,968 allocs/op) put the
+  find-all callback's append growth first (18.2% of alloc_objects),
+  followed by the per-match group-name slices and the per-call
+  []rune conversions. Group names are now cached per compiled
+  pattern and shared across matches, find-all results are
+  preallocated, and the find-all rune buffer is recycled through a
+  `sync.Pool`. StringRegexp: allocs 464,919 → 387,049 (**-16.7%**),
+  bytes **-10.7%**, time **-3.2%** in the (noisy) `just bench` pair
+  and -15% or more in direct runs; other programs' allocs are
+  unchanged. Total goja ratio x1.55 → x1.60 in the same runs.
+- Full record: docs/benchmarks.md, "Twentieth speedup pass".

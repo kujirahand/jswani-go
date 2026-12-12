@@ -395,3 +395,7 @@ PR #45・#47・#48 は巻き戻し、PR-0 のカウンタだけを基盤
 
 - `JSON.parse` が `encoding/json` の `Decoder.Token` ではなく、入力文字列に対する自作スキャナで動くようになった。スキャナがきれいに受理できない入力はすべて従来デコーダへフォールバックするため、`SyntaxError` メッセージはバイト単位で同一のまま（置き換え前に書いた約120ケースの安全網で固定）。JSON: allocs 998,556 → 443,552（**-55.6%**）、時間 **-23.5%**（`just bench`）。他の全プログラムの allocs は同一。合計 goja 比は同一計測で x1.49 → x1.54。
 - 記録の全文は docs/benchmarks-ja.md の「高速化 第19弾」。
+## 高速化 第20弾: StringRegexp の allocs 削減（Issue #82）
+
+- StringRegexp（464,968 allocs/op）の pprof では、find-all コールバックの append 増加が首位（alloc_objects の 18.2%）で、マッチ毎のグループ名スライスと呼び出し毎の []rune 変換が続いた。グループ名をコンパイル済みパターン毎にキャッシュしてマッチ間で共有し、find-all の結果を事前確保し、find-all の runes バッファを `sync.Pool` で再利用する。StringRegexp: allocs 464,919 → 387,049（**-16.7%**）、bytes **-10.7%**、時間は（ノイズの大きい）`just bench` ペアで **-3.2%**、直接計測では -15% 以上。他プログラムの allocs は不変。合計 goja 比は同一計測で x1.55 → x1.60。
+- 記録の全文は docs/benchmarks-ja.md の「高速化 第20弾」。

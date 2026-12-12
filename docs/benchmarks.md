@@ -1928,3 +1928,87 @@ Verification:
   verification and fixed two findings from the differential test
   (invalid-UTF-8 coercion to U+FFFD, and accepting non-overflow
   `ParseFloat` range results such as denormals).
+
+## Twentieth speedup pass: StringRegexp allocation reduction (Issue #82)
+
+[Japanese version](benchmarks-ja.md)
+
+Profile first (`go tool pprof`, alloc_objects / alloc_space,
+BenchmarkStringRegexp on main 854b280, 464,968 allocs/op, 44.5 MB/op).
+The dominant allocation sites were:
+
+| site | share of alloc_objects |
+|---|---:|
+| `findAllSubmatchIndexUTF16` callback (flat/results append growth) | 18.2% |
+| `asciiString.Concat` (program-level string building, not regexp-specific) | 11.9% |
+| `baseObject.addSlot` (result/object construction) | 7.7% |
+| `regexpPattern.clone` (regexp literals re-evaluated in loops) | 7.1% flat / 9.5% cum |
+| `asciiString.utf16Runes` (per-call []rune conversion) | 6.4% (21.9% of alloc_space) |
+| `findSubmatchIndexUTF16` callback (per-match indexes + groups slices) | 4.5% |
+
+Changes (all in `jswani/regexp.go`):
+
+1. Group names are computed once per compiled pattern and cached on
+   the wrapper (`groupNamesFor`), shared with clones and across all
+   match results. Patterns without named groups now carry a nil (or
+   shared empty) groups slice instead of allocating a fresh
+   `[]string` for every match in exec/test/search and find-all.
+2. Find-all preallocates its results and flat index arrays
+   (`len(runes)/8 + 2`, capped at 256) instead of growing them from
+   nil for every match.
+3. The find-all UTF-16 path borrows its []rune conversion buffer
+   from a `sync.Pool` (returning the pool's own slice pointer, not
+   the address of a local — that variant measured no gain at all).
+
+Not pursued: Concat and object construction are shared with all
+string/object workloads, and the single-match path must keep its
+runes for the match cache, so its conversion stays allocated.
+
+Results (`just bench`, this VM, main 854b280 vs this branch, single
+runs; allocs are deterministic):
+
+| benchmark | time before | time after | allocs before | allocs after |
+|---|---:|---:|---:|---:|
+| StringRegexp | 127.67 ms | 123.65 ms (-3.2%) | 464,919 | 387,049 (-16.7%) |
+
+- StringRegexp bytes/op: 44,502,432 → 39,760,697 (-10.7%).
+  Direct single-benchmark runs showed a larger time gain
+  (145.3 ms → 113–123 ms over repeated 3x runs); the `just bench`
+  run above was taken on a noisy shared VM (the goja total moved
+  +6.4% in the same pair of runs), so the time figure is the
+  conservative one.
+- Every other program's allocs are identical (±0.0%), except
+  FannkuchRedux 52 → 55 (+3 allocs on a program with no regexp use;
+  flagged by the diff tool at the 5% threshold, absolute value is
+  negligible).
+- Total goja ratio (sum of ms/op): x1.55 → x1.60 in these runs.
+
+Verification:
+
+- New semantics test `jswani/tests/regexp_alloc_test.go` (18 cases:
+  named/unnamed groups in exec, matchAll, replace callbacks and
+  `$<name>`, interleaved patterns, unicode and sticky find-all,
+  split with captures, fresh literals in loops) plus the full test
+  suite pass; Test262 PASS 39,242 unique files / FAIL 0 — identical
+  count to main under the same counting method (previous passes
+  recorded 39,243 with a different counting convention).
+- Mutation testing: 4 mutants, all killed (group-name index shifted
+  by one, unicode rune conversion including the string marker word,
+  find-all names forced to the empty sentinel, submatch groups
+  dropped).
+- Codex Sol review: one High finding claiming unnamed captures get
+  numeric names from `GroupNameFromNumber`, which would mark every
+  capturing pattern as named. Checked against the real code and the
+  regexp2 source: patterns are compiled with `regexp2.ECMAScript`,
+  where unnamed groups have no name (the regexp2 doc comment states
+  this explicitly), and the original code used the same call for
+  group names. The new test case for unnamed groups
+  (`groups === undefined`) passes, as do the full suite and
+  Test262. No code change resulted. Sol found no issue with the
+  pooled buffer lifetime.
+- Implementation note: the group-name cache and find-all
+  preallocation were written by Claude Code Sonnet (edit-only, no
+  shell in this VM); the pooled rune buffer and all verification
+  were done by the supervising agent, which also fixed the first
+  pool implementation (returning `&localSlice` to the pool
+  allocated once per call and measured zero gain).
