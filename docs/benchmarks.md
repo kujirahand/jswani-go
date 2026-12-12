@@ -2274,3 +2274,31 @@ Medians of 5 alternating A/B runs against main (`89dc965`), ms/op, `-benchtime=3
 | total (19) | 8,356 | 8,235 (-1.4%) |
 
 Test262: 39,244 passed, 0 failed.
+
+## Twenty-fifth speedup pass: array element reads and writes (Issue #90)
+
+- `new Array(n)` reserves backing capacity up front when n is at most 100,000 (`enableArrayPrealloc`). The backing slice stays empty until writes grow it, so enumeration does not scan unwritten holes and isolated writes may still migrate to sparse storage. Before, it only set the length, and filling the array grew the backing slice by repeated doubling and copying. The limit is V8's for the same decision (`kInitialMaxFastElementArray`).
+  - NSieve now allocates **36.5 MB/op instead of 181.9 MB**, and 314 allocs/op instead of 2,139 (quickjs: 36.5 MB, 302 allocs).
+- Element stores (`_setElem`, `_setElemP`, `_setElemStrict`, `_setElemStrictP`) try a write of an existing element of a dense array at an int index before `ToObject` and `toPropertyKey` (`enableSetElemFast`). For an object receiver and an int key those two do nothing, so nothing observable changes.
+- An element read or write whose array, index and value are register operands is one instruction (`regGetElem`, `regSetElem`, `enableRegElem`). The index may also be a binary arithmetic expression such as `k - i`. Off the fast path, the replaced first instruction runs as before.
+
+Medians of 5 alternating A/B runs against main (`e5cc60e`), ms/op, `-benchtime=3x`, Apple Silicon.
+
+| Benchmark | before | after |
+|---|---:|---:|
+| FannkuchRedux | 328.6 | 273.9 (-16.7%) |
+| NSieve | 312.4 | 288.6 (-7.6%) |
+| Sorting | 444.5 | 432.8 (-2.6%) |
+| ArrayOps | 462.7 | 454.8 (-1.7%) |
+| total (19) | 8,173 | 8,059 (-1.4%) |
+
+The same runs showed PartialSums +2.7%, Recursive +2.3% and Mandelbrot +2.2%. I compared again using builds of the same code that differ only in the three switches. That gave PartialSums +1.0%, Recursive -0.5%, and Mandelbrot +0.3% over 15 runs. These benchmarks do not use arrays, or do not reach the changed paths, so I put the difference down to code layout.
+
+Compile cost (`BenchmarkRegOpsCompile`, median of 5): 7.22 → 7.53 µs, 15,064 → 15,512 B, 206 → 212 allocs.
+
+Tests:
+- `TestArrayElemDifferential`: 122 scripts give the same result with the three switches on and off.
+- `TestArrayElemEmitted`.
+- `TestArrayPrealloc`.
+
+Four deliberately introduced bugs were all caught: a write to a hole, a swapped index operator, the hole check in `setElemFast`, and `objCount`. Test262: 39,244 passed, 0 failed.

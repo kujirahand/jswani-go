@@ -47,6 +47,10 @@ var enableCallPreamble = true
 // int constant.
 var enableIntCompare = true
 
+// enableRegElem fuses element reads and writes whose array, index and
+// value are register operands (Issue #90 round 25).
+var enableRegElem = true
+
 type regKind uint8
 
 const (
@@ -583,6 +587,11 @@ func fuseRegAt(code []instruction, i int) int {
 			return 1
 		}
 	}
+	if enableRegElem {
+		if n := fuseRegElemAt(code, i); n > 0 {
+			return n
+		}
+	}
 	a, ok := regSrcOf(code[i])
 	if !ok {
 		return 0
@@ -712,4 +721,137 @@ func (r *regCmpJumpK) exec(vm *vm) {
 	} else {
 		vm.pc += 3 + int(r.gen.off)
 	}
+}
+
+// regIdx is an element index operand: a register operand, or `a op b` of
+// two register operands with an arithmetic op (as in `perm[k - i]`).
+type regIdx struct {
+	a, b regSrc
+	op   uint8
+	bin  bool
+}
+
+func (x *regIdx) get(vm *vm) (Value, bool) {
+	a, ok := x.a.get(vm)
+	if !ok || !x.bin {
+		return a, ok
+	}
+	b, ok := x.b.get(vm)
+	if !ok {
+		return Value{}, false
+	}
+	return regArith(x.op, a, b)
+}
+
+// regIdxAt reads an index operand starting at code[j]; n is the number of
+// instructions it spans.
+func regIdxAt(code []instruction, j int) (x regIdx, n int, ok bool) {
+	if j >= len(code) {
+		return x, 0, false
+	}
+	if x.a, ok = regSrcOf(code[j]); !ok {
+		return x, 0, false
+	}
+	if j+2 < len(code) {
+		if b, ok := regSrcOf(code[j+1]); ok {
+			if op, ok := regOpOf(code[j+2]); ok && !isRegCompare(op) && !(x.a.kind == rkConst && b.kind == rkConst) {
+				x.b, x.op, x.bin = b, op, true
+				return x, 3, true
+			}
+		}
+	}
+	return x, 1, true
+}
+
+// regGetElem is `recv idx _getElem` with register operands. Off the fast
+// path (not a plain array, index not an existing data element, an operand
+// not readable) it runs the replaced first instruction; nothing has been
+// changed by then.
+type regGetElem struct {
+	recv regSrc
+	idx  regIdx
+	orig instruction
+	skip int32
+}
+
+func (r *regGetElem) exec(vm *vm) {
+	v, ok := r.recv.get(vm)
+	if !ok {
+		r.orig.exec(vm)
+		return
+	}
+	k, ok := r.idx.get(vm)
+	if !ok {
+		r.orig.exec(vm)
+		return
+	}
+	arr, i, ok := plainArrayElem(v, k)
+	if !ok {
+		r.orig.exec(vm)
+		return
+	}
+	vm.push(arr.values[i])
+	vm.pc += int(r.skip) + 1
+}
+
+// regSetElem is `recv idx val _setElemP` (or the strict form) with
+// register operands, as a statement.
+type regSetElem struct {
+	recv, val regSrc
+	idx       regIdx
+	orig      instruction
+	skip      int32
+}
+
+func (r *regSetElem) exec(vm *vm) {
+	v, ok := r.recv.get(vm)
+	if !ok {
+		r.orig.exec(vm)
+		return
+	}
+	k, ok := r.idx.get(vm)
+	if !ok {
+		r.orig.exec(vm)
+		return
+	}
+	x, ok := r.val.get(vm)
+	if !ok {
+		r.orig.exec(vm)
+		return
+	}
+	arr, i, ok := plainArrayElem(v, k)
+	if !ok {
+		r.orig.exec(vm)
+		return
+	}
+	arr.values[i] = x
+	vm.pc += int(r.skip) + 1
+}
+
+func fuseRegElemAt(code []instruction, i int) int {
+	recv, ok := regSrcOf(code[i])
+	if !ok || recv.kind == rkConst {
+		return 0
+	}
+	idx, n, ok := regIdxAt(code, i+1)
+	if !ok {
+		return 0
+	}
+	j := i + 1 + n
+	if j >= len(code) {
+		return 0
+	}
+	if code[j] == instruction(getElem) {
+		code[i] = &regGetElem{recv: recv, idx: idx, orig: code[i], skip: int32(j - i)}
+		return j - i
+	}
+	val, ok := regSrcOf(code[j])
+	if !ok || j+1 >= len(code) {
+		return 0
+	}
+	if st := code[j+1]; st == instruction(setElemP) || st == instruction(setElemStrictP) {
+		code[i] = &regSetElem{recv: recv, idx: idx, val: val, orig: code[i], skip: int32(j + 1 - i)}
+		return j + 1 - i
+	}
+	return 0
 }
