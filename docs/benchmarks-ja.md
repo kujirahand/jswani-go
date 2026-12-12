@@ -1286,3 +1286,33 @@ Proxy トラップ・`valueOf` といったユーザーコードを実行し得�
 - ミューテーションテスト: 5件（captureNum がポップしない、callNum が取り込みを仕掛けない、getElemNum が1スロットしかポップしない、getElemLocalNum が tmp+1 に書く、_ret の取り込みがポップしない）、全検出。スタック規律の mutant は固定スタック位置を読む `pushArrayItem` を含む配列リテラル形状が、仕掛け忘れの mutant は opcount テストの `_toNum == 0` アサーションが検出した。
 - 実装メモ: 初版は Claude Code Sonnet のセッション上限到達のため Codex Terra（gpt-5.6-terra）で下書きし、呼び出し取り込みの設計・`finaliseVarAlloc` 統合・検証は監督側が行った。
 - Codex Sol レビュー: 指摘1件。スロット適格性の走査が全ての `captureNum` を数値演算として数えていたが、スロット化の書き換えが対応するのは内側が通常の `loadStack` の場合だけだった。走査は `captureNum{loadStack}` のみを数え、それ以外の内側ロードは数値スロット適格から外すよう修正した。指摘の lexical／引数形状は回帰テストとして追加済み（修正前後とも合格し、修正は残る理論的経路を塞ぐもの）。
+
+## 高速化 第16弾: JSON の alloc 削減（Issue #5 候補3）
+
+[English version](benchmarks.md)
+
+JSON はスイート最大のアロケータだった（1,483,587 allocs/op）。候補1・2後の main f80ef07 で alloc プロファイルを取り直した内訳（/op）: `encoding/json` の `Decoder.Token` 約380k（flat）、`asciiString.utf16Reader` 約297k（stringify の `quote()` が文字列ごとにリーダーを確保）、`(*baseObject).addSlot` 約268k（slots スライスがプロパティごとに再成長）、`(*baseObject).stringKeys` 約106k（stringify のキー列挙がオブジェクトごとに再成長）、`builtinJSON_decodeArray` の append 約75k、`Decoder` 内部の `jsontext.Token.String` 約69k。
+
+実施した削減（意味論は不変）:
+
+- `quote()` は `kindASCII` の文字列をバイト単位で引用するようにし（エスケープは utf16 リーダー経路と完全に同一）、文字列ごとのリーダー確保をなくした。非 ASCII の種別は従来経路のまま。
+- `jo()` はプロパティキーのスライスをネスト深さごとに再利用する（`ctx.keysStack`）。内側の `jo()` はより深いスロットを使うため、反復中の親のスライスが上書きされることはない。
+- `(*baseObject).stringKeys` は呼び出し側が nil スライスを渡した場合に結果を事前確保する（容量＝自前の名前の数）。
+- `(*baseObject).addSlot` は slots スライスを容量4で開始し、小さいオブジェクトが最初の数プロパティで再確保を繰り返さないようにした。
+- `builtinJSON_decodeArray` は要素スライスを容量8で開始する。
+
+見送ったもの: `encoding/json` デコーダ自体の自作スキャナへの置換は残り最大項目（`Token` とその内部で約450k/op）だが、JSON.parse のエラー挙動と境界ケースの受理可否をその実装が担っているため、候補の期待値 -20〜30% がこのリスクなしで到達できた今回は見送った。Issue #5 の今後の候補として残す。
+
+結果（交互 A/B、JSON は3回の中央値。allocs は決定的で全実行で同一）:
+
+| benchmark | allocs/op 前 | allocs/op 後 | 時間 前 | 時間 後 |
+|---|---:|---:|---:|---:|
+| JSON | 1,483,564 | 998,560 | 約199 ms | 約152 ms |
+
+- JSON: allocs **-32.7%**、bytes/op 64,525,436 → 51,686,494（**-19.9%**）、時間 **約-24%**。
+- 全16本: allocs の悪化はゼロ（合計 3,844,768 → 3,201,892、-16.7%。addSlot の変更で BinaryTrees も -25.0%、ObjectAccess -3.0%）。容量4の slots により bytes が数本で微増（BinaryTrees +7.1%）するが、時間は共有VMのノイズを超える悪化なし。
+- 実行命令数は全プログラムで完全一致（合計 114,884,019）。
+- 検証: 全テスト合格、Test262 PASS 39,243 / FAIL 0（ユニークファイル抽出では 39,242 で main と一致）、新規の JSON 意味論テスト `jswani/tests/json_alloc_semantics_test.go`（キー順序・重複キー・循環構造・toJSON・replacer/reviver・深いネスト・大きな配列とオブジェクト・エスケープ）。
+- ミューテーションテスト: 5件（ASCII 経路の `\n` エスケープ誤り、keysStack の深さを0に固定、stringKeys の enumerable 判定反転、decodeArray の make を容量でなく長さで初期化、制御文字を無エスケープ化）、全検出。
+- 実装メモ: 初版ドラフトは Claude Code Sonnet のセッション上限到達のため Codex Terra（gpt-5.6-terra）で生成し、ASCII 引用経路の 0x80 以上バイトの安全策は監督側が追加した。検証はすべて監督側が行った。
+- Codex Sol レビュー: 指摘なし。

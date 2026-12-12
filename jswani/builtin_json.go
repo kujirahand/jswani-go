@@ -119,7 +119,7 @@ func (r *Runtime) builtinJSON_decodeObjectKey(d *json.Decoder) (string, bool, er
 }
 
 func (r *Runtime) builtinJSON_decodeArray(d *json.Decoder) (*Object, error) {
-	var arrayValue []Value
+	arrayValue := make([]Value, 0, 8)
 	for {
 		tok, err := d.Token()
 		if err != nil {
@@ -174,6 +174,7 @@ func (r *Runtime) builtinJSON_reviveWalk(reviver func(FunctionCall) Value, holde
 type _builtinJSON_stringifyContext struct {
 	r                *Runtime
 	stack            []*Object
+	keysStack        [][]Value
 	propertyList     []Value
 	replacerFunction func(FunctionCall) Value
 	gap, indent      string
@@ -459,7 +460,15 @@ func (ctx *_builtinJSON_stringifyContext) jo(object *Object) {
 
 	var props []Value
 	if ctx.propertyList == nil {
-		props = object.self.stringKeys(false, nil)
+		// Reuse the key slice for this nesting depth: a nested jo() call
+		// uses a deeper slot, so this slice is not overwritten while it
+		// is being iterated here.
+		depth := len(ctx.stack) - 1
+		for len(ctx.keysStack) <= depth {
+			ctx.keysStack = append(ctx.keysStack, nil)
+		}
+		props = object.self.stringKeys(false, ctx.keysStack[depth][:0])
+		ctx.keysStack[depth] = props
 	} else {
 		props = ctx.propertyList
 	}
@@ -500,6 +509,60 @@ func (ctx *_builtinJSON_stringifyContext) jo(object *Object) {
 
 func (ctx *_builtinJSON_stringifyContext) quote(str String) {
 	ctx.buf.WriteByte('"')
+	if str.kind() == kindASCII {
+		// Fast path: quote an ASCII string byte-wise without allocating
+		// a utf16Reader. Escaping matches the generic path below exactly;
+		// a byte >= 0x80 (not expected in an asciiString, handled for
+		// safety) is written as the corresponding rune, as the generic
+		// path's reader would yield it.
+		s := asASCIIPayload(str.Value)
+		start := 0
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			var esc string
+			escByte := byte(0)
+			switch c {
+			case '"', '\\':
+				escByte = c
+			case 0x08:
+				esc = `\b`
+			case 0x09:
+				esc = `\t`
+			case 0x0A:
+				esc = `\n`
+			case 0x0C:
+				esc = `\f`
+			case 0x0D:
+				esc = `\r`
+			default:
+				if c >= 0x20 && c < 0x80 {
+					continue
+				}
+			}
+			if start < i {
+				ctx.buf.WriteString(string(s[start:i]))
+			}
+			if escByte != 0 {
+				ctx.buf.WriteByte('\\')
+				ctx.buf.WriteByte(escByte)
+			} else if esc != "" {
+				ctx.buf.WriteString(esc)
+			} else if c < 0x20 {
+				ctx.buf.WriteString(`\u00`)
+				ctx.buf.WriteByte(hex[c>>4])
+				ctx.buf.WriteByte(hex[c&0xF])
+			} else {
+				ctx.buf.WriteRune(rune(c))
+				ctx.allAscii = false
+			}
+			start = i + 1
+		}
+		if start < len(s) {
+			ctx.buf.WriteString(string(s[start:]))
+		}
+		ctx.buf.WriteByte('"')
+		return
+	}
 	reader := &lenientUtf16Decoder{utf16Reader: str.utf16Reader()}
 	for {
 		r, _, err := reader.ReadRune()

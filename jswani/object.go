@@ -412,6 +412,11 @@ func (o *baseObject) addSlot(name unistring.String, v Value) bool {
 		return false
 	}
 	o.shape = next
+	if o.slots == nil {
+		// Reserve room for the common small-object case so the first
+		// few properties do not each reallocate the slots slice.
+		o.slots = make([]Value, 0, 4)
+	}
 	o.slots = append(o.slots, v)
 	return true
 }
@@ -1634,12 +1639,17 @@ func (o *baseObject) fixPropOrder() {
 
 func (o *baseObject) stringKeys(all bool, keys []Value) []Value {
 	o.ensurePropOrder()
+	names := o.ownNames()
+	if keys == nil {
+		// Pre-size so the appends below do not grow the slice repeatedly.
+		keys = make([]Value, 0, len(names))
+	}
 	if all {
-		for _, k := range o.ownNames() {
+		for _, k := range names {
 			keys = append(keys, valStr(stringValueFromRaw(k)))
 		}
 	} else {
-		for _, k := range o.ownNames() {
+		for _, k := range names {
 			prop := o.ownProp(k)
 			if prop, ok := asProp(prop); ok && !prop.enumerable {
 				continue
