@@ -3,8 +3,8 @@
  * Known from: The Computer Language Benchmarks Game (spectral-norm).
  *
  * Approximates the spectral norm of an infinite matrix via the power method.
- * Parameter: n = 100.
- * Expected result: 1.274219991
+ * Parameter: n = 260.
+ * Expected result: 1.274223898
  */
 (function () {
   function A(i, j) {
@@ -58,7 +58,7 @@
     return Math.sqrt(vBv / vv);
   }
 
-  var result = spectralNorm(100).toFixed(9);
+  var result = spectralNorm(260).toFixed(9);
   globalThis.__result = result;
   if (typeof console !== "undefined") {
     console.log(result);

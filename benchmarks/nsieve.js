@@ -3,8 +3,8 @@
  * Known from: SunSpider (access-nsieve); originally from the Benchmarks Game.
  *
  * Sieve of Eratosthenes counting the primes up to m.
- * Parameters: m = 40000, 20000, 10000, repeated 3 times.
- * Expected result: 3 * (4203 + 2262 + 1229) = 23082.
+ * Parameters: m = 40000, 20000, 10000, repeated 32 times.
+ * Expected result: 32 * (4203 + 2262 + 1229) = 246208.
  */
 (function () {
   function nsieve(m) {
@@ -26,7 +26,7 @@
   }
 
   var total = 0;
-  for (var rep = 0; rep < 3; rep++) {
+  for (var rep = 0; rep < 32; rep++) {
     total += nsieve(40000);
     total += nsieve(20000);
     total += nsieve(10000);

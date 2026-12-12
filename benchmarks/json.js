@@ -5,10 +5,10 @@
  * numbers and booleans.
  *
  * Parameters: 5000 deterministic records (Park-Miller LCG, seed 987654321),
- * about 1 MB of JSON per stringify, 2 stringify/parse round trips with a
+ * about 1 MB of JSON per stringify, 42 stringify/parse round trips with a
  * full scan of the parsed records, plus one round trip of a wrapper object
  * {items, total}. The result is "rounds:totalLen:checksum:activeCount:wrapperLen".
- * Expected result: 2:1959592:572901320:3334:989819 (verified against Node.js v24).
+ * Expected result: 42:41151432:30927636:70014:989819 (verified across jswani, goja and quickjs).
  */
 (function () {
   var seed = 987654321;
@@ -35,7 +35,7 @@
     });
   }
 
-  var rounds = 2;
+  var rounds = 42;
   var totalLen = 0;
   var checksum = 0;
   var activeCount = 0;

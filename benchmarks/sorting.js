@@ -5,14 +5,14 @@
  * heapsort and insertion sort, plus the built-in Array.prototype.sort with a
  * numeric comparator and with the default string ordering.
  *
- * Parameters: quicksort on 4000 numbers, merge/heap sort on 2500 each,
- * insertion sort on 600, built-in numeric sort on 10000, built-in string sort on 2000
- * ("key" + value). Data comes from a Park-Miller LCG (seed 123456789,
- * multiplier 48271, modulus 2^31 - 1), which stays exact in double
+ * Parameters: 13 rounds of quicksort on 4000 numbers, merge/heap sort on 2500
+ * each, insertion sort on 600, built-in numeric sort on 10000, built-in string
+ * sort on 2000 ("key" + value). Data comes from a Park-Miller LCG (seed
+ * 123456789, multiplier 48271, modulus 2^31 - 1), which stays exact in double
  * arithmetic. Each result is verified sorted (an Error is thrown otherwise)
  * and checksummed as sum(a[i] * (i % 97 + 1)) mod 1000000007. The result is
- * the ":"-joined checksums with the first and last element of each array.
- * Expected result: 123365641,154972,2147114436:398881039,1615349,2147162757:14321092,216546,2146186473:591031,2968873,2145790532:760862862,4338,2146915359:5111119,key1000249130,key999061834 (verified against Node.js v24).
+ * the cumulative string checksum plus the last round's ":"-joined checksums.
+ * Expected result: 66463648:926263192,689328,2146965805:583449429,4132,2147417999:493355253,1239694,2147227342:545967736,8261339,2146498066:482785531,53111,2147472894:5108793,key1000919267,key998981503 (verified across jswani, goja and quickjs).
  */
 (function () {
   var seed = 123456789;
@@ -153,43 +153,49 @@
     return sum + "," + a[0] + "," + a[a.length - 1];
   }
 
-  var out = [];
+  var lastOut = null;
+  var totalSum = 0;
+  for (var round = 0; round < 13; round++) {
+    var out = [];
 
-  var q = makeData(4000);
-  quickSort(q, 0, q.length - 1);
-  out.push(verify("quickSort", q));
+    var q = makeData(4000);
+    quickSort(q, 0, q.length - 1);
+    out.push(verify("quickSort", q));
 
-  var m = mergeSort(makeData(2500));
-  out.push(verify("mergeSort", m));
+    var m = mergeSort(makeData(2500));
+    out.push(verify("mergeSort", m));
 
-  var h = makeData(2500);
-  heapSort(h);
-  out.push(verify("heapSort", h));
+    var h = makeData(2500);
+    heapSort(h);
+    out.push(verify("heapSort", h));
 
-  var ins = makeData(600);
-  insertionSort(ins);
-  out.push(verify("insertionSort", ins));
+    var ins = makeData(600);
+    insertionSort(ins);
+    out.push(verify("insertionSort", ins));
 
-  var b = makeData(10000);
-  b.sort(numCompare);
-  out.push(verify("builtin numeric sort", b));
+    var b = makeData(10000);
+    b.sort(numCompare);
+    out.push(verify("builtin numeric sort", b));
 
-  var strs = makeData(2000);
-  for (var i = 0; i < strs.length; i++) {
-    strs[i] = "key" + strs[i];
-  }
-  strs.sort();
-  var ssum = 0;
-  for (var j = 0; j < strs.length; j++) {
-    if (j > 0 && strs[j - 1] > strs[j]) {
-      throw new Error("builtin string sort is not sorted at " + j);
+    var strs = makeData(2000);
+    for (var i = 0; i < strs.length; i++) {
+      strs[i] = "key" + strs[i];
     }
-    ssum = (ssum + strs[j].charCodeAt(strs[j].length - 1) * (j % 97 + 1) +
-      strs[j].length) % MOD;
+    strs.sort();
+    var ssum = 0;
+    for (var j = 0; j < strs.length; j++) {
+      if (j > 0 && strs[j - 1] > strs[j]) {
+        throw new Error("builtin string sort is not sorted at " + j);
+      }
+      ssum = (ssum + strs[j].charCodeAt(strs[j].length - 1) * (j % 97 + 1) +
+        strs[j].length) % MOD;
+    }
+    out.push(ssum + "," + strs[0] + "," + strs[strs.length - 1]);
+    totalSum = (totalSum + ssum) % MOD;
+    lastOut = out;
   }
-  out.push(ssum + "," + strs[0] + "," + strs[strs.length - 1]);
 
-  var result = out.join(":");
+  var result = totalSum + ":" + lastOut.join(":");
   globalThis.__result = result;
   if (typeof console !== "undefined") {
     console.log(globalThis.__result);

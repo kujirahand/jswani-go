@@ -7,10 +7,10 @@
  * split by regexp and search. No pattern can backtrack catastrophically.
  *
  * Parameters: 5000 lines generated with a Park-Miller LCG (seed 123456789);
- * test/exec/match run over all lines, replace (capture and function),
- * split-by-regexp and search over the first 2500 lines only.
+ * 19 outer rounds where test/exec/match run over all lines, and replace
+ * (capture and function), split-by-regexp and search over the first 2500 lines.
  * The result is a ":"-joined string of match counts and checksums.
- * Expected result: 1636:1221:5000:1751962:2481707:60192:30000:5000:301273:22500:5000:244027 (verified against Node.js v24).
+ * Expected result: 31084:23199:95000:33287278:47152433:1143648:570000:95000:5724187:427500:95000:4636513 (verified across jswani, goja and quickjs).
  */
 (function () {
   var seed = 123456789;
@@ -45,6 +45,19 @@
   // test
   var errors = 0;
   var servers = 0;
+  var statusSum = 0;
+  var durationSum = 0;
+  var userLen = 0;
+  var matched = 0;
+  var numbers = 0;
+  var users = 0;
+  var replLen = 0;
+  var fields = 0;
+  var lineCount = 0;
+  var searchSum = 0;
+  var text = lines.join("\n");
+
+  for (var round = 0; round < 19; round++) {
   for (var a = 0; a < lines.length; a++) {
     if (reError.test(lines[a])) {
       errors++;
@@ -55,10 +68,6 @@
   }
 
   // exec with captures
-  var statusSum = 0;
-  var durationSum = 0;
-  var userLen = 0;
-  var matched = 0;
   for (var b = 0; b < lines.length; b++) {
     var m = reLine.exec(lines[b]);
     if (m !== null) {
@@ -70,15 +79,12 @@
   }
 
   // match with /g
-  var numbers = 0;
   for (var c = 0; c < lines.length; c++) {
     numbers += lines[c].match(/\d+/g).length;
   }
-  var text = lines.join("\n");
-  var users = text.match(/user\d+/g).length;
+  users += text.match(/user\d+/g).length;
 
   // replace with capture groups and with a function
-  var replLen = 0;
   for (var d = 0; d < 2500; d++) {
     var r1 = lines[d].replace(/user(\d+)/, "U-$1");
     var r2 = r1.replace(/(\w+)=(\d+)/g, function (all, k, v) {
@@ -88,16 +94,15 @@
   }
 
   // split by regexp
-  var fields = 0;
   for (var e = 0; e < 2500; e++) {
     fields += lines[e].split(/[ =]+/).length;
   }
-  var lineCount = text.split(/\n/).length;
+  lineCount += text.split(/\n/).length;
 
   // search
-  var searchSum = 0;
   for (var f = 0; f < 2500; f++) {
     searchSum += lines[f].search(/status/) + lines[f].search(/ms$/);
+  }
   }
 
   var result = errors + ":" + servers + ":" + matched + ":" + statusSum + ":" +

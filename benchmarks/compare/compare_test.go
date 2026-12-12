@@ -118,6 +118,9 @@ var programFiles = []string{
 	"array-ops.js",
 	"string-large.js",
 	"json.js",
+	"closure.js",
+	"map-set.js",
+	"async-promise.js",
 }
 
 func readSource(tb testing.TB, file string) string {
@@ -206,14 +209,10 @@ func compileJswani(tb testing.TB, file string) *jswani.Program {
 	return prg
 }
 
-func compileGoja(tb testing.TB, file string) *goja.Program {
+func compileGoja(tb testing.TB, file string) (*goja.Program, error) {
 	tb.Helper()
 
-	prg, err := goja.Compile(file, readSource(tb, file), false)
-	if err != nil {
-		tb.Fatalf("goja compile %s: %v", file, err)
-	}
-	return prg
+	return goja.Compile(file, readSource(tb, file), false)
 }
 
 func compileQuickJS(tb testing.TB, file string) *quickjs.Program {
@@ -243,13 +242,16 @@ func benchProgram(b *testing.B, file string) {
 			})
 		case "goja":
 			b.Run("goja", func(b *testing.B) {
-				prg := compileGoja(b, file)
+				prg, err := compileGoja(b, file)
+				if err != nil {
+					b.Skipf("goja unsupported (%s): %v", file, err)
+				}
 				vm := newGoja(b)
 				b.ReportAllocs()
 				b.ResetTimer()
 				for i := 0; i < b.N; i++ {
 					if _, err := vm.RunProgram(prg); err != nil {
-						b.Fatal(err)
+						b.Skipf("goja runtime error (%s): %v", file, err)
 					}
 				}
 			})
@@ -264,6 +266,11 @@ func benchProgram(b *testing.B, file string) {
 				for i := 0; i < b.N; i++ {
 					if _, err := rt.RunProgram(prg); err != nil {
 						b.Fatal(err)
+					}
+					if rt.HasPendingJobs() {
+						if err := rt.RunJobs(); err != nil {
+							b.Fatal(err)
+						}
 					}
 				}
 			})
@@ -335,14 +342,28 @@ func BenchmarkJSON(b *testing.B) {
 	benchProgram(b, "json.js")
 }
 
+func BenchmarkClosure(b *testing.B) {
+	benchProgram(b, "closure.js")
+}
+
+func BenchmarkMapSet(b *testing.B) {
+	benchProgram(b, "map-set.js")
+}
+
+func BenchmarkAsyncPromise(b *testing.B) {
+	benchProgram(b, "async-promise.js")
+}
+
 // TestCompareProgramsRun is a smoke test: every program must run once
-// without error on the selected engines and leave the same string in
-// __result on all of them.
+// without error on the selected engines (skipping engines that do not support
+// the program's syntax/features, such as goja on async/await) and leave the
+// same string in __result on all supported engines.
 func TestCompareProgramsRun(t *testing.T) {
 	engines := mustEngines(t)
 	for _, file := range programFiles {
 		t.Run(file, func(t *testing.T) {
 			results := map[string]string{}
+			var ranEngines []string
 			for _, engine := range engines {
 				switch engine {
 				case "jswani":
@@ -351,17 +372,31 @@ func TestCompareProgramsRun(t *testing.T) {
 						t.Fatalf("jswani run %s: %v", file, err)
 					}
 					results[engine] = jvm.Get("__result").String()
+					ranEngines = append(ranEngines, engine)
 				case "goja":
+					prg, err := compileGoja(t, file)
+					if err != nil {
+						t.Logf("goja unsupported (%s): %v", file, err)
+						continue
+					}
 					gvm := newGoja(t)
-					if _, err := gvm.RunProgram(compileGoja(t, file)); err != nil {
-						t.Fatalf("goja run %s: %v", file, err)
+					if _, err := gvm.RunProgram(prg); err != nil {
+						t.Logf("goja runtime error (%s): %v", file, err)
+						continue
 					}
 					results[engine] = gvm.Get("__result").String()
+					ranEngines = append(ranEngines, engine)
 				case "quickjs", "quickjs-jit":
 					rt := newQuickJS(t, engine == "quickjs-jit")
 					if _, err := rt.RunProgram(compileQuickJS(t, file)); err != nil {
 						rt.Close()
 						t.Fatalf("quickjs run %s: %v", file, err)
+					}
+					if rt.HasPendingJobs() {
+						if err := rt.RunJobs(); err != nil {
+							rt.Close()
+							t.Fatalf("quickjs RunJobs %s: %v", file, err)
+						}
 					}
 					v, err := rt.Global().Get("__result")
 					if err != nil {
@@ -370,11 +405,12 @@ func TestCompareProgramsRun(t *testing.T) {
 					}
 					results[engine] = v.String()
 					rt.Close()
+					ranEngines = append(ranEngines, engine)
 				}
 			}
 			var first string
 			var firstEngine string
-			for i, engine := range engines {
+			for i, engine := range ranEngines {
 				if i == 0 {
 					first, firstEngine = results[engine], engine
 					continue

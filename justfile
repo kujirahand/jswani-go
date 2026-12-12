@@ -44,18 +44,32 @@ test-tc39-passed *args: test262-fetch
 test-tc39-failed *args: test262-fetch
     go test -v -run TestTC39 ./jswani {{args}} | sed -En 's/^.*FAIL: TestTC39\/tc39\/(test\/.*.js).*$/"\1": true,/p'
 
-# jswani・goja・quickjs の比較結果をルートの bench.csv に出力
-bench file='bench.csv':
+# jswani・goja・quickjs の比較結果をルートの bench.csv / bench.md に出力し、グラフと表彰を表示（既定: 1s）
+bench file='bench.csv' benchtime='1s':
     #!/usr/bin/env bash
     set -eo pipefail
     tmpdir="$(mktemp -d)"
     trap 'rm -rf "$tmpdir"' EXIT
-    tool="$tmpdir/benchcsv"
-    go build -o "$tool" ./benchmarks/tools/benchcsv
-    (cd benchmarks/compare && go test -bench . -benchmem -run '^$' .) | "$tool" -o {{file}}
+    csvtool="$tmpdir/benchcsv"
+    viewtool="$tmpdir/benchview"
+    raw="$tmpdir/bench.txt"
+    go build -o "$csvtool" ./benchmarks/tools/benchcsv
+    go build -o "$viewtool" ./benchmarks/tools/benchview
+    (cd benchmarks/compare && go test -bench . -benchmem -benchtime={{benchtime}} -timeout 30m -run '^$' .) \
+        | tee "$raw" \
+        | "$viewtool" -benchtime {{benchtime}}
+    "$csvtool" -o {{file}} "$raw"
     go run ./benchmarks/tools/benchmd {{file}} bench.md
-    echo "wrote {{file}}"
-    echo "wrote bench.md"
+    echo ""
+    echo "💾 wrote {{file}} & bench.md"
+
+# じっくり計測版（既定: 10s）
+bench-long file='bench.csv' benchtime='10s':
+    just bench {{file}} {{benchtime}}
+
+# 既存のベンチマーク CSV からグラフ・表彰・サマリーを再表示
+bench-show file='bench.csv':
+    go run ./benchmarks/tools/benchview -from-csv {{file}}
 
 # jswani 単体の結果を CSV に出力
 bench-csv file='bench.csv':

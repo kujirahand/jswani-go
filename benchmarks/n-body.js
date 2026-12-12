@@ -3,10 +3,9 @@
  * Known from: The Computer Language Benchmarks Game (n-body).
  *
  * Symplectic integration of the Sun and the four Jovian planets.
- * Parameters: 5000 steps of dt = 0.01.
+ * Parameters: 72000 steps of dt = 0.01.
  * Expected result: initial energy -0.169075164 (published); the final energy
- * for 1000 steps is -0.169087605 and for 50,000,000 steps -0.169059907.
- * The final energy for 5000 steps is -0.169020000 (verified against Node.js).
+ * for 72000 steps is -0.169026093 (verified across jswani, goja and quickjs).
  * __result holds the final energy as a string with 9 decimals.
  */
 (function () {
@@ -137,7 +136,7 @@
   }
 
   var bodies = [Sun(), Jupiter(), Saturn(), Uranus(), Neptune()];
-  var steps = 5000;
+  var steps = 72000;
 
   offsetMomentum(bodies);
   var before = energy(bodies).toFixed(9);
