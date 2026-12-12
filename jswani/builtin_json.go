@@ -18,18 +18,17 @@ import (
 const hex = "0123456789abcdef"
 
 func (r *Runtime) builtinJSON_parse(call FunctionCall) Value {
-	d := json.NewDecoder(strings.NewReader(call.Argument(0).toString().String()))
+	text := call.Argument(0).toString().String()
 
-	value, err := r.builtinJSON_decodeValue(d)
-	if errors.Is(err, io.EOF) {
-		panic(r.newErrorf(r.getSyntaxError(), "Unexpected end of JSON input (%v)", err.Error()))
-	}
+	// Fast path: hand-written scanner. Anything it does not accept cleanly is
+	// re-run through the legacy decoder so error messages stay identical.
+	value, err := r.builtinJSON_scan(text)
 	if err != nil {
-		panic(r.newError(r.getSyntaxError(), err.Error()))
-	}
-
-	if tok, err := d.Token(); err != io.EOF {
-		panic(r.newErrorf(r.getSyntaxError(), "Unexpected token at the end: %v", tok))
+		var msg string
+		value, msg = r.builtinJSON_parseLegacy(text)
+		if msg != "" {
+			panic(r.newError(r.getSyntaxError(), msg))
+		}
 	}
 
 	var reviver func(FunctionCall) Value
@@ -45,6 +44,25 @@ func (r *Runtime) builtinJSON_parse(call FunctionCall) Value {
 	}
 
 	return value
+}
+
+// builtinJSON_parseLegacy parses text with encoding/json's Decoder. On failure
+// it returns the exact SyntaxError message JSON.parse has always produced.
+func (r *Runtime) builtinJSON_parseLegacy(text string) (Value, string) {
+	d := json.NewDecoder(strings.NewReader(text))
+
+	value, err := r.builtinJSON_decodeValue(d)
+	if errors.Is(err, io.EOF) {
+		return Value{}, fmt.Sprintf("Unexpected end of JSON input (%v)", err.Error())
+	}
+	if err != nil {
+		return Value{}, err.Error()
+	}
+
+	if tok, err := d.Token(); err != io.EOF {
+		return Value{}, fmt.Sprintf("Unexpected token at the end: %v", tok)
+	}
+	return value, ""
 }
 
 func (r *Runtime) builtinJSON_decodeToken(d *json.Decoder, tok json.Token) (Value, error) {
