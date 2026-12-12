@@ -391,3 +391,7 @@ PR #45・#47・#48 は巻き戻し、PR-0 のカウンタだけを基盤
 
 - stashless な通常関数への `call`/`callNum` が、`vmCall` の interface ディスパッチと enter のディスパッチを省略するようになった。`vm.callDirect` が切り出した `enterFuncObject` と stashless enter をインラインで実行し pc 1 から再開する。`_newCall` もコンストラクタに対して同じことを行う。命令数: Recursive **-6.93%**、BinaryTrees **-7.31%**、SpectralNorm **-2.43%**、合計 **-1.22%** で、悪化したプログラムはなし。時間: BinaryTrees **-5.5%**（交互 A/B の中央値）、Recursive 約 -1%、SpectralNorm は変化なし。残りの呼び出しあたりコストは context の保存・復元と run ループ自体のため、Issue #78 の後続段階（ロード融合、宣言への直接呼び出し、ガード付きインライン化）は実施しない。詳細は Issue #78。
 - 記録の全文は docs/benchmarks-ja.md の「高速化 第18弾」。
+## 第19弾: JSON デコーダの自作スキャナ化（Issue #80）
+
+- `JSON.parse` が `encoding/json` の `Decoder.Token` ではなく、入力文字列に対する自作スキャナで動くようになった。スキャナがきれいに受理できない入力はすべて従来デコーダへフォールバックするため、`SyntaxError` メッセージはバイト単位で同一のまま（置き換え前に書いた約120ケースの安全網で固定）。JSON: allocs 998,556 → 443,552（**-55.6%**）、時間 **-23.5%**（`just bench`）。他の全プログラムの allocs は同一。合計 goja 比は同一計測で x1.49 → x1.54。
+- 記録の全文は docs/benchmarks-ja.md の「高速化 第19弾」。

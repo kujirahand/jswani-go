@@ -436,3 +436,14 @@ docs/benchmarks.md, "Ninth speedup pass (reverted)".
   follow-up stages of Issue #78 (load fusion, direct declaration
   calls, guarded inlining) are not pursued; see Issue #78.
 - Full record: docs/benchmarks.md, "Eighteenth speedup pass".
+## Nineteenth speedup pass: hand-written JSON scanner (Issue #80)
+
+- `JSON.parse` now runs a hand-written scanner over the input
+  string instead of `encoding/json`'s `Decoder.Token`. Anything the
+  scanner does not accept cleanly falls back to the legacy decoder,
+  so every `SyntaxError` message stays byte-identical (pinned by a
+  ~120-case safety net written before the replacement). JSON:
+  allocs 998,556 → 443,552 (**-55.6%**), time **-23.5%**
+  (`just bench`); all other programs' allocs are identical. Total
+  goja ratio x1.49 → x1.54 in the same runs.
+- Full record: docs/benchmarks.md, "Nineteenth speedup pass".

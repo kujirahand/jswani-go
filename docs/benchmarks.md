@@ -1852,3 +1852,79 @@ against main 9105de4):
   fixed by deriving `directEnter` from `code[0]` after compilation;
   a Low finding (no test proving the fast path fires) was fixed by
   the opcount assertions above.
+## Nineteenth speedup pass: hand-written JSON scanner (Issue #80)
+
+[Japanese version](benchmarks-ja.md)
+
+`JSON.parse` no longer goes through `encoding/json`'s
+`Decoder.Token` on the fast path — the item left behind by the
+sixteenth pass (~450k allocs/op). The replacement is a hand-written
+scanner (`jswani/builtin_json_scanner.go`) over the input string:
+no token boxing, unescaped strings and object keys are substrings,
+numbers are `strconv.ParseFloat` on a substring (with a
+15-digit-integer fast path), and arrays/objects are built directly.
+
+Compatibility strategy (the risk that deferred this work): the
+scanner accepts only input it can prove equivalent to the legacy
+decoder, and **any** rejection — grammar error, trailing content,
+raw control characters, invalid UTF-8 handling it does not model,
+nesting deeper than 10000 — falls back to the legacy decoder path
+(`builtinJSON_parseLegacy`, the old code verbatim), which then
+either succeeds or panics with the byte-identical legacy
+`SyntaxError` message. Before replacing anything, the legacy
+behaviour was pinned by a new safety-net test
+(`jswani/tests/json_scanner_safety_test.go`, ~120 cases: exact error
+messages such as `missing value after object key` and
+`Unexpected token at the end: %v`, acceptance boundaries for
+literals/numbers/strings, overflow `1e999` vs underflow `1e-999`,
+lone-surrogate coercion to U+FFFD, invalid-UTF-8 coercion). A
+differential internal test
+(`jswani/builtin_json_scanner_internal_test.go`) mutates seed
+documents (truncate/delete/insert at every position) and asserts
+scanner and legacy agree on accept/reject and on the stringified
+value. The replacement is therefore effectively total for valid
+input, with the legacy path retained only for error production and
+out-of-model inputs.
+
+Results (`just bench`, this VM, main 437d502 vs this branch, single
+runs; allocs are deterministic):
+
+| benchmark | time before | time after | allocs before | allocs after |
+|---|---:|---:|---:|---:|
+| JSON | 148.19 ms | 113.31 ms (-23.5%) | 998,556 | 443,552 (-55.6%) |
+| total (16 programs) | 2231.60 ms | 2138.43 ms (-4.2%) | — | — |
+
+- JSON bytes/op: 51,685,786 → 45,179,807 (-12.6%). The alloc
+  reduction (-555,004/op) exceeds the ~450k estimate from the
+  sixteenth pass.
+- Every other program's allocs are identical (±0.0% by
+  `benchcsv diff`); their times move only within shared-VM noise.
+- Total goja ratio (sum of ms/op): x1.49 → x1.54 in these runs;
+  JSON alone x1.90 → x2.37.
+
+Verification:
+
+- Full test suite passes; Test262 PASS 39,243 / FAIL 0 (counted
+  from the test run; unique files 39,242, same as main).
+- Mutation testing: 6 mutants, all killed (no surrogate pairing,
+  trailing check removed, raw control characters allowed, `\n`
+  escape mapped to `\r`, number overflow accepted, leading-zero
+  numbers consumed greedily). One further mutant (removing the
+  explicit lone-surrogate → U+FFFD assignment) was equivalent:
+  `utf8.AppendRune` already coerces surrogates to U+FFFD, so the
+  assignment is defensive and stays.
+- Codex Sol review: one High and one Low finding, both about the
+  surrogate-pair cursor arithmetic (`i += 6` plus the common
+  `i++`). Checked against the real code and by live reproducer:
+  after the first `\uXXXX`, `i` sits on its last hex digit, so
+  `i += 6` lands on the second escape's last hex digit and the
+  common `i++` steps past it — the arithmetic is correct. Sol's
+  reproducer (`["\uD800\uDC00\",0]`) is rejected with the legacy
+  message, and pair-terminated strings parse correctly; the cases
+  were added to the safety net. No code change resulted.
+- Implementation note: the initial implementation was written by
+  Claude Code Sonnet (which could not run Bash in this VM, so it
+  was delivered untested); the supervising agent ran all
+  verification and fixed two findings from the differential test
+  (invalid-UTF-8 coercion to U+FFFD, and accepting non-overflow
+  `ParseFloat` range results such as denormals).

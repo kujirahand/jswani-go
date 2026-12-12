@@ -1,0 +1,391 @@
+package jswani
+
+import (
+	"errors"
+	"math"
+	"strconv"
+	"unicode/utf16"
+	"unicode/utf8"
+
+	"github.com/kujirahand/jswani-go/unistring"
+)
+
+// jsonScanMaxDepth matches encoding/json's nesting limit; deeper input falls
+// back to the legacy decoder.
+const jsonScanMaxDepth = 10000
+
+var errJSONScan = errors.New("json scan: unsupported input")
+
+// jsonScanner is a hand-written JSON parser used as the JSON.parse fast path.
+// It accepts exactly the valid documents encoding/json accepts; on anything
+// else it fails with errJSONScan and the caller falls back to the legacy path.
+type jsonScanner struct {
+	r     *Runtime
+	s     string
+	pos   int
+	depth int
+	buf   []byte
+}
+
+func (r *Runtime) builtinJSON_scan(text string) (Value, error) {
+	sc := jsonScanner{r: r, s: text}
+	sc.skipWS()
+	v, err := sc.value()
+	if err != nil {
+		return Value{}, err
+	}
+	sc.skipWS()
+	if sc.pos != len(sc.s) {
+		return Value{}, errJSONScan
+	}
+	return v, nil
+}
+
+func (sc *jsonScanner) skipWS() {
+	for sc.pos < len(sc.s) {
+		switch sc.s[sc.pos] {
+		case ' ', '\t', '\n', '\r':
+			sc.pos++
+		default:
+			return
+		}
+	}
+}
+
+func (sc *jsonScanner) literal(word string, v Value) (Value, error) {
+	if len(sc.s)-sc.pos < len(word) || sc.s[sc.pos:sc.pos+len(word)] != word {
+		return Value{}, errJSONScan
+	}
+	sc.pos += len(word)
+	return v, nil
+}
+
+func (sc *jsonScanner) value() (Value, error) {
+	if sc.pos >= len(sc.s) {
+		return Value{}, errJSONScan
+	}
+	switch c := sc.s[sc.pos]; {
+	case c == '{':
+		return sc.object()
+	case c == '[':
+		return sc.array()
+	case c == '"':
+		str, err := sc.str()
+		if err != nil {
+			return Value{}, err
+		}
+		return valStr(newStringValue(str)), nil
+	case c == 't':
+		return sc.literal("true", valueTrue)
+	case c == 'f':
+		return sc.literal("false", valueFalse)
+	case c == 'n':
+		return sc.literal("null", _null)
+	case c == '-' || (c >= '0' && c <= '9'):
+		return sc.number()
+	}
+	return Value{}, errJSONScan
+}
+
+func (sc *jsonScanner) object() (Value, error) {
+	sc.depth++
+	if sc.depth > jsonScanMaxDepth {
+		return Value{}, errJSONScan
+	}
+	sc.pos++ // '{'
+	object := sc.r.NewObject()
+	sc.skipWS()
+	if sc.pos < len(sc.s) && sc.s[sc.pos] == '}' {
+		sc.pos++
+		sc.depth--
+		return valObj(object), nil
+	}
+	for {
+		sc.skipWS()
+		if sc.pos >= len(sc.s) || sc.s[sc.pos] != '"' {
+			return Value{}, errJSONScan
+		}
+		key, err := sc.str()
+		if err != nil {
+			return Value{}, err
+		}
+		sc.skipWS()
+		if sc.pos >= len(sc.s) || sc.s[sc.pos] != ':' {
+			return Value{}, errJSONScan
+		}
+		sc.pos++
+		sc.skipWS()
+		v, err := sc.value()
+		if err != nil {
+			return Value{}, err
+		}
+		object.self._putProp(unistring.NewFromString(key), v, true, true, true)
+		sc.skipWS()
+		if sc.pos >= len(sc.s) {
+			return Value{}, errJSONScan
+		}
+		switch sc.s[sc.pos] {
+		case ',':
+			sc.pos++
+		case '}':
+			sc.pos++
+			sc.depth--
+			return valObj(object), nil
+		default:
+			return Value{}, errJSONScan
+		}
+	}
+}
+
+func (sc *jsonScanner) array() (Value, error) {
+	sc.depth++
+	if sc.depth > jsonScanMaxDepth {
+		return Value{}, errJSONScan
+	}
+	sc.pos++ // '['
+	values := make([]Value, 0, 8)
+	sc.skipWS()
+	if sc.pos < len(sc.s) && sc.s[sc.pos] == ']' {
+		sc.pos++
+		sc.depth--
+		return valObj(sc.r.newArrayValues(values)), nil
+	}
+	for {
+		sc.skipWS()
+		v, err := sc.value()
+		if err != nil {
+			return Value{}, err
+		}
+		values = append(values, v)
+		sc.skipWS()
+		if sc.pos >= len(sc.s) {
+			return Value{}, errJSONScan
+		}
+		switch sc.s[sc.pos] {
+		case ',':
+			sc.pos++
+		case ']':
+			sc.pos++
+			sc.depth--
+			return valObj(sc.r.newArrayValues(values)), nil
+		default:
+			return Value{}, errJSONScan
+		}
+	}
+}
+
+func (sc *jsonScanner) number() (Value, error) {
+	s := sc.s
+	start := sc.pos
+	i := start
+	neg := false
+	if s[i] == '-' {
+		neg = true
+		i++
+	}
+	if i >= len(s) {
+		return Value{}, errJSONScan
+	}
+	intStart := i
+	if s[i] == '0' {
+		i++
+	} else if s[i] >= '1' && s[i] <= '9' {
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			i++
+		}
+	} else {
+		return Value{}, errJSONScan
+	}
+	intEnd := i
+	simple := true
+	if i < len(s) && s[i] == '.' {
+		simple = false
+		i++
+		d := i
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			i++
+		}
+		if i == d {
+			return Value{}, errJSONScan
+		}
+	}
+	if i < len(s) && (s[i] == 'e' || s[i] == 'E') {
+		simple = false
+		i++
+		if i < len(s) && (s[i] == '+' || s[i] == '-') {
+			i++
+		}
+		d := i
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			i++
+		}
+		if i == d {
+			return Value{}, errJSONScan
+		}
+	}
+	sc.pos = i
+
+	if simple && !neg && intEnd-intStart <= 15 {
+		var n int64
+		for j := intStart; j < intEnd; j++ {
+			n = n*10 + int64(s[j]-'0')
+		}
+		return floatToValue(float64(n)), nil
+	}
+
+	f, err := strconv.ParseFloat(s[start:i], 64)
+	if err != nil {
+		// encoding/json accepts any non-overflow ParseFloat result,
+		// including denormals and underflow to zero (both report
+		// ErrRange); only overflow to ±Inf is an error there.
+		if math.IsInf(f, 0) {
+			return Value{}, errJSONScan
+		}
+	}
+	return floatToValue(f), nil
+}
+
+// appendJSONRaw copies a raw (escape-free) string segment, replacing
+// invalid UTF-8 bytes with U+FFFD exactly as encoding/json's string
+// coercion does.
+func appendJSONRaw(buf []byte, seg string) []byte {
+	for len(seg) > 0 {
+		if seg[0] < utf8.RuneSelf {
+			buf = append(buf, seg[0])
+			seg = seg[1:]
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(seg)
+		if r == utf8.RuneError && size == 1 {
+			buf = utf8.AppendRune(buf, utf8.RuneError)
+			seg = seg[1:]
+			continue
+		}
+		buf = append(buf, seg[:size]...)
+		seg = seg[size:]
+	}
+	return buf
+}
+
+// str scans a string literal starting at the opening quote and returns its
+// decoded contents.
+func (sc *jsonScanner) str() (string, error) {
+	s := sc.s
+	start := sc.pos + 1
+	i := start
+	for i < len(s) {
+		c := s[i]
+		if c == '"' {
+			sc.pos = i + 1
+			return s[start:i], nil
+		}
+		if c == '\\' {
+			break
+		}
+		if c < 0x20 {
+			return "", errJSONScan
+		}
+		if c >= utf8.RuneSelf {
+			if r, size := utf8.DecodeRuneInString(s[i:]); r == utf8.RuneError && size == 1 {
+				break // invalid UTF-8: slow path coerces it to U+FFFD
+			} else {
+				i += size
+				continue
+			}
+		}
+		i++
+	}
+	if i >= len(s) {
+		return "", errJSONScan
+	}
+
+	// Slow path: the string contains escapes or invalid UTF-8.
+	buf := appendJSONRaw(sc.buf[:0], s[start:i])
+	for i < len(s) {
+		c := s[i]
+		switch {
+		case c == '"':
+			sc.buf = buf
+			sc.pos = i + 1
+			return string(buf), nil
+		case c == '\\':
+			i++
+			if i >= len(s) {
+				return "", errJSONScan
+			}
+			switch s[i] {
+			case '"', '\\', '/':
+				buf = append(buf, s[i])
+			case 'b':
+				buf = append(buf, '\b')
+			case 'f':
+				buf = append(buf, '\f')
+			case 'n':
+				buf = append(buf, '\n')
+			case 'r':
+				buf = append(buf, '\r')
+			case 't':
+				buf = append(buf, '\t')
+			case 'u':
+				rr, ok := jsonHex4(s, i+1)
+				if !ok {
+					return "", errJSONScan
+				}
+				i += 4
+				if utf16.IsSurrogate(rr) {
+					if i+6 < len(s) && s[i+1] == '\\' && s[i+2] == 'u' {
+						if rr1, ok := jsonHex4(s, i+3); ok {
+							if dec := utf16.DecodeRune(rr, rr1); dec != utf8.RuneError {
+								buf = utf8.AppendRune(buf, dec)
+								i += 6
+								break
+							}
+						}
+					}
+					rr = utf8.RuneError
+				}
+				buf = utf8.AppendRune(buf, rr)
+			default:
+				return "", errJSONScan
+			}
+			i++
+		case c < 0x20:
+			return "", errJSONScan
+		case c >= utf8.RuneSelf:
+			r, size := utf8.DecodeRuneInString(s[i:])
+			if r == utf8.RuneError && size == 1 {
+				buf = utf8.AppendRune(buf, utf8.RuneError)
+				i++
+			} else {
+				buf = append(buf, s[i:i+size]...)
+				i += size
+			}
+		default:
+			buf = append(buf, c)
+			i++
+		}
+	}
+	return "", errJSONScan
+}
+
+func jsonHex4(s string, i int) (rune, bool) {
+	if i+4 > len(s) {
+		return 0, false
+	}
+	var r rune
+	for j := i; j < i+4; j++ {
+		c := s[j]
+		switch {
+		case c >= '0' && c <= '9':
+			c -= '0'
+		case c >= 'a' && c <= 'f':
+			c = c - 'a' + 10
+		case c >= 'A' && c <= 'F':
+			c = c - 'A' + 10
+		default:
+			return 0, false
+		}
+		r = r<<4 | rune(c)
+	}
+	return r, true
+}
