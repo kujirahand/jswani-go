@@ -61,6 +61,10 @@ type context struct {
 	// activation never swapped fusedTmp/slotGen, so popCtx can skip
 	// the spare/pool handling for it.
 	slim bool
+	// numCapture is a pending numeric capture (Issue #5 candidate 2):
+	// 0 = none, otherwise the fusedTmp index + 1 that the return value
+	// of a callNum call must be captured into by _ret.
+	numCapture int32
 }
 
 type tryFrame struct {
@@ -438,6 +442,8 @@ type vm struct {
 	stash     *stash
 	privEnv   *privateEnv
 	callStack []context
+	// numCapture mirrors context.numCapture for the current activation.
+	numCapture int32
 	iterStack []iterStackItem
 	refStack  []ref
 	tryStack  []tryFrame
@@ -945,6 +951,9 @@ func (vm *vm) handleThrow(arg interface{}) *Exception {
 			vm.prg, vm.newTarget, vm.result, vm.pc, vm.sb, vm.args = ctx.prg, ctx.newTarget, ctx.result, ctx.pc, ctx.sb, ctx.args
 			vm.fusedTmp = ctx.fusedTmp
 			vm.slotGen, vm.slotEpoch = ctx.slotGen, ctx.slotEpoch
+			// A saved context's numCapture was armed by the very call
+			// this exception aborted, so it must not survive.
+			vm.numCapture = 0
 			vm.callStack = vm.callStack[:tf.callStackLen]
 		}
 		vm.sp = int(tf.sp)
@@ -958,6 +967,9 @@ func (vm *vm) handleThrow(arg interface{}) *Exception {
 
 		if tf.catchPos >= 0 {
 			// exception is caught
+			// The numeric expression that armed any pending capture
+			// was aborted by this exception; drop it.
+			vm.numCapture = 0
 			vm.push(ex.val)
 			vm.pc = int(tf.catchPos)
 			tf.catchPos = -1
@@ -965,6 +977,7 @@ func (vm *vm) handleThrow(arg interface{}) *Exception {
 		}
 		if tf.finallyPos >= 0 {
 			// no 'catch' block, but there is a 'finally' block
+			vm.numCapture = 0
 			tf.exception = ex
 			vm.pc = int(tf.finallyPos)
 			tf.finallyPos = -1
@@ -1042,6 +1055,7 @@ func (vm *vm) saveCtx(ctx *context) {
 	ctx.prg, ctx.stash, ctx.privEnv, ctx.newTarget, ctx.result, ctx.pc, ctx.sb, ctx.args = vm.prg, vm.stash, vm.privEnv, vm.newTarget, vm.result, vm.pc, vm.sb, vm.args
 	ctx.fusedTmp = vm.fusedTmp
 	ctx.slotGen, ctx.slotEpoch = vm.slotGen, vm.slotEpoch
+	ctx.numCapture, vm.numCapture = vm.numCapture, 0
 }
 
 func (vm *vm) pushCtx() {
@@ -1108,6 +1122,7 @@ func (vm *vm) restoreCtx(ctx *context) {
 	vm.prg, vm.stash, vm.privEnv, vm.newTarget, vm.result, vm.pc, vm.sb, vm.args = ctx.prg, ctx.stash, ctx.privEnv, ctx.newTarget, ctx.result, ctx.pc, ctx.sb, ctx.args
 	vm.fusedTmp = ctx.fusedTmp
 	vm.slotGen, vm.slotEpoch = ctx.slotGen, ctx.slotEpoch
+	vm.numCapture, ctx.numCapture = ctx.numCapture, 0
 }
 
 func (vm *vm) popCtx() {
@@ -5039,6 +5054,22 @@ func (_ret) exec(vm *vm) {
 	vm.sp = vm.sb
 	vm.popCtx()
 	vm.pc++
+	// Numeric capture (Issue #5 candidate 2): a callNum in the caller
+	// armed vm.numCapture; the instruction at the return target must
+	// be exactly the _toNum it absorbed, otherwise the flag is stale
+	// (e.g. armed by a call that completed through another path) and
+	// is simply dropped.
+	if vm.numCapture != 0 {
+		tmp := uint32(vm.numCapture - 1)
+		vm.numCapture = 0
+		if vm.pc >= 0 && vm.pc < len(vm.prg.code) {
+			if tn, ok := vm.prg.code[vm.pc].(_toNum); ok && tn.idx == tmp {
+				v := vm.stack[vm.sp-1]
+				vm.sp--
+				vm.setFusedTmp(tmp, numericTmp(v)) // advances pc past the _toNum
+			}
+		}
+	}
 }
 
 type cret uint32
