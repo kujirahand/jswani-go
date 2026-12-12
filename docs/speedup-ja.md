@@ -387,3 +387,7 @@ PR #45・#47・#48 は巻き戻し、PR-0 のカウンタだけを基盤
 
 - 単純な数値コピー（`zr = tr`）が tmp を経由しなくなった。`fuseNumericOps` が `loadNumSlot`/`storeNumSlot` のペアを、epoch・読み書き順序・push の意味論が同一の単一 `copyNumSlot` 命令に書き換える。そのようなペアを持つのは Mandelbrot のみで、命令数 **-488,104（-7.14%）**、時間 **-5.5%**（交互 A/B の中央値）。他の15本は命令数が完全一致し、allocs も不変。
 - 記録の全文は docs/benchmarks-ja.md の「高速化 第17弾」。
+## 第18弾: stashless 関数の直接 enter（Issue #78 PR1）
+
+- stashless な通常関数への `call`/`callNum` が、`vmCall` の interface ディスパッチと enter のディスパッチを省略するようになった。`vm.callDirect` が切り出した `enterFuncObject` と stashless enter をインラインで実行し pc 1 から再開する。`_newCall` もコンストラクタに対して同じことを行う。命令数: Recursive **-6.93%**、BinaryTrees **-7.31%**、SpectralNorm **-2.43%**、合計 **-1.22%** で、悪化したプログラムはなし。時間: BinaryTrees **-5.5%**（交互 A/B の中央値）、Recursive 約 -1%、SpectralNorm は変化なし。残りの呼び出しあたりコストは context の保存・復元と run ループ自体のため、Issue #78 の後続段階（ロード融合、宣言への直接呼び出し、ガード付きインライン化）は実施しない。詳細は Issue #78。
+- 記録の全文は docs/benchmarks-ja.md の「高速化 第18弾」。

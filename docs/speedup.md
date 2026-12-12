@@ -422,3 +422,17 @@ docs/benchmarks.md, "Ninth speedup pass (reverted)".
   (interleaved A/B median). The other 15 programs' instruction counts
   are identical and allocations are unchanged.
 - Full record: docs/benchmarks.md, "Seventeenth speedup pass".
+## Eighteenth speedup pass: direct enter for stashless functions (Issue #78 PR1)
+
+- `call`/`callNum` to a stashless plain function now skip the
+  `vmCall` interface dispatch and the enter dispatch: `vm.callDirect`
+  runs the extracted `enterFuncObject` and the stashless enter
+  inline and resumes at pc 1; `_newCall` does the same for
+  constructors. Instructions: Recursive **-6.93%**, BinaryTrees
+  **-7.31%**, SpectralNorm **-2.43%**, total **-1.22%**, no program
+  worse. Time: BinaryTrees **-5.5%** (interleaved A/B median),
+  Recursive about -1%, SpectralNorm unchanged — the remaining
+  per-call cost is context save/restore and the run loop, so the
+  follow-up stages of Issue #78 (load fusion, direct declaration
+  calls, guarded inlining) are not pursued; see Issue #78.
+- Full record: docs/benchmarks.md, "Eighteenth speedup pass".

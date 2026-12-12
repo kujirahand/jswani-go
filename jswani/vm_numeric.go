@@ -680,8 +680,18 @@ type callNum struct {
 func (c callNum) exec(vm *vm) {
 	n := int(c.numargs)
 	v := vm.stack[vm.sp-n-1]
-	obj := vm.toCallee(v) // panics on a non-callable, exactly like call
 	depth := len(vm.callStack)
+	if o, ok := asObject(v); ok {
+		// Issue #78: the direct path always switches frames, so pushCtx
+		// saves numCapture and _ret performs the capture, exactly as
+		// with vmCall.
+		vm.numCapture = int32(c.tmp) + 1
+		if vm.callDirect(o, n) {
+			return
+		}
+		vm.numCapture = 0
+	}
+	obj := vm.toCallee(v) // panics on a non-callable, exactly like call
 	vm.numCapture = int32(c.tmp) + 1
 	obj.self.vmCall(vm, n)
 	if len(vm.callStack) != depth {

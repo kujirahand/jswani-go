@@ -83,6 +83,11 @@ type Program struct {
 	// may skip the fusedTmp/slotGen swap in pushCtx (Issue #35).
 	noNumSlots bool
 
+	// directEnter is the same object as code[0]. It is set only for
+	// Programs whose code[0] is an *enterFuncStashless, and lets call
+	// instructions run the enter without an extra dispatch (Issue #78).
+	directEnter *enterFuncStashless
+
 	funcName unistring.String
 	src      *file.File
 	srcMap   []srcMapItem
