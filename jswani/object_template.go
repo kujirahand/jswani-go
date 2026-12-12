@@ -160,7 +160,11 @@ func (o *templatedObject) setOwnStr(p unistring.String, v Value, throw bool) boo
 		o.materialiseProto()
 		o.materialisePropNames()
 	}
-	return o.baseObject.setOwnStr(p, v, throw)
+	if o.baseObject.setOwnStr(p, v, throw) {
+		o.invalidateGlobalLoad(p)
+		return true
+	}
+	return false
 }
 
 func (o *templatedObject) setOwnSym(name *Symbol, val Value, throw bool) bool {
@@ -265,6 +269,7 @@ func (o *templatedObject) defineOwnPropertyStr(name unistring.String, descr Prop
 		} else {
 			o.ownSet(name, v)
 		}
+		o.invalidateGlobalLoad(name)
 		return true
 	}
 	return false
@@ -285,8 +290,15 @@ func (o *templatedObject) deleteStr(name unistring.String, throw bool) bool {
 		if _, exists := o.tmpl.props[name]; exists {
 			o.ownSet(name, Value{}) // white hole
 		}
+		o.invalidateGlobalLoad(name)
 	}
 	return true
+}
+
+func (o *templatedObject) _putProp(name unistring.String, value Value, writable, enumerable, configurable bool) Value {
+	prop := o.baseObject._putProp(name, value, writable, enumerable, configurable)
+	o.invalidateGlobalLoad(name)
+	return prop
 }
 
 func (o *templatedObject) deleteSym(s *Symbol, throw bool) bool {

@@ -206,6 +206,7 @@ type regexpLegacyState struct {
 type Runtime struct {
 	global          global
 	globalObject    *Object
+	globalLoads     *globalLoadCache
 	regexpLegacy    regexpLegacyState
 	stringSingleton *stringObject
 	rand            RandSource
@@ -2550,6 +2551,7 @@ func (r *Runtime) GlobalObject() *Object {
 // SetGlobalObject sets the global object to the given object.
 // Note, any existing references to the previous global object will continue to reference that object.
 func (r *Runtime) SetGlobalObject(object *Object) {
+	r.globalLoads = nil
 	r.globalObject = object
 }
 
