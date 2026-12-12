@@ -182,10 +182,25 @@ func (i valueInt) ToNumber() Value {
 	return valIntRaw(int64(i))
 }
 
-// SameAs is the leaf SameValue implementation for ints: true only for an
-// int value with the same int64 payload.
+// SameAs is the leaf SameValue implementation for ints. It must be
+// symmetric with valueFloat.SameAs (Issue #85): a float with the same
+// numeric value is the same value, except that int 0 is +0, so a float
+// -0 is a different SameValue (Map/Set compensate via their +0
+// normalisation in orderedMap, which makes them SameValueZero).
 func (i valueInt) SameAs(other Value) bool {
-	return other.kind() == kindInt && int64(i) == asIntRaw(other)
+	switch kindOf(other) {
+	case kindInt:
+		return int64(i) == asIntRaw(other)
+	case kindFloat:
+		o, _ := asFloat(other)
+		this := float64(i)
+		ret := this == o
+		if ret && this == 0 {
+			ret = !math.Signbit(o)
+		}
+		return ret
+	}
+	return false
 }
 
 func (i valueInt) Equals(other Value) bool {
@@ -237,8 +252,14 @@ func (i valueInt) ExportType() reflect.Type {
 	return reflectTypeInt
 }
 
+// hash must agree with valueFloat.hash for numerically equal values, because
+// Map/Set keys use SameValueZero (Issue #85). Int kind only holds |i| <= 2^53,
+// which float64 represents exactly, so distinct ints keep distinct hashes.
 func (i valueInt) hash(*maphash.Hash) uint64 {
-	return uint64(i)
+	if i == 0 {
+		return 0
+	}
+	return math.Float64bits(float64(i))
 }
 
 func (b valueBool) ToInteger() int64 {
@@ -666,9 +687,14 @@ func (f valueFloat) ExportType() reflect.Type {
 	return reflectTypeFloat
 }
 
+// hash is representation-independent (see valueInt.hash, Issue #85): +0/-0
+// share a hash and all NaN payloads are canonicalized (SameValueZero).
 func (f valueFloat) hash(*maphash.Hash) uint64 {
 	if f == 0 {
 		return 0
+	}
+	if math.IsNaN(float64(f)) {
+		return math.Float64bits(math.NaN())
 	}
 	return math.Float64bits(float64(f))
 }
