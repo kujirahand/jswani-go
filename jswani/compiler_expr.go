@@ -353,7 +353,11 @@ func (e *compiledIdentifierExpr) emitGetter(putOnStack bool) {
 		if b != nil {
 			b.emitGetVar(false, e.c.scope.strict)
 		} else {
-			e.c.emit(loadDynamic{name: e.name, strict: e.c.scope.strict})
+			if enableGlobalLoadCache {
+				e.c.emit(&loadGlobalCached{name: e.name, strict: e.c.scope.strict, slot: globalLoadSlot(e.name)})
+			} else {
+				e.c.emit(loadDynamic{name: e.name, strict: e.c.scope.strict})
+			}
 		}
 		if !putOnStack {
 			e.c.emit(pop)
