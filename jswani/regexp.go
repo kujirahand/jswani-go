@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"sync"
 	"unicode/utf16"
 
 	"github.com/dlclark/regexp2/v2"
@@ -21,6 +22,34 @@ type regexp2MatchCache struct {
 type regexp2Wrapper struct {
 	rx    *regexp2.Regexp
 	cache *regexp2MatchCache
+
+	// groupNames caches the group names (read-only, shared with clones);
+	// nil when the pattern has no named groups.
+	groupNames     []string
+	groupNamesDone bool
+}
+
+// emptyGroupNames is used as result.groups for patterns without named groups
+// so that the per-match names lookup is not repeated.
+var emptyGroupNames = []string{}
+
+func (r *regexp2Wrapper) groupNamesFor(groupCount int) []string {
+	if r.groupNamesDone {
+		return r.groupNames
+	}
+	names := make([]string, groupCount)
+	named := false
+	for i := range groupCount {
+		names[i] = r.rx.GroupNameFromNumber(i)
+		if i > 0 && names[i] != "" {
+			named = true
+		}
+	}
+	if named {
+		r.groupNames = names
+	}
+	r.groupNamesDone = true
+	return r.groupNames
 }
 
 // Not goroutine-safe. Use regexpPattern.clone()
@@ -35,11 +64,6 @@ type regexpPattern struct {
 type regexpResult struct {
 	indexes []int
 	groups  []string
-}
-
-func (result *regexpResult) appendIndexesAndGroup(index1, index2 int, name string) {
-	result.indexes = append(result.indexes, index1, index2)
-	result.groups = append(result.groups, name)
 }
 
 func compileRegexp2(src string, multiline, dotAll, ignoreCase, unicode bool) (*regexp2Wrapper, error) {
@@ -121,19 +145,18 @@ func (r *regexp2Wrapper) findSubmatchIndexUTF16(s String, start int, doCache boo
 		groupCount := match.GroupCount()
 		result = regexpResult{
 			indexes: make([]int, 0, groupCount<<1),
-			groups:  make([]string, 0, groupCount),
 		}
 		for i := range groupCount {
 			// GroupRange avoids materialising Group objects; note that on a
 			// match owned by the runner (see FindRunesMatches) Groups() would
 			// not even report group 0 as captured.
-			name := r.rx.GroupNameFromNumber(i)
 			if startPos, length, ok := match.GroupRange(i); ok {
-				result.appendIndexesAndGroup(startPos, startPos+length, name)
+				result.indexes = append(result.indexes, startPos, startPos+length)
 			} else {
-				result.appendIndexesAndGroup(-1, 0, name)
+				result.indexes = append(result.indexes, -1, 0)
 			}
 		}
+		result.groups = r.groupNamesFor(groupCount)
 		return false
 	})
 	if err != nil {
@@ -181,19 +204,18 @@ func (r *regexp2Wrapper) findSubmatchIndexUnicode(s String, start int, doCache b
 		groupCount := match.GroupCount()
 		result = regexpResult{
 			indexes: make([]int, 0, groupCount<<1),
-			groups:  make([]string, 0, groupCount),
 		}
 		for i := range groupCount {
 			// GroupRange avoids materialising Group objects; note that on a
 			// match owned by the runner (see FindRunesMatches) Groups() would
 			// not even report group 0 as captured.
-			name := r.rx.GroupNameFromNumber(i)
 			if startPos, length, ok := match.GroupRange(i); ok {
-				result.appendIndexesAndGroup(posMap[startPos], posMap[startPos+length], name)
+				result.indexes = append(result.indexes, posMap[startPos], posMap[startPos+length])
 			} else {
-				result.appendIndexesAndGroup(-1, 0, name)
+				result.indexes = append(result.indexes, -1, 0)
 			}
 		}
+		result.groups = r.groupNamesFor(groupCount)
 		return false
 	})
 	if err != nil {
@@ -214,21 +236,64 @@ func (r *regexp2Wrapper) findSubmatchIndexUnicode(s String, start int, doCache b
 	return result
 }
 
+// runeBufPool recycles the []rune conversion buffers used by the
+// find-all paths. A buffer is only borrowed for the duration of one
+// FindRunesMatches call: the callback records indexes, never the runes
+// themselves, and no JavaScript runs while a buffer is borrowed, so
+// reuse cannot change observable behaviour.
+var runeBufPool = sync.Pool{New: func() any { b := make([]rune, 0, 64); return &b }}
+
+// borrowRunes converts s to UTF-16 runes in a pooled buffer and
+// returns the pool handle (to be Put back unchanged — taking the
+// address of a local slice instead would allocate on every call) and
+// the borrowed runes. devirtualizeString flattens every
+// representation (including concat and imported strings) to ASCII or
+// unicode, so the conversion always succeeds.
+func borrowRunes(s String) (*[]rune, []rune) {
+	a, u := devirtualizeString(s)
+	var n int
+	if u != nil {
+		n = len(u) - 1
+	} else {
+		n = len(a)
+	}
+	bp := runeBufPool.Get().(*[]rune)
+	if cap(*bp) < n {
+		*bp = make([]rune, n)
+	}
+	runes := (*bp)[:n]
+	if u == nil {
+		for i := range a {
+			runes[i] = rune(a[i])
+		}
+	} else {
+		for i, ch := range u[1:] {
+			runes[i] = rune(ch)
+		}
+	}
+	return bp, runes
+}
+
 func (r *regexp2Wrapper) findAllSubmatchIndexUTF16(s String, start, limit int, sticky bool) []regexpResult {
-	runes := s.utf16Runes()
+	bp, runes := borrowRunes(s)
+	defer runeBufPool.Put(bp)
 	if limit < 0 {
 		limit = len(runes) + 1
 	}
-	var results []regexpResult
+	est := len(runes)/8 + 2
+	if est > 256 {
+		est = 256
+	}
+	results := make([]regexpResult, 0, est)
+	flat := make([]int, 0, est*2)
 	var names []string
-	var flat []int
 	err := r.rx.FindRunesMatches(runes, start, func(match regexp2.MatchView) bool {
 		var result regexpResult
 		if groupCount := match.GroupCount(); groupCount > 1 {
 			if names == nil {
-				names = make([]string, groupCount)
-				for i := 1; i < groupCount; i++ {
-					names[i] = r.rx.GroupNameFromNumber(i)
+				names = r.groupNamesFor(groupCount)
+				if names == nil {
+					names = emptyGroupNames
 				}
 			}
 			base := len(flat)
@@ -330,16 +395,20 @@ func (r *regexp2Wrapper) findAllSubmatchIndexUnicode(s unicodeString, start, lim
 	if limit < 0 {
 		limit = len(s) + 1
 	}
-	var results []regexpResult
+	est := len(runes)/8 + 2
+	if est > 256 {
+		est = 256
+	}
+	results := make([]regexpResult, 0, est)
+	flat := make([]int, 0, est*2)
 	var names []string
-	var flat []int
 	err := r.rx.FindRunesMatches(runes, mappedStart, func(match regexp2.MatchView) bool {
 		var result regexpResult
 		if groupCount := match.GroupCount(); groupCount > 1 {
 			if names == nil {
-				names = make([]string, groupCount)
-				for i := 1; i < groupCount; i++ {
-					names[i] = r.rx.GroupNameFromNumber(i)
+				names = r.groupNamesFor(groupCount)
+				if names == nil {
+					names = emptyGroupNames
 				}
 			}
 			base := len(flat)
@@ -393,7 +462,9 @@ func (r *regexp2Wrapper) findAllSubmatchIndex(s String, start, limit int, sticky
 
 func (r *regexp2Wrapper) clone() *regexp2Wrapper {
 	return &regexp2Wrapper{
-		rx: r.rx,
+		rx:             r.rx,
+		groupNames:     r.groupNames,
+		groupNamesDone: r.groupNamesDone,
 	}
 }
 
