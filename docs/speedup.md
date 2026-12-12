@@ -465,3 +465,8 @@ docs/benchmarks.md, "Ninth speedup pass (reverted)".
 
 - Added `regBin` / `regCmpJump` / `regIncDec`, which name locals and constants in the instruction. Executed instructions fell **21.7%** in total (Recursive -45.0%, NSieve -37.2%, FannkuchRedux -36.2%) and time **9.4%** (NSieve -34.9%, FannkuchRedux -27.2%, Recursive -24.5%; medians of alternating A/B runs). Cases off the fast path fall through to the original sequence, so semantics are unchanged, as are allocations.
 - Full record: "Twenty-first speedup pass" in docs/benchmarks.md.
+
+## Twenty-second pass: fused loop-end branches (Issue #90)
+
+- `i++` → `jump` → condition is now one instruction. Executed instructions fell **6.5%** in total (NSieve -21.4%, FannkuchRedux -13.7%), but time only **0.9%** (NSieve -5.7%).
+- Full record: "Twenty-second speedup pass" in docs/benchmarks.md.

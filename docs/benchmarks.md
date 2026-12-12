@@ -2094,3 +2094,57 @@ pass. `BenchmarkRegOpsCompile` in package `jswani` compares fusion off and on
 Each fused site costs one instruction allocation. A script that runs even a
 short loop earns it back at run time; code that mostly runs once pays it as
 overhead.
+
+## Twenty-second speedup pass: fused loop-end branches (Issue #90)
+
+The end of a loop iteration, `regIncDec > jump > regCmpJump`, is now one
+instruction.
+
+- A `jump` that leads to a condition (`regCmpJump`) becomes `regLoopJump`,
+  which tests the condition in place. Off the fast path (non-numbers, for
+  instance) it just jumps and the original code handles it.
+- `i++`/`i--` (`regIncDec`) also takes the `jump` that follows it.
+- Rewritten instructions stay where they were, so reaching them from elsewhere
+  behaves as before.
+
+`enableRegOps` turns it off. The differential tests now cover `break`,
+`continue`, nesting and loops whose condition changes type part way. Test262:
+39,244 passed, 0 failed.
+
+### Results
+
+Instruction counts from `-tags jswani_opcount`; times are medians of 5
+alternating A/B runs against main (round 21). allocs/op is effectively
+unchanged.
+
+| Benchmark | instr. before | instr. after | ms/op before | ms/op after |
+|---|---:|---:|---:|---:|
+| ArrayOps | 39.5M | 37.4M (-5.4%) | 472.1 | 469.4 (-0.6%) |
+| AsyncPromise | 12.2M | 11.6M (-4.7%) | 499.5 | 496.5 (-0.6%) |
+| BinaryTrees | 44.5M | 44.5M (-0.0%) | 451.4 | 447.4 (-0.9%) |
+| Closure | 47.1M | 45.4M (-3.6%) | 481.2 | 480.2 (-0.2%) |
+| FannkuchRedux | 73.8M | 63.7M (-13.7%) | 346.0 | 334.9 (-3.2%) |
+| JSON | 10.2M | 9.9M (-2.2%) | 482.1 | 484.1 (+0.4%) |
+| Mandelbrot | 80.1M | 72.2M (-9.9%) | 415.0 | 408.9 (-1.5%) |
+| MapSet | 46.1M | 43.0M (-6.6%) | 480.7 | 474.3 (-1.3%) |
+| NBody | 88.2M | 85.2M (-3.4%) | 480.4 | 470.5 (-2.1%) |
+| NSieve | 67.4M | 53.0M (-21.4%) | 325.2 | 306.7 (-5.7%) |
+| ObjectAccess | 64.4M | 60.9M (-5.4%) | 496.0 | 492.2 (-0.8%) |
+| PartialSums | 69.7M | 69.7M (-0.0%) | 525.4 | 529.7 (+0.8%) |
+| Recursive | 65.6M | 65.6M (-0.0%) | 390.5 | 391.7 (+0.3%) |
+| Sorting | 69.7M | 66.6M (-4.5%) | 460.7 | 452.8 (-1.7%) |
+| SpectralNorm | 94.8M | 89.3M (-5.7%) | 445.9 | 443.6 (-0.5%) |
+| StringConcat | 48.8M | 43.2M (-11.4%) | 458.9 | 451.6 (-1.6%) |
+| StringLarge | 28.2M | 27.1M (-4.1%) | 488.5 | 487.1 (-0.3%) |
+| StringOps | 38.2M | 35.8M (-6.2%) | 493.0 | 490.5 (-0.5%) |
+| StringRegexp | 10.6M | 10.0M (-5.5%) | 530.9 | 531.9 (+0.2%) |
+| **total** | **998.8M** | **933.9M (-6.5%)** | **8,723** | **8,644 (-0.9%)** |
+
+Time fell much less than the instruction count: the removed `jump`s are cheap,
+well-predicted instructions, and the work of the condition remains. Instruction
+counts alone do not predict time. PartialSums executes the same instructions,
+so its +0.8% is taken to be noise.
+
+Compile-time cost (`BenchmarkRegOpsCompile`, fusion off → on, rounds 21 and 22
+together): a short script via `RunString` 7.10 → 7.11 µs, allocs 203 → 208;
+compiling all 19 programs 1.21 → 1.28 ms (+6.5%), allocs 28,811 → 29,358.
