@@ -480,3 +480,8 @@ docs/benchmarks.md, "Ninth speedup pass (reverted)".
 
 - Fusing the call preamble and specialising int-constant branches, among others: Recursive **-15.2%**, total -1.4%.
 - Full record: "Twenty-fourth speedup pass" in docs/benchmarks.md.
+
+## Twenty-fifth pass: array element reads and writes (Issue #90)
+
+- Preallocating `new Array(n)`, a fast path for element stores, and element reads and writes with register operands: FannkuchRedux **-16.7%**, NSieve -7.6% (allocation 181.9 MB → 36.5 MB/op).
+- Full record: "Twenty-fifth speedup pass" in docs/benchmarks.md.

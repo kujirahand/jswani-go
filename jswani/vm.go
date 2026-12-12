@@ -2490,6 +2490,12 @@ type _setElem struct{}
 var setElem _setElem
 
 func (_setElem) exec(vm *vm) {
+	if setElemFast(vm) {
+		vm.sp -= 2
+		vm.stack[vm.sp-1] = vm.stack[vm.sp+1]
+		vm.pc++
+		return
+	}
 	obj := vm.stack[vm.sp-3].ToObject(vm.r)
 	propName := toPropertyKey(vm.stack[vm.sp-2])
 	val := vm.stack[vm.sp-1]
@@ -2571,6 +2577,11 @@ type _setElemP struct{}
 var setElemP _setElemP
 
 func (_setElemP) exec(vm *vm) {
+	if setElemFast(vm) {
+		vm.sp -= 3
+		vm.pc++
+		return
+	}
 	obj := vm.stack[vm.sp-3].ToObject(vm.r)
 	propName := toPropertyKey(vm.stack[vm.sp-2])
 	val := vm.stack[vm.sp-1]
@@ -2590,6 +2601,12 @@ type _setElemStrict struct{}
 var setElemStrict _setElemStrict
 
 func (_setElemStrict) exec(vm *vm) {
+	if setElemFast(vm) {
+		vm.sp -= 2
+		vm.stack[vm.sp-1] = vm.stack[vm.sp+1]
+		vm.pc++
+		return
+	}
 	propName := toPropertyKey(vm.stack[vm.sp-2])
 	receiver := vm.stack[vm.sp-3]
 	val := vm.stack[vm.sp-1]
@@ -2656,6 +2673,11 @@ type _setElemStrictP struct{}
 var setElemStrictP _setElemStrictP
 
 func (_setElemStrictP) exec(vm *vm) {
+	if setElemFast(vm) {
+		vm.sp -= 3
+		vm.pc++
+		return
+	}
 	propName := toPropertyKey(vm.stack[vm.sp-2])
 	receiver := vm.stack[vm.sp-3]
 	val := vm.stack[vm.sp-1]
@@ -3595,6 +3617,27 @@ func loadLocalSlot(vm *vm, ref localSlotRef) (Value, bool) {
 // plain data value (not a hole and not an accessor / non-writable
 // property, which are stored as valueProperty). Such an own element
 // shadows the prototype chain and needs no receiver handling.
+// enableSetElemFast lets the element stores try the dense-array path before
+// ToObject and toPropertyKey (Issue #90 round 25).
+var enableSetElemFast = true
+
+// setElemFast stores `obj[i] = v` (stack: obj, i, v) when obj is a plain
+// array and i an int index of an existing data element. For an object
+// receiver and an int key, ToObject and toPropertyKey return their
+// operand unchanged and have no side effects, so skipping them changes
+// nothing observable. The caller pops the operands.
+func setElemFast(vm *vm) bool {
+	if !enableSetElemFast {
+		return false
+	}
+	arr, i, ok := plainArrayElem(vm.stack[vm.sp-3], vm.stack[vm.sp-2])
+	if !ok {
+		return false
+	}
+	arr.values[i] = vm.stack[vm.sp-1]
+	return true
+}
+
 func plainArrayElem(recv, idx Value) (*arrayObject, int, bool) {
 	obj, ok := asObject(recv)
 	if !ok {

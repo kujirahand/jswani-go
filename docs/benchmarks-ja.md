@@ -1672,3 +1672,31 @@ main（`89dc965`）との交互 A/B 5回の中央値（ms/op、`-benchtime=3x`�
 | total (19) | 8,356 | 8,235 (-1.4%) |
 
 Test262 は PASS 39,244 / FAIL 0。
+
+## 高速化 第25弾: 配列要素の読み書き（Issue #90）
+
+- `new Array(n)` は、n が 100,000 以下なら最初から n 個の穴を確保する（`enableArrayPrealloc`）。これまでは長さだけを設定し、埋めるたびに倍々で確保とコピーをしていた。上限は V8 が同じ判断に使う値（`kInitialMaxFastElementArray`）。
+  - NSieve の割り当ては **181.9MB → 36.5MB/op**、2,139 → 314 allocs/op になった（quickjs は 36.5MB、302 allocs）。
+- 要素の書き込み（`_setElem`、`_setElemP`、`_setElemStrict`、`_setElemStrictP`）は、密な配列の既存要素への整数添字の書き込みを、`ToObject` と `toPropertyKey` より先に試す（`enableSetElemFast`）。受け手がオブジェクトで添字が整数なら、この2つは何もしないので、観測できる違いはない。
+- 配列、添字、値がレジスタオペランドで書ける要素の読み書きを1命令にした（`regGetElem`、`regSetElem`、`enableRegElem`）。添字は `k - i` のような2項の算術でもよい。速い経路から外れたら、置き換えた最初の命令をそのまま実行する。
+
+main（`e5cc60e`）との交互 A/B 5回の中央値（ms/op、`-benchtime=3x`、Apple Silicon）。
+
+| ベンチ | 前 | 後 |
+|---|---:|---:|
+| FannkuchRedux | 328.6 | 273.9 (-16.7%) |
+| NSieve | 312.4 | 288.6 (-7.6%) |
+| Sorting | 444.5 | 432.8 (-2.6%) |
+| ArrayOps | 462.7 | 454.8 (-1.7%) |
+| total (19) | 8,173 | 8,059 (-1.4%) |
+
+同じ回で PartialSums +2.7%、Recursive +2.3%、Mandelbrot +2.2% と出た。そこで、同じコードで3つのスイッチだけを切り替えたビルド同士で比べ直した。PartialSums +1.0%、Recursive -0.5%、Mandelbrot は15回で +0.3% だった。これらは配列を使わない（または変更した経路を通らない）ので、コード配置による揺れと判断した。
+
+コンパイル時のコスト（`BenchmarkRegOpsCompile`、5回の中央値）: 7.22 → 7.53 µs、15,064 → 15,512 B、206 → 212 allocs。
+
+テスト:
+- `TestArrayElemDifferential`（3つのスイッチの有効/無効で 122 本のスクリプトの結果が一致する）
+- `TestArrayElemEmitted`
+- `TestArrayPrealloc`
+
+4種類のわざと入れたバグ（穴への書き込み、添字の演算子の取り違え、`setElemFast` の穴の扱い、`objCount`）をすべて検出した。Test262 は PASS 39,244 / FAIL 0。

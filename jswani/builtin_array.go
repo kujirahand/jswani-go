@@ -35,6 +35,25 @@ func setArrayLength(a *arrayObject, l int64) *arrayObject {
 	return a
 }
 
+// enableArrayPrealloc and arrayPreallocMax: `new Array(n)` for a moderate
+// n allocates its n holes up front, so filling it does not grow the
+// backing slice by repeated doubling and copying (Issue #90 round 25).
+// Holes are empty Values, as elsewhere in arrayObject.values; objCount
+// stays 0 until elements are written. The limit is V8's for the same
+// decision (kInitialMaxFastElementArray), so a huge length still starts
+// empty and may become sparse.
+var enableArrayPrealloc = true
+
+const arrayPreallocMax = 100000
+
+// newArrayOfLength is setArrayLength for a fresh, empty array.
+func newArrayOfLength(a *arrayObject, l int64) *arrayObject {
+	if enableArrayPrealloc && l > 0 && l <= arrayPreallocMax && len(a.values) == 0 {
+		a.values = make([]Value, l)
+	}
+	return setArrayLength(a, l)
+}
+
 func arraySpeciesCreate(obj *Object, size int64) *Object {
 	if isArray(obj) {
 		v := obj.self.getStr("constructor", Value{})
@@ -77,7 +96,7 @@ func (r *Runtime) builtin_newArray(args []Value, proto *Object) *Object {
 	l := len(args)
 	if l == 1 {
 		if al, ok := asInt(args[0]); ok {
-			return setArrayLength(r.newArray(proto), al).val
+			return newArrayOfLength(r.newArray(proto), al).val
 		} else if f, ok := asFloat(args[0]); ok {
 			al := int64(f)
 			if float64(al) == f {
