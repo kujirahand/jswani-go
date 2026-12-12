@@ -10,15 +10,25 @@ import (
 	"testing"
 )
 
-// This test is a ratchet for the value-representation migration (issue #37).
-// It scans the non-test sources of this package and fails when comparison
-// patterns that the stage-1 predicates (isUndefinedValue, isNullValue,
-// identical, isFloatZeroValue, ...) replaced reappear.
+// This test is the permanent guard set for the value-representation
+// migration (issue #37, completed at stage 7). It scans the non-test
+// sources of this package and fails when comparison patterns that the
+// stage-1 predicates (isUndefinedValue, isNullValue, identical,
+// isFloatZeroValue, ...) replaced reappear.
 //
 // The scan is line-based: parenthesized, comment-separated or multi-line
 // comparisons are not detected. The authoritative completeness check for
 // stage 2 was a type-aware (go/types) audit run when the stage landed; this
 // test is a ratchet against regressions in the common forms.
+//
+// Final form (stage 7): the guards that remain are the ones whose
+// invariants are not enforced by the compiler — the sentinel and marker
+// comparison pins below, and the representation-assertion cap
+// (maxValueAssertions, tightened to the actual count when the migration
+// completed). The stage-2 nil-comparison cap was removed at stage 7: since
+// stage 6, Value is an incomparable struct, so a `value == nil` comparison
+// no longer compiles at all, and the cap was counting ordinary Go nil
+// checks (1,334 of them at removal time) unrelated to Value.
 
 const (
 	sentinelNames = `_undefined|_null|_negativeZero|_NaN|valueTrue|valueFalse|_positiveZero|_positiveInf|_negativeInf`
@@ -30,13 +40,6 @@ var (
 	reMarker   = regexp.MustCompile(`(?:[=!]=\s*(?:` + markerNames + `)\b)|(?:\b(?:` + markerNames + `)\s*[=!]=)`)
 	reNil      = regexp.MustCompile(`(?:[=!]=\s*nil\b)|(?:\bnil\s*[=!]=)`)
 )
-
-// maxNilComparisons caps the number of `== nil` / `!= nil` occurrences in the
-// non-test sources. It is a monotonic ratchet: stage 2 of issue #37 replaced
-// all Value nil comparisons with isEmptyValue. The remaining count is ordinary
-// Go nil checks plus the predicate implementations in value_kind.go. The cap
-// must never be raised.
-const maxNilComparisons = 1350
 
 // maxMixedSentinelLines caps the lines that compare against a sentinel AND
 // against nil in the same expression (e.g. `x != nil && x != _undefined`).
@@ -159,22 +162,6 @@ func TestReprGuardMarkerComparisons(t *testing.T) {
 	}
 }
 
-func TestReprGuardNilComparisonCap(t *testing.T) {
-	total := 0
-	var hits []guardHit
-	scanSources(t, func(file string, n int, line string) {
-		if c := len(reNil.FindAllString(line, -1)); c > 0 {
-			total += c
-			hits = append(hits, guardHit{file, n, line})
-		}
-	})
-	if total > maxNilComparisons {
-		t.Errorf("%d `== nil` / `!= nil` comparisons in non-test sources, cap is %d. "+
-			"The cap only ever goes down (stage 2b of issue #37); use isEmptyValue for Value operands. Last matches:\n  %s",
-			total, maxNilComparisons, joinHits(hits[max(0, len(hits)-10):]))
-	}
-}
-
 func joinHits(hs []guardHit) string {
 	parts := make([]string, len(hs))
 	for i, h := range hs {
@@ -183,17 +170,25 @@ func joinHits(hs []guardHit) string {
 	return strings.Join(parts, "\n  ")
 }
 
-// Stage 3 of issue #37 replaces type switches and type assertions on Value
+// Stage 3 of issue #37 replaced type switches and type assertions on Value
 // with the stage-1 accessors (asObject, asInt, asFloat, asString, asProp,
 // asBigInt, asSymbol, asBool) and kindOf. reValueAssert matches the assertion
 // spellings that operate on representation types. This is a line-based
 // ratchet like the stage-2 guards above: it counts every spelling in the
 // non-test sources (including the accessors' own bodies in value_kind.go and
-// the stage-5 files vm.go / vm_numeric.go) and caps the total. The cap is
-// monotonic: each stage-3 PR lowers it, and it must never be raised.
+// the stage-5 files vm.go / vm_numeric.go) and caps the total.
+//
+// Final form (stage 7): the cap is a permanent guard, set to the actual
+// count (79) when the migration completed. Most of the remaining spellings
+// are compiler type switches over AST nodes and instruction types, which
+// never operated on the Value representation (the pattern over-matches
+// `.(type)`); the Value-related remainder is the accessor bodies, the
+// Object-impl switches, and the deliberate residuals recorded in
+// docs/value-representation.md. The cap must never be raised; a new
+// Value-related spelling needs an accessor or a recorded reason instead.
 var reValueAssert = regexp.MustCompile(`\.\((?:type|\*?Object|valueInt|valueFloat|\*?valueProperty|\*?valueBigInt|\*?Symbol|valueBool|String|valueUndefined|valueNull|asciiString|unicodeString|\*?concatString|\*?importedString|\*?mappedProperty|\*?yieldMarker|valueUnresolved)\)`)
 
-const maxValueAssertions = 144
+const maxValueAssertions = 79
 
 func TestReprGuardValueAssertions(t *testing.T) {
 	total := 0

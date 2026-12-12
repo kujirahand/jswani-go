@@ -7,9 +7,11 @@ import (
 
 // Numeric expression mode instructions (Issue #21, PR-0).
 //
-// These instructions operate on vm.fusedTmp slots, which hold values in
-// tagged form (fusedTmpVal): either an unboxed float64 or an ordinary
-// Value. They are not emitted by the compiler yet; PR-1 wires them up.
+// These instructions operate on vm.fusedTmp slots, which hold plain
+// Values. Numeric values are kept in raw float form (valFloatRaw, never
+// normalized to int-kind) via numericTmp; tmpValue converts a slot back
+// to a normalized Value. They are not emitted by the compiler yet; PR-1
+// wires them up.
 //
 // pc handling follows the fused instructions: setFusedTmp advances
 // vm.pc, and instructions that only push a result advance it themselves.
@@ -24,17 +26,24 @@ const (
 	nCmpGE
 )
 
-// numericTmp tags a Value for storage in a fusedTmp slot: valueInt and
-// valueFloat become unboxed floats, everything else is kept as a Value.
-// No conversion (ToNumber/valueOf) is performed.
-func numericTmp(v Value) fusedTmpVal {
+// numericTmp prepares a Value for storage in a fusedTmp slot: int-kind
+// values become raw float-kind Values (valFloatRaw), float-kind values are
+// kept as they are, and everything else is kept unchanged. No conversion
+// (ToNumber/valueOf) is performed.
+func numericTmp(v Value) Value {
 	if i, ok := asInt(v); ok {
-		return fusedTmpVal{f: float64(i), isFloat: true}
+		return valFloatRaw(float64(i))
 	}
+	return v
+}
+
+// tmpValue returns a fusedTmp slot as a normalized Value: a raw float
+// becomes int-kind when integral, any other Value is returned as is.
+func tmpValue(v Value) Value {
 	if f, ok := asFloat(v); ok {
-		return fusedTmpVal{f: f, isFloat: true}
+		return floatToValue(f)
 	}
-	return fusedTmpVal{v: v}
+	return v
 }
 
 type _toNum struct {
@@ -51,7 +60,7 @@ type _nConst struct {
 }
 
 func (t _nConst) exec(vm *vm) {
-	vm.setFusedTmp(t.idx, fusedTmpVal{f: t.f, isFloat: true})
+	vm.setFusedTmp(t.idx, valFloatRaw(t.f))
 }
 
 func (vm *vm) numericBinary(idx uint32, op byte) {
@@ -59,34 +68,36 @@ func (vm *vm) numericBinary(idx uint32, op byte) {
 	vm.setFusedTmp(idx, res)
 }
 
-// numericBinaryVals computes a binary arithmetic operation on tagged
+// numericBinaryVals computes a binary arithmetic operation on slot-form
 // operands. It is shared by numericBinary and the fused _nOp3.
-func (vm *vm) numericBinaryVals(left, right fusedTmpVal, op byte) fusedTmpVal {
-	if left.isFloat && right.isFloat {
+func (vm *vm) numericBinaryVals(left, right Value, op byte) Value {
+	lf, lok := asFloat(left)
+	rf, rok := asFloat(right)
+	if lok && rok {
 		var f float64
 		switch op {
 		case '+':
-			f = left.f + right.f
+			f = lf + rf
 		case '-':
-			f = left.f - right.f
+			f = lf - rf
 		case '*':
-			f = left.f * right.f
+			f = lf * rf
 		case '/':
-			f = left.f / right.f
+			f = lf / rf
 		}
-		return fusedTmpVal{f: f, isFloat: true}
+		return valFloatRaw(f)
 	}
 
 	var v Value
 	switch op {
 	case '+':
-		v = addValues(left.value(), right.value())
+		v = addValues(tmpValue(left), tmpValue(right))
 	case '-':
-		v = subValues(left.value(), right.value())
+		v = subValues(tmpValue(left), tmpValue(right))
 	case '*':
-		v = mulValues(left.value(), right.value())
+		v = mulValues(tmpValue(left), tmpValue(right))
 	case '/':
-		v = vm.divValues(left.value(), right.value())
+		v = vm.divValues(tmpValue(left), tmpValue(right))
 	}
 	return numericTmp(v)
 }
@@ -205,12 +216,12 @@ func (t _nNeg) exec(vm *vm) {
 	vm.setFusedTmp(t.idx, numericNegVal(vm.fusedTmp[t.idx]))
 }
 
-// numericNegVal negates a tagged operand.
-func numericNegVal(v fusedTmpVal) fusedTmpVal {
-	if v.isFloat {
-		return fusedTmpVal{f: -v.f, isFloat: true}
+// numericNegVal negates a slot-form operand.
+func numericNegVal(v Value) Value {
+	if f, ok := asFloat(v); ok {
+		return valFloatRaw(-f)
 	}
-	return numericTmp(negValue(v.value()))
+	return numericTmp(negValue(tmpValue(v)))
 }
 
 type _nPlus struct {
@@ -219,19 +230,19 @@ type _nPlus struct {
 
 func (t _nPlus) exec(vm *vm) {
 	v := vm.fusedTmp[t.idx]
-	if v.isFloat {
+	if _, ok := asFloat(v); ok {
 		vm.pc++
 		return
 	}
 	vm.setFusedTmp(t.idx, numericPlusVal(v))
 }
 
-// numericPlusVal applies unary plus to a tagged operand.
-func numericPlusVal(v fusedTmpVal) fusedTmpVal {
-	if v.isFloat {
+// numericPlusVal applies unary plus to a slot-form operand.
+func numericPlusVal(v Value) Value {
+	if _, ok := asFloat(v); ok {
 		return v
 	}
-	return numericTmp(v.value().ToNumber())
+	return numericTmp(v.ToNumber())
 }
 
 // numericLess mirrors _op_lt: operands are converted with
@@ -261,22 +272,24 @@ func (t _nCmp) exec(vm *vm) {
 	vm.pc++
 }
 
-// numericCmpVals evaluates a relational operator on tagged operands.
-func numericCmpVals(left, right fusedTmpVal, op nCmpOp) bool {
+// numericCmpVals evaluates a relational operator on slot-form operands.
+func numericCmpVals(left, right Value, op nCmpOp) bool {
 	var result bool
-	if left.isFloat && right.isFloat {
+	lf, lok := asFloat(left)
+	rf, rok := asFloat(right)
+	if lok && rok {
 		switch op {
 		case nCmpLT:
-			result = left.f < right.f
+			result = lf < rf
 		case nCmpLE:
-			result = left.f <= right.f
+			result = lf <= rf
 		case nCmpGT:
-			result = left.f > right.f
+			result = lf > rf
 		case nCmpGE:
-			result = left.f >= right.f
+			result = lf >= rf
 		}
 	} else {
-		a, b := left.value(), right.value()
+		a, b := tmpValue(left), tmpValue(right)
 		switch op {
 		case nCmpLT:
 			result, _ = numericLess(a, b)
@@ -300,7 +313,7 @@ type _nBox struct {
 }
 
 func (t _nBox) exec(vm *vm) {
-	vm.push(vm.fusedTmp[t.idx].value())
+	vm.push(tmpValue(vm.fusedTmp[t.idx]))
 	vm.pc++
 }
 
@@ -336,7 +349,7 @@ type loadSlotBoxed struct {
 }
 
 func (l loadSlotBoxed) exec(vm *vm) {
-	vm.push(vm.numSlot(l.abs).value())
+	vm.push(tmpValue(vm.numSlot(l.abs)))
 	vm.pc++
 }
 
@@ -376,7 +389,7 @@ func (s storeNumSlot) exec(vm *vm) {
 	v := vm.fusedTmp[s.tmp]
 	vm.setNumSlot(s.abs, v)
 	if !s.pop {
-		vm.push(v.value())
+		vm.push(tmpValue(v))
 	}
 }
 
@@ -408,7 +421,7 @@ type storeNumStack struct {
 }
 
 func (s storeNumStack) exec(vm *vm) {
-	v := vm.fusedTmp[s.tmp].value()
+	v := tmpValue(vm.fusedTmp[s.tmp])
 	vm.stack[vm.sb+vm.args+s.idx] = v
 	vm.pc++
 	if !s.pop {
@@ -423,7 +436,7 @@ type storeNumStack1 struct {
 }
 
 func (s storeNumStack1) exec(vm *vm) {
-	v := vm.fusedTmp[s.tmp].value()
+	v := tmpValue(vm.fusedTmp[s.tmp])
 	vm.stack[vm.sb+s.idx] = v
 	vm.pc++
 	if !s.pop {
@@ -462,7 +475,7 @@ func (s storeNumStash) exec(vm *vm) {
 	for i := 0; i < level; i++ {
 		stash = stash.outer
 	}
-	v := vm.fusedTmp[s.tmp].value()
+	v := tmpValue(vm.fusedTmp[s.tmp])
 	stash.initByIdx(idx, v)
 	vm.pc++
 	if !s.pop {
@@ -481,7 +494,7 @@ const (
 	nSrcSlot byte = 1 // numeric slot absolute index
 )
 
-func (vm *vm) numericSrc(kind byte, idx uint32) fusedTmpVal {
+func (vm *vm) numericSrc(kind byte, idx uint32) Value {
 	if kind == nSrcSlot {
 		return vm.numSlot(idx)
 	}
@@ -502,7 +515,7 @@ type _nOp3 struct {
 
 func (t _nOp3) exec(vm *vm) {
 	a := vm.numericSrc(t.aKind, t.aIdx)
-	var res fusedTmpVal
+	var res Value
 	switch t.op {
 	case 'n':
 		res = numericNegVal(a)
@@ -514,7 +527,7 @@ func (t _nOp3) exec(vm *vm) {
 	if t.store >= 0 {
 		vm.setNumSlot(uint32(t.store), res)
 		if t.push {
-			vm.push(res.value())
+			vm.push(tmpValue(res))
 		}
 	} else {
 		vm.setFusedTmp(t.dst, res)

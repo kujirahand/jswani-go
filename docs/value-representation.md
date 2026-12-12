@@ -4,8 +4,10 @@
 
 Design record for moving the `Value` representation from an interface to a
 tagged fixed-size representation, to eliminate boxing allocations and
-indirection (Issue #37). Status: design only; no engine code has been
-changed.
+indirection (Issue #37). Status: **implemented** — the flip landed at
+stage 6 (§10) and the stage-7 cleanup (§11) completes the migration.
+Consumers of the library should read the
+[migration guide](value-migration.md) instead of this design record.
 
 - Target: jswani-go main `4dd2955` (Go 1.26.0)
 - Hard constraint: **never hold a pointer in a form invisible to the Go GC**
@@ -454,23 +456,25 @@ is expected to work unchanged.
 
 ## 9. Open items and decisions needed
 
-Decisions needed from the maintainers:
+Decisions needed from the maintainers (both taken on 2026-12-12):
 
 - **(D1)** Whether to accept the public API incompatibility (§8).
-  asagao-browser will need to follow.
+  asagao-browser will need to follow. **Decided: accept.**
 - **(D2)** Whether `unsafe` may be used, localized to `value_repr.go`. If
-  not, use 2-C (24B).
+  not, use 2-C (24B). **Decided: 2-E, `unsafe` localized.**
 
 Stages 1–5 do not depend on the layout (they only rewrite call sites to go
 through an abstract API).
 
-Unmeasured or undecided:
+Unmeasured or undecided at design time (all resolved since):
 
-- The number of implicit conversions (to be fixed by the stage-0 shadow
-  compile)
-- How much each benchmark's allocations will drop (to be measured in stage 6)
-- Names of the new public API methods (`IsZero`, `AsObject`, `Val`, ...)
-- Whether to simplify `fusedTmpVal` in stage 7
+- The number of implicit conversions (fixed by the stage-0 shadow
+  compile: 1,427 in the final audit definition)
+- How much each benchmark's allocations will drop (measured in stage 6:
+  total allocations -73.2%)
+- Names of the new public API methods (fixed as `IsZero`, `AsObject`,
+  `AsString`, `Val`)
+- Whether to simplify `fusedTmpVal` in stage 7 (done: §11)
 
 ## 10. Stage 6 result: the flip (implemented)
 
@@ -523,7 +527,75 @@ int payload, kind() anchor decoding, zero-value String(),
 the mapped-property flag, the yield-marker anchor exclusion)
 were all killed by the existing tests.
 
-Remaining: stage 7 (cleanups, e.g. `fusedTmpVal` simplification
+Remaining at the time: stage 7 (cleanups, e.g. `fusedTmpVal` simplification
 and this document's migration notes) and the asagao-browser
 follow-up to the D1 API changes (measured at 62 files and
-several hundred call sites).
+several hundred call sites). Stage 7 is recorded in §11; the
+asagao-browser follow-up remains, outside this issue's engine work.
+
+## 11. Stage 7 result: cleanup (implemented)
+
+- **`fusedTmpVal` simplification: done.** The 32-byte
+  `{float64, Value, bool}` tag that the numeric fused instructions
+  (issues #21/#52) kept in `vm.fusedTmp` duplicated what the 2-E
+  `Value` already expresses: an unboxed float is a float-kind
+  `Value`. The slots (and the numeric local slots that share the
+  array) now hold plain `Value`s; numeric values stay in raw float
+  form via `valFloatRaw` / `numericTmp`, and `tmpValue` normalizes
+  exactly where the old `fusedTmpVal.value()` was applied. Slot
+  size halves (32 -> 16 bytes). Measured effect (details in
+  docs/benchmarks.md): total allocations unchanged
+  (3,844,207 -> 3,844,215), total time within shared-VM noise
+  (goja ratio x1.42 -> x1.49 in the same pair of runs), and the
+  numeric benchmarks flat to better in a targeted back-to-back
+  run. One subtlety, verified against the code and in review:
+  a float-kind result stored by the generic `_mulToTmp` path can
+  now take the `tmpAddSub` float fast path, where the old tag
+  forced the generic path. `numericFloat` is a pure kind check
+  (no coercion, no side effects) and the generic operators agree
+  on every operand class, including the BigInt-mix panic, so the
+  behaviour is unchanged.
+- **Migration guide**: docs/value-migration.md (and the Japanese
+  counterpart) collects the consumer-facing conversions
+  (`IsZero`, `AsObject`, `AsString`, `Val`, zero-value semantics,
+  the `ToValue` specifics of §10).
+- **Residual inventory** (items recorded as "re-examine later"
+  during stages 2-6):
+  - Resolved at stage 6: the builtin_json stringify final switch
+    (now a kind switch; the stage-3 allocs regression came from
+    returning a `String` interface across a function boundary and
+    no longer applies), the `asString` sites in `addValues` /
+    `cmp` (stage 5a had rolled them back because the old
+    `asString` flattened concat strings; the stage-6 one does
+    not), the `toCallee` unresolved distinction (kind +
+    `isMemberUnresolved`), the stage-5b "no constructor" items
+    (now the explicit raw constructors `valIntRaw` /
+    `valFloatRaw`), and the `intCache` (deleted).
+  - Kept, reasons re-confirmed: the `object_gomap_reflect.go`
+    pass-through now spells `valIntRaw` explicitly — normalizing
+    constructors would still round Go map keys above 2^53 and
+    change which entry is hit (pinned by
+    `TestStage4GoMapReflectHugeValueIntKey`); the two
+    `yieldEmpty` pointer comparisons pinned in the guard — a
+    yieldMarker is a null-kind `Value` carrying a pointer, so
+    kind-based `identical()` would equate every null with it;
+    the `valueFloat.SameAs` sign check that stage-0 mutation
+    testing found unreachable (+0 is normalized to int-kind
+    before `SameAs` can see a float/float pair) stays as a
+    defensive leaf implementation behind the dispatch layer.
+- **Guard final form** (`jswani/repr_guard_test.go`): the
+  sentinel- and marker-comparison pins stay as permanent guards.
+  `maxValueAssertions` was tightened from 144 to the actual
+  count, 79 (most remaining spellings are compiler type switches
+  over AST / instruction types that never operated on `Value`).
+  The stage-2 nil-comparison cap was removed: since the flip,
+  `Value` is an incomparable struct, so a `value == nil`
+  comparison is a compile error — strictly stronger than the
+  cap — and the cap was counting 1,334 ordinary Go nil checks
+  unrelated to `Value`.
+- Verification: full suite passes, Test262 PASS 39,243 /
+  FAIL 0 (counted), `-race` (checkptr) and
+  `-tags jswani_reprcheck` pass. Mutation testing: 5 mutants,
+  all killed; one survivor (the `_mulToTmp` float product) led
+  to a new safety-net test (`jswani/tests/stage7_safety_test.go`)
+  that now kills it. Codex Sol review: no correctness issues.

@@ -4,7 +4,9 @@
 
 `Value` の表現を interface からタグ付き固定長表現へ移し、ボックス化に
 よるアロケーションと間接参照を無くすための設計記録です（Issue #37）。
-状態は設計のみで、エンジン本体のコードは変更していません。
+状態: **実施済み** — 反転は段階6で完了し（§10）、段階7の後片付け
+（§11）で移行は完了しました。ライブラリの利用者は、本書ではなく
+[移行ガイド](value-migration-ja.md) を参照してください。
 
 - 対象: jswani-go main `4dd2955`（Go 1.26.0）
 - 硬い制約: **Go の GC から見えない形でポインタを持たない**
@@ -420,21 +422,21 @@ PR を1本入れる。
 
 ## 9. 未確定事項と判断が必要な点
 
-メンテナの判断が必要な点:
+メンテナの判断が必要な点（いずれも2026-12-12に決定済み）:
 
 - **(D1)** 公開 API の非互換（§8）を受け入れるか。asagao-browser 側の追従が
-  必要になる。
+  必要になる。**決定: 受け入れる。**
 - **(D2)** `unsafe` を `value_repr.go` に局所化して使ってよいか。だめなら
-  2-C（24B）。
+  2-C（24B）。**決定: 2-E（unsafe は局所化）。**
 
 段階1〜5はレイアウトに依存しない（抽象 API 経由に書き換えるだけ）。
 
-未計測・未確定の事項:
+未計測・未確定だった事項（いずれも解決済み）:
 
-- 暗黙変換の件数（段階0の影武者コンパイルで確定する）
-- 各ベンチマークで確保がどれだけ減るか（段階6で実測する）
-- 公開 API での新しいメソッドの名前（`IsZero`、`AsObject`、`Val` など）
-- 段階7で `fusedTmpVal` を単純化するかどうか
+- 暗黙変換の件数（段階0の影武者コンパイルで確定。最終の監査定義では1,427件）
+- 各ベンチマークで確保がどれだけ減るか（段階6で実測。合計 allocs -73.2%）
+- 公開 API での新しいメソッドの名前（`IsZero`、`AsObject`、`AsString`、`Val` で確定）
+- 段階7で `fusedTmpVal` を単純化するかどうか（実施した: §11）
 
 ## 10. 段階6の結果: 反転（実施済み）
 
@@ -449,4 +451,14 @@ PR を1本入れる。
 
 結果（詳細は docs/benchmarks-ja.md）: 合計時間 2761.35 → 2374.33 ms/op（-14.0%）、合計 allocs 14,360,601 → 3,844,207 ops（-73.2%）。悪化したベンチマークはない。Test262 は PASS 39,243 / FAIL 0 を維持。全テスト、`-race`（checkptr）、`-tags jswani_reprcheck` が合格。ミューテーションテスト: 表現層の mutant 8件（文字列長の詰め込み、identical()、undefined アンカー、int ペイロード、kind() のアンカーデコード、ゼロ値の String()、mapped プロパティのフラグ、yield マーカーのアンカー除外）はすべて既存テストで検出された。
 
-残件: 段階7（後片付け。例: `fusedTmpVal` の単純化と本書の移行ノート）と、D1 の API 変更への asagao-browser 側の追従（62ファイル・数百か所と実測済み）。
+当時の残件: 段階7（後片付け。例: `fusedTmpVal` の単純化と本書の移行ノート）と、D1 の API 変更への asagao-browser 側の追従（62ファイル・数百か所と実測済み）。段階7は §11 に記録した。asagao-browser 側の追従は本 Issue のエンジン側作業の範囲外として残っている。
+
+## 11. 段階7の結果: 後片付け（実施済み）
+
+- **`fusedTmpVal` の単純化: 実施した。** 数値融合命令（Issue #21/#52）が `vm.fusedTmp` に保持していた32バイトの `{float64, Value, bool}` タグは、2-E の `Value` が既に表現できるものの重複だった。非ボックスの float は float 種の `Value` そのものである。スロット（および配列を共有する数値ローカルスロット）は素の `Value` を保持するようになり、数値は `valFloatRaw` / `numericTmp` で raw float 形式のまま保持し、旧来 `fusedTmpVal.value()` が適用されていた地点でのみ `tmpValue` で正規化する。スロットのサイズは半分になる（32 → 16バイト）。実測（詳細は docs/benchmarks-ja.md）: 合計 allocs は不変（3,844,207 → 3,844,215）、合計時間は共有VMのノイズ範囲（同じ2回の実行で goja 比 x1.42 → x1.49）、数値系ベンチマークは個別 A/B で横ばい〜改善。注意点として実コードとレビューで確認した点: 汎用 `_mulToTmp` 経路が格納した float 種の結果は、新表現では `tmpAddSub` の float fast path に入りうる（旧タグでは汎用経路に固定されていた）。`numericFloat` は副作用のない純粋な kind 判定であり、汎用演算子とは全オペランド種で結果が一致する（BigInt 混在のパニックを含む）ため、振る舞いは変わらない。
+- **移行ガイド**: docs/value-migration-ja.md（および英語版）に、利用側の書き換え（`IsZero`、`AsObject`、`AsString`、`Val`、ゼロ値の意味、§10 の `ToValue` 固有事項）をまとめた。
+- **残置事項の棚卸し**（段階2〜6で「後で再検討」と記録されたもの）:
+  - 段階6で解消済み: builtin_json の stringify 最終スイッチ（kind スイッチ化。段階3の allocs 悪化は `String` interface を関数境界で返していたためで、もう当てはまらない）、`addValues` / `cmp` の `asString` 箇所（段階5a で差し戻したのは旧 `asString` が concat 文字列を平坦化していたためで、段階6のものは平坦化しない）、`toCallee` の unresolved 区別（kind + `isMemberUnresolved`）、段階5b の「構築子がない」項目（明示的な raw 構築子 `valIntRaw` / `valFloatRaw` として整備）、`intCache`（削除済み）。
+  - 理由を再確認して残置: `object_gomap_reflect.go` の素通しは、今は `valIntRaw` と明示されている。正規化する構築子では 2^53 を超える Go map キーが丸められてヒット先が変わるため（`TestStage4GoMapReflectHugeValueIntKey` で固定）。ガードにピン留めされた `yieldEmpty` のポインタ比較2件は、yieldMarker がポインタを運ぶ null 種の `Value` であり、kind ベースの `identical()` では全ての null と同一視されてしまうため。段階0のミューテーションテストで到達不能と分かった `valueFloat.SameAs` の符号検査（+0 は `SameAs` が float/float の組を見る前に int 種へ正規化される）は、ディスパッチ層の背後の防御的な末端実装として残す。
+- **ガードの最終形**（`jswani/repr_guard_test.go`）: 番兵比較とマーカー比較のピン留めは恒常ガードとして残す。`maxValueAssertions` は 144 から実数 79 へ引き下げた（残りの表記の大半は、そもそも `Value` を対象としないコンパイラの AST / 命令型への型スイッチである）。段階2の nil 比較キャップは撤去した。反転以降、`Value` は比較不能な構造体であり `value == nil` はコンパイルエラーになる（キャップより厳密に強い）。また当該キャップは `Value` と無関係な通常の Go の nil チェックを1,334件数えていた。
+- 検証: 全テスト合格、Test262 PASS 39,243 / FAIL 0（実数確認）、`-race`（checkptr）と `-tags jswani_reprcheck` が合格。ミューテーションテスト: mutant 5件すべて検出。うち生存した1件（`_mulToTmp` の float 積）については安全網テスト（`jswani/tests/stage7_safety_test.go`）を追加して検出可能にした。Codex Sol レビュー: 正確性の指摘なし。

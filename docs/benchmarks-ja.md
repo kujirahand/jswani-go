@@ -1111,3 +1111,55 @@ Codex Sol が見つけて本PRで修正した実際の落とし穴が1件ある�
 - 時間・allocs ともに悪化したベンチマークはない。
 - Test262: PASS 39,243 / FAIL 0。全テスト、`-race`（checkptr）、`-tags jswani_reprcheck` が合格。
 - ミューテーションテスト: 表現層の mutant 8件、すべて検出。
+
+## Issue #37 段階7: 後片付け（fusedTmpVal の除去、移行ガイド、ガードの最終形）
+
+段階7は後片付けのみ。`fusedTmpVal`（数値融合命令が使っていた
+32バイトの `{float64, Value, bool}` タグ）を廃止し、fusedTmp /
+数値スロットは素の `Value` を保持するようになった。数値は
+`valFloatRaw` / `numericTmp` で raw float 形式のまま保持し、
+旧来 `.value()` が適用されていた地点でのみ `tmpValue` で
+正規化する。スロットのサイズは半分になる（32 → 16バイト）。
+あわせて repr ガードの最終形を確定し（docs/value-representation-ja.md
+§11）、利用側向け移行ガイド（docs/value-migration-ja.md）を追加した。
+基準は段階6のツリー（main ff3b93e）で、同じマシンで `just bench`
+により計測。
+
+| Benchmark | ms/op 前 | ms/op 後 | allocs/op 前 | allocs/op 後 |
+|---|---:|---:|---:|---:|
+| ArrayOps | 334.13 | 307.71 | 472,899 | 472,965 |
+| BinaryTrees | 130.63 | 135.10 | 543,523 | 543,536 |
+| FannkuchRedux | 278.50 | 287.63 | 59 | 65 |
+| JSON | 199.36 | 214.87 | 1,483,564 | 1,483,592 |
+| Mandelbrot | 83.22 | 83.48 | 19 | 20 |
+| NBody | 103.81 | 102.10 | 115 | 123 |
+| NSieve | 147.93 | 146.62 | 240 | 249 |
+| ObjectAccess | 123.53 | 126.72 | 315,897 | 315,955 |
+| PartialSums | 55.12 | 54.79 | 66 | 66 |
+| Recursive | 64.11 | 63.57 | 43 | 43 |
+| Sorting | 127.15 | 157.33 | 171,704 | 171,715 |
+| SpectralNorm | 224.19 | 209.20 | 301 | 315 |
+| StringConcat | 181.09 | 201.90 | 209,635 | 209,655 |
+| StringLarge | 70.63 | 72.96 | 72,270 | 72,285 |
+| StringOps | 126.12 | 117.60 | 96,432 | 96,610 |
+| StringRegexp | 124.81 | 126.51 | 477,440 | 477,472 |
+| **合計** | **2374.33** | **2408.07** | **3,844,207** | **3,844,215** |
+
+- 合計 allocs は不変（3.84M に対して +8、実行ごとのばらつき）。
+  合計時間は +1.4% 動いたが、同じ2回の実行の間で goja 自体の
+  合計も +6.2% 動いており（3383.21 → 3591.89 ms/op）、合計の
+  goja 比は x1.42 → x1.49 と改善した。ベンチごとの時間差は
+  共有VMのノイズである。最大の差だった Sorting は前後を
+  交互に測る A/B で実行間ばらつきが差自体より大きいことを
+  確認し、数値系ベンチマークの個別 A/B（benchtime 3x）では
+  fusedTmp の利用側が横ばい〜改善だった（Mandelbrot
+  95.3 → 80.3 ms、NBody 105.7 → 98.6 ms、SpectralNorm
+  206.0 → 195.8 ms、PartialSums 54.9 → 54.2 ms）。
+  ノイズを超えて悪化したベンチマークはない。
+- Test262: PASS 39,243 / FAIL 0（実数確認）。全テスト、
+  `-race`（checkptr）、`-tags jswani_reprcheck` が合格。
+- ミューテーションテスト: 変更箇所の mutant 5件、すべて検出。
+  うち1件（`_mulToTmp` の float 積）は当初 short スイートを
+  生存したため、安全網テスト
+  （`jswani/tests/stage7_safety_test.go`）で固定した。
+- Codex Sol レビュー: 正確性の指摘なし。
