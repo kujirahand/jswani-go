@@ -1713,3 +1713,63 @@ deterministic and identical in every run):
   was reached; a >= 0x80 safety case in the ASCII quoting path was
   added by the supervising agent, which also did all verification.
 - Codex Sol review: no findings.
+
+## Seventeenth speedup pass: variable-to-variable copy fusion (Issue #5 candidate 4)
+
+[Japanese version](benchmarks-ja.md)
+
+The last item left out of the #52 stage-1 three-address conversion:
+plain variable-to-variable copies in numeric code. A fresh opcount on
+main 13f425b (after candidates 1–3) showed Mandelbrot executing
+`loadNumSlot` 489,404 times and `storeNumSlot` 488,104 times — and
+`storeNumSlot` occurred in no other program at all. All but 1,300 of
+those loads are the `loadNumSlot`/`storeNumSlot` pairs emitted by
+`tryEmitNumericAssign` for `zr = tr` / `zi = ti`; every other
+benchmark's numeric stores already disappear into `_nOp3`'s fused
+store. NBody, SpectralNorm, PartialSums and NSieve execute
+`loadNumSlot` (350k / 400k / 381k / 9) but zero `storeNumSlot`, so no
+copy pairs exist there and this pass does not change them.
+
+Implemented (semantics unchanged): `fuseNumericOps` now rewrites a
+`loadNumSlot` directly followed by a `storeNumSlot` of the same tmp
+into a single `copyNumSlot{src, dst, push, skip}` instruction. Its
+`exec` is exactly the pair's behaviour composed: read via `numSlot`
+(epoch check; an unwritten source reads as `undefined`), write via
+`setNumSlot` (epoch marking), and push the copied value when the
+store was not a pop (assignment-expression result). `src == dst`
+self-copies are preserved as-is.
+
+Results (opcount is deterministic; times are interleaved A/B medians):
+
+| benchmark | instructions before | instructions after | time before | time after |
+|---|---:|---:|---:|---:|
+| Mandelbrot | 6,835,639 | 6,347,535 | 80.10 ms | 75.70 ms |
+| total (16 programs) | 114,884,019 | 114,395,915 | — | — |
+
+- Mandelbrot: instructions **-488,104 (-7.14%)** — every copy pair
+  fused (`copyNumSlot` executes 488,104 times, `storeNumSlot` drops
+  to 0, residual `loadNumSlot` 1,300 feeds other shapes). Time
+  **-5.5%** median of 7 interleaved runs (first 5-run round measured
+  -2.6%; both rounds agree on the direction).
+- The other 15 programs: executed-instruction counts are **identical**
+  instruction by instruction, and allocations are unchanged (full-suite
+  1x run totals 3,203,965 → 3,203,930 allocs, within run variance).
+  NSieve showed +13.6% in one timing round and -0.18% in the repeat
+  round with identical instruction counts, i.e. shared-VM drift, not
+  a regression.
+- Verification: full test suite passes, Test262 PASS 39,243 /
+  FAIL 0, `-race` and `-tags jswani_reprcheck` pass on the new tests,
+  new semantics tests in `jswani/tests/num_copy_fusion_test.go`
+  (chained/self copies, assignment-expression values, non-numeric
+  reassignment through the same slots, closures, unwritten source,
+  a Mandelbrot-like loop) and an opcount test in
+  `jswani/tests/num_copy_fusion_opcount_test.go` proving `copyNumSlot`
+  executes and no `storeNumSlot` remains in the copy loop.
+- Mutation testing: 5 mutants (read the destination slot instead of
+  the source, never push, write without epoch marking, fusion never
+  matching, skip = 0 so the absorbed store also runs), all killed.
+- Implementation note: the initial draft was generated with Codex
+  Terra (gpt-5.6-terra) after the Claude Code Sonnet session limit
+  was reached; the supervising agent applied it and did all
+  verification.
+- Codex Sol review: no findings.

@@ -382,3 +382,8 @@ PR #45・#47・#48 は巻き戻し、PR-0 のカウンタだけを基盤
 
 - JSON の stringify/parse のアロケーションを意味論不変で削減した。ASCII 文字列の引用をバイト単位にしてリーダー確保を廃止、stringify のプロパティキーのスライスをネスト深さごとに再利用、`stringKeys` の事前確保、shape の slots を容量4で開始、parse した配列を容量8で開始。JSON の allocs は 1,483,564 → 998,560（**-32.7%**）、bytes -19.9%、時間は約-24%（交互 A/B）。全プログラムで allocs の悪化なし（合計 -16.7%）、実行命令数は完全一致。`encoding/json` デコーダ自体（約450k allocs/op）は意図的に残した（詳細は記録全文）。
 - 記録の全文は docs/benchmarks-ja.md の「高速化 第16弾」。
+
+## 第17弾: 変数間コピーの融合（Issue #5 候補4）
+
+- 単純な数値コピー（`zr = tr`）が tmp を経由しなくなった。`fuseNumericOps` が `loadNumSlot`/`storeNumSlot` のペアを、epoch・読み書き順序・push の意味論が同一の単一 `copyNumSlot` 命令に書き換える。そのようなペアを持つのは Mandelbrot のみで、命令数 **-488,104（-7.14%）**、時間 **-5.5%**（交互 A/B の中央値）。他の15本は命令数が完全一致し、allocs も不変。
+- 記録の全文は docs/benchmarks-ja.md の「高速化 第17弾」。
