@@ -1163,3 +1163,85 @@ Codex Sol が見つけて本PRで修正した実際の落とし穴が1件ある�
   生存したため、安全網テスト
   （`jswani/tests/stage7_safety_test.go`）で固定した。
 - Codex Sol レビュー: 正確性の指摘なし。
+
+## 高速化 第14弾: 要素アクセスのロード融合（Issue #5 候補1、Issue #52 段階2）
+
+[English version](benchmarks.md)
+
+ブラケットアクセスのレシーバと添字がどちらも素の局所変数参照の
+場合、コンパイラがアクセスを1命令に融合するようになった。読み取りは
+`getElemLocal`（`loadStack`/`loadStackLex` + `loadStack`/`loadStackLex`
++ `_getElem` が1命令になる）、書き込みは `setElemLocal`。両オペランドは
+各 binding の access point として登録され、`finaliseVarAlloc` が
+`localSlotRef`（stack / lex / stack1 / stash の各 kind）へ書き換えるため、
+クロージャに捕捉された変数・引数・TDZ チェックは対応するロード命令と
+まったく同じ挙動になる（融合アクセスがある binding は、数値スロット化の
+対象からも外れる。`localSlotRef` では数値スロットを参照できないため）。
+
+融合命令と汎用の `_setElem`/`_setElemP`/`_setElemStrict`/`_setElemStrictP`
+は、密配列の fast path（`plainArrayElem`）を共有する。範囲内の整数添字で、
+スロットが素のデータ値（穴でなく、`valueProperty` でない）なら
+`arrayObject.values` を直接読み書きする。アクセサ要素・書込み不可要素・
+凍結要素は `valueProperty` として格納されるため除外され、穴も除外される
+（プロトタイプ探索が必要）。それ以外はすべて従来の汎用経路
+（`baseObject`/`ToObject` + `toPropertyKey` + `get`/`setOwn`）へ落ち、
+プロトタイプ探索・アクセサ呼び出し・receiver の扱い・例外の挙動を保存する。
+
+書き込み融合は読み取り融合より意図的に狭い。`setElemLocal` は、代入値が
+リテラルか素の識別子ロードの場合にだけ emit する。それ以外の値式
+（ブラケット／ドット読み取り、二項演算、呼び出し、代入）は、getter・
+Proxy トラップ・`valueOf` といったユーザーコードを実行し得て、その間に
+レシーバや添字の局所変数が書き換わる可能性がある。未融合の命令列は
+それらの局所変数を値式より前に読む。Codex Sol レビューが Proxy／getter／
+`valueOf` の例で乖離を実証し（すべてローカルで再現: `9,0` であるべきが
+`0,9`）、この制限と `jswani/tests/elem_local_fusion_test.go` の回帰テストで
+正しい順序を固定した。融合されない書き込みも、上記の命令内 fast path の
+恩恵は受ける。
+
+実行命令数（`go test -tags jswani_opcount -run TestOpCounts
+./benchmarks`、ベースラインは main e02f8c0）:
+
+| プログラム | 変更前 | 変更後 | 変化 |
+|---|---:|---:|---:|
+| array-ops.js | 10,535,939 | 10,511,933 | -0.23% |
+| binary-trees.js | 5,712,881 | 5,712,881 | +0.00% |
+| fannkuch-redux.js | 24,836,606 | 23,131,300 | -6.87% |
+| json.js | 1,115,157 | 1,095,157 | -1.79% |
+| mandelbrot.js | 6,845,738 | 6,845,738 | +0.00% |
+| n-body.js | 7,662,185 | 7,462,115 | -2.61% |
+| nsieve.js | 11,917,081 | 10,058,185 | -15.60% |
+| object-access.js | 5,863,631 | 5,271,631 | -10.10% |
+| partial-sums.js | 2,889,124 | 2,889,124 | +0.00% |
+| recursive.js | 5,565,631 | 5,565,631 | +0.00% |
+| sorting.js | 8,209,748 | 7,143,664 | -12.99% |
+| spectral-norm.js | 20,085,698 | 19,276,498 | -4.03% |
+| string-concat.js | 8,168,859 | 8,168,859 | +0.00% |
+| string-large.js | 1,608,255 | 1,608,255 | +0.00% |
+| string-ops.js | 4,251,851 | 4,095,851 | -3.67% |
+| string-regexp.js | 1,165,373 | 1,105,373 | -5.15% |
+| **合計** | **126,433,757** | **119,942,195** | **-5.13%** |
+
+- 命令数が増えたプログラムはなく、アロケーションも同一セッションの
+  A/B で不変（FannkuchRedux 65 → 65、NSieve 250 → 249 allocs/op。
+  e02f8c0 の bench-base.csv は別ハーネス設定で 77 / 263）。
+- NSieve では `_getElem`/`_setElemP` がすべて融合に置き換わった
+  （読み取り 209,991 件、書き込み 719,457 件が融合命令で実行）。
+  書き込みはリテラル（`flags[i] = true`）なので完全融合形になる。
+  FannkuchRedux は対象の読み取り 783,365 件すべてと、識別子値の
+  書き込みを融合する。ブラケット値の書き込み（`perm[i] = perm1[i]`）は
+  汎用命令列のままだが、命令内の fast write 経路を通る。
+- 壁時計 A/B（交互実行・中央値）: 静かなバッチで FannkuchRedux
+  -13.2% と -17.5%（benchtime 2x/3x）、NSieve は初回バッチ -15.5%、
+  最終バッチ -11.7%。後半のバッチは 1.5 CPU に対して load average
+  約2.0 で、サンプルごとの振れが数百%に達し（無変更の PartialSums
+  対照が1バッチで +47.5% 振れた）、主要な証拠は上記の決定的な
+  命令数である。
+- Test262: PASS 39,243 / FAIL 0（実数確認。評価順序の修正前後とも）。
+  short スイート全合格。
+- ミューテーションテスト: 新規コードの mutant 5件（`valueProperty`
+  ガード除去、穴ガード除去、getter の receiver 誤り、`bindLocalRefs`
+  の lex kind 無視、`fusionSafeValue` 常時 true）、すべて検出。
+  修正後にも `valueProperty` ガード mutant を再確認（サブテスト5件失敗）。
+- Codex Sol レビュー: 重大な指摘1件（setter の評価順序、上記）があり、
+  再現して修正した。残りの論点（fast path のガード、スタック規約、
+  `bindLocalRefs` の冪等性、スロット除外）は妥当と確認された。
