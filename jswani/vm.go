@@ -41,14 +41,10 @@ type stash struct {
 	funcType funcType
 }
 
-// fusedTmpVal holds the product computed by _mulToTmp until the matching
-// _tmpAdd/_tmpSub/_tmpAddMul/_tmpSubMul consumes it. If isFloat is set the product
-// is the float64 f, otherwise it is the Value v.
-type fusedTmpVal struct {
-	f       float64
-	v       Value
-	isFloat bool
-}
+// fusedTmp slots hold plain Values. The product computed by _mulToTmp is kept
+// until the matching _tmpAdd/_tmpSub/_tmpAddMul/_tmpSubMul consumes it, and
+// numeric values are kept in raw float form (valFloatRaw, not normalized to
+// int-kind) until tmpValue is applied.
 
 type context struct {
 	prg       *Program
@@ -58,7 +54,7 @@ type context struct {
 	result    Value
 	pc, sb    int
 	args      int
-	fusedTmp  []fusedTmpVal
+	fusedTmp  []Value
 	slotGen   []uint32
 	slotEpoch uint32
 	// slim marks a frame pushed by pushCtxSlim (Issue #35): the
@@ -93,7 +89,7 @@ func (vm *vm) suspend(ectx *execCtx, tryStackLen, iterStackLen, refStackLen uint
 	if len(ectx.fusedTmp) > 0 {
 		// The suspended activation must own a private copy: the vm's
 		// slice may be recycled as fusedSpare while it is suspended.
-		ectx.fusedTmp = append([]fusedTmpVal(nil), ectx.fusedTmp...)
+		ectx.fusedTmp = append([]Value(nil), ectx.fusedTmp...)
 	}
 	if len(ectx.slotGen) > 0 {
 		ectx.slotGen = append([]uint32(nil), ectx.slotGen...)
@@ -453,8 +449,8 @@ type vm struct {
 	// every pushCtx, so each activation owns its slice. fusedSpare recycles the
 	// slice of a finished activation for the next one (contents are stale by
 	// design: _mulToTmp always writes a slot before its combine reads it).
-	fusedTmp   []fusedTmpVal
-	fusedSpare []fusedTmpVal
+	fusedTmp   []Value
+	fusedSpare []Value
 	// slotGen runs parallel to fusedTmp and records, per index, the
 	// activation epoch that last wrote a numeric local slot there
 	// (Issue #21 PR-2). Entries from other epochs read as undefined,
@@ -466,7 +462,7 @@ type vm struct {
 	// fresh slice per call level (a single spare only covers
 	// sibling calls). Contents are stale by design, as with
 	// fusedSpare.
-	fusedPool [][]fusedTmpVal
+	fusedPool [][]Value
 	genPool   [][]uint32
 	slotEpoch uint32
 	// slotEpochNext is a monotonic allocator for activation epochs.
@@ -1775,14 +1771,14 @@ type _mulToTmp struct {
 func (t _mulToTmp) exec(vm *vm) {
 	a, b := vm.stack[vm.sp-2], vm.stack[vm.sp-1]
 	vm.sp -= 2
-	var res fusedTmpVal
+	var res Value
 	if ai, ok := asInt(a); ok {
 		if bi, ok := asInt(b); ok {
 			r := mulInts(valueInt(ai), valueInt(bi))
 			if ri, ok := asInt(r); ok {
-				res = fusedTmpVal{f: float64(ri), isFloat: true}
+				res = valFloatRaw(float64(ri))
 			} else {
-				res = fusedTmpVal{v: r}
+				res = r
 			}
 			vm.setFusedTmp(t.idx, res)
 			return
@@ -1790,14 +1786,14 @@ func (t _mulToTmp) exec(vm *vm) {
 	}
 	if af, ok := numericFloat(a); ok {
 		if bf, ok := numericFloat(b); ok {
-			vm.setFusedTmp(t.idx, fusedTmpVal{f: af * bf, isFloat: true})
+			vm.setFusedTmp(t.idx, valFloatRaw(af * bf))
 			return
 		}
 	}
-	vm.setFusedTmp(t.idx, fusedTmpVal{v: mulValues(a, b)})
+	vm.setFusedTmp(t.idx, mulValues(a, b))
 }
 
-func (vm *vm) setFusedTmp(idx uint32, v fusedTmpVal) {
+func (vm *vm) setFusedTmp(idx uint32, v Value) {
 	if int(idx) >= len(vm.fusedTmp) {
 		// Grow geometrically: an exact-size allocation per index
 		// made every fresh activation pay several allocations,
@@ -1809,7 +1805,7 @@ func (vm *vm) setFusedTmp(idx uint32, v fusedTmpVal) {
 		for newLen <= int(idx) {
 			newLen *= 2
 		}
-		n := make([]fusedTmpVal, newLen)
+		n := make([]Value, newLen)
 		copy(n, vm.fusedTmp)
 		vm.fusedTmp = n
 		g := make([]uint32, newLen)
@@ -1824,36 +1820,28 @@ func (vm *vm) setFusedTmp(idx uint32, v fusedTmpVal) {
 // current activation has not written yet reads as undefined, so slots
 // need no explicit initialisation even when the underlying slice is
 // recycled from an earlier activation.
-func (vm *vm) numSlot(abs uint32) fusedTmpVal {
+func (vm *vm) numSlot(abs uint32) Value {
 	if int(abs) < len(vm.slotGen) && vm.slotGen[abs] == vm.slotEpoch {
 		return vm.fusedTmp[abs]
 	}
-	return fusedTmpVal{v: _undefined}
+	return _undefined
 }
 
-func (vm *vm) setNumSlot(abs uint32, v fusedTmpVal) {
+func (vm *vm) setNumSlot(abs uint32, v Value) {
 	vm.setFusedTmp(abs, v)
 	vm.slotGen[abs] = vm.slotEpoch
-}
-
-// value returns the tmp as a Value.
-func (t fusedTmpVal) value() Value {
-	if t.isFloat {
-		return floatToValue(t.f)
-	}
-	return t.v
 }
 
 func (vm *vm) tmpAddSub(idx uint32, sub bool) {
 	t := vm.fusedTmp[idx]
 	c := vm.stack[vm.sp-1]
 	var res Value
-	if t.isFloat {
+	if tf, ok := asFloat(t); ok {
 		if cf, ok := numericFloat(c); ok {
 			if sub {
-				res = floatToValue(t.f - cf)
+				res = floatToValue(tf - cf)
 			} else {
-				res = floatToValue(t.f + cf)
+				res = floatToValue(tf + cf)
 			}
 			vm.stack[vm.sp-1] = res
 			vm.pc++
@@ -1861,9 +1849,9 @@ func (vm *vm) tmpAddSub(idx uint32, sub bool) {
 		}
 	}
 	if sub {
-		res = subValues(t.value(), c)
+		res = subValues(tmpValue(t), c)
 	} else {
-		res = addValues(t.value(), c)
+		res = addValues(tmpValue(t), c)
 	}
 	vm.stack[vm.sp-1] = res
 	vm.pc++
@@ -1915,11 +1903,11 @@ func (vm *vm) tmpAddSubMul(idx uint32, sub bool) {
 combine:
 	var res Value
 	if floatForm {
-		if t.isFloat {
+		if tf, ok := asFloat(t); ok {
 			if sub {
-				res = floatToValue(t.f - pf)
+				res = floatToValue(tf - pf)
 			} else {
-				res = floatToValue(t.f + pf)
+				res = floatToValue(tf + pf)
 			}
 			vm.stack[vm.sp-1] = res
 			vm.pc++
@@ -1928,9 +1916,9 @@ combine:
 		pv = floatToValue(pf)
 	}
 	if sub {
-		res = subValues(t.value(), pv)
+		res = subValues(tmpValue(t), pv)
 	} else {
-		res = addValues(t.value(), pv)
+		res = addValues(tmpValue(t), pv)
 	}
 	vm.stack[vm.sp-1] = res
 	vm.pc++

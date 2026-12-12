@@ -190,23 +190,29 @@ func TestNumericComparisons(t *testing.T) {
 func TestNumericToNumTagsValues(t *testing.T) {
 	vm := numericVM()
 
+	// Since stage 7 of issue #37 a fusedTmp slot is a plain Value: numeric
+	// values are stored in raw float form, everything else as itself.
+	tmpFloat := func(idx int) (float64, bool) {
+		return asFloat(vm.fusedTmp[idx])
+	}
+
 	vm.push(valFloatRaw(1.5))
 	(_toNum{idx: 0}).exec(vm)
-	if got := vm.fusedTmp[0]; !got.isFloat || got.f != 1.5 {
-		t.Fatalf("_toNum(valueFloat) got %+v, want float 1.5", got)
+	if f, ok := tmpFloat(0); !ok || f != 1.5 {
+		t.Fatalf("_toNum(valueFloat) got %+v, want float 1.5", vm.fusedTmp[0])
 	}
 
 	vm.push(valIntRaw(3))
 	(_toNum{idx: 0}).exec(vm)
-	if got := vm.fusedTmp[0]; !got.isFloat || got.f != 3 {
-		t.Fatalf("_toNum(valueInt) got %+v, want float 3", got)
+	if f, ok := tmpFloat(0); !ok || f != 3 {
+		t.Fatalf("_toNum(valueInt) got %+v, want float 3", vm.fusedTmp[0])
 	}
 
 	s := newStringValue("x")
 	vm.push(valStr(s))
 	(_toNum{idx: 0}).exec(vm)
-	if got := vm.fusedTmp[0]; got.isFloat || !identical(got.v, valStr(s)) {
-		t.Fatalf("_toNum(string) got %+v, want untagged string", got)
+	if _, ok := tmpFloat(0); ok || !identical(vm.fusedTmp[0], valStr(s)) {
+		t.Fatalf("_toNum(string) got %+v, want untagged string", vm.fusedTmp[0])
 	}
 }
 

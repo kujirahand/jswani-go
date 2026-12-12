@@ -1413,3 +1413,55 @@ same machine; goja ratios use the goja numbers of the same run.
 - Test262: PASS 39,243 / FAIL 0. Full suite, `-race`
   (checkptr) and `-tags jswani_reprcheck` pass.
 - Mutation testing: 8 representation-layer mutants, all killed.
+
+## Issue #37 stage 7: cleanup (fusedTmpVal removal, migration guide, guard final form)
+
+Stage 7 is cleanup only: `fusedTmpVal` (the 32-byte
+`{float64, Value, bool}` tag used by the numeric fused instructions)
+is gone; fusedTmp / numeric slots now hold plain `Value`s, with
+numeric values kept in raw float form via `valFloatRaw` /
+`numericTmp` and normalized by `tmpValue` exactly where the old
+`.value()` was applied. Slots halve in size (32 -> 16 bytes). The
+change also finalises the repr guard (see
+docs/value-representation.md §11) and adds the consumer migration
+guide (docs/value-migration.md). Baseline is the stage-6 tree
+(main ff3b93e), measured with `just bench` on the same machine.
+
+| Benchmark | ms/op before | ms/op after | allocs/op before | allocs/op after |
+|---|---:|---:|---:|---:|
+| ArrayOps | 334.13 | 307.71 | 472,899 | 472,965 |
+| BinaryTrees | 130.63 | 135.10 | 543,523 | 543,536 |
+| FannkuchRedux | 278.50 | 287.63 | 59 | 65 |
+| JSON | 199.36 | 214.87 | 1,483,564 | 1,483,592 |
+| Mandelbrot | 83.22 | 83.48 | 19 | 20 |
+| NBody | 103.81 | 102.10 | 115 | 123 |
+| NSieve | 147.93 | 146.62 | 240 | 249 |
+| ObjectAccess | 123.53 | 126.72 | 315,897 | 315,955 |
+| PartialSums | 55.12 | 54.79 | 66 | 66 |
+| Recursive | 64.11 | 63.57 | 43 | 43 |
+| Sorting | 127.15 | 157.33 | 171,704 | 171,715 |
+| SpectralNorm | 224.19 | 209.20 | 301 | 315 |
+| StringConcat | 181.09 | 201.90 | 209,635 | 209,655 |
+| StringLarge | 70.63 | 72.96 | 72,270 | 72,285 |
+| StringOps | 126.12 | 117.60 | 96,432 | 96,610 |
+| StringRegexp | 124.81 | 126.51 | 477,440 | 477,472 |
+| **total** | **2374.33** | **2408.07** | **3,844,207** | **3,844,215** |
+
+- Total allocations are unchanged (+8 on 3.84M, run-to-run jitter).
+  Total time moved +1.4% while goja's own total moved +6.2%
+  between the same two runs (3383.21 -> 3591.89 ms/op), so the
+  total goja ratio improves x1.42 -> x1.49; the per-benchmark time
+  deltas are shared-VM noise. A back-to-back A/B of Sorting
+  (the largest single delta) showed run variance larger than the
+  delta itself, and a targeted back-to-back run of the numeric
+  benchmarks showed the fusedTmp users flat to better
+  (Mandelbrot 95.3 -> 80.3 ms, NBody 105.7 -> 98.6 ms,
+  SpectralNorm 206.0 -> 195.8 ms, PartialSums 54.9 -> 54.2 ms at
+  benchtime 3x). No benchmark regressed beyond noise.
+- Test262: PASS 39,243 / FAIL 0 (counted). Full suite, `-race`
+  (checkptr) and `-tags jswani_reprcheck` pass.
+- Mutation testing: 5 mutants in the changed code, all killed.
+  One (the `_mulToTmp` float product) initially survived the
+  short suite; a safety-net test
+  (`jswani/tests/stage7_safety_test.go`) now pins it.
+- Codex Sol review: no correctness issues.
