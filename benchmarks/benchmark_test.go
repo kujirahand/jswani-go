@@ -120,6 +120,18 @@ func BenchmarkJSON(b *testing.B) {
 	runBenchmark(b, "json.js")
 }
 
+func BenchmarkClosure(b *testing.B) {
+	runBenchmark(b, "closure.js")
+}
+
+func BenchmarkMapSet(b *testing.B) {
+	runBenchmark(b, "map-set.js")
+}
+
+func BenchmarkAsyncPromise(b *testing.B) {
+	runBenchmark(b, "async-promise.js")
+}
+
 // TestBenchmarkProgramsRun is a smoke test: every embedded program must run
 // without error in a fresh runtime. Expected values are documented in the
 // header comment of each program.

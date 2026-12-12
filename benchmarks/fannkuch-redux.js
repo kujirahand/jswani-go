@@ -3,9 +3,9 @@
  * Known from: The Computer Language Benchmarks Game (fannkuch-redux).
  *
  * Counts pancake flips over all permutations of 1..n.
- * Parameter: n = 8.
- * Expected result: checksum 1616, max flips 22 ("Pfannkuchen(8) = 22").
- * (Verified: output identical under Node.js v24.)
+ * Parameter: n = 8, repeated 5 times.
+ * Expected result: checksum 8080 (5 * 1616), max flips 22 ("Pfannkuchen(8) = 22").
+ * (Verified across jswani, goja and quickjs.)
  */
 (function () {
   function fannkuch(n) {
@@ -70,8 +70,16 @@
   }
 
   var n = 8;
-  var res = fannkuch(n);
-  var result = res[0] + "\nPfannkuchen(" + n + ") = " + res[1];
+  var totalChecksum = 0;
+  var maxFlips = 0;
+  for (var rep = 0; rep < 5; rep++) {
+    var res = fannkuch(n);
+    totalChecksum += res[0];
+    if (res[1] > maxFlips) {
+      maxFlips = res[1];
+    }
+  }
+  var result = totalChecksum + "\nPfannkuchen(" + n + ") = " + maxFlips;
   globalThis.__result = result;
   if (typeof console !== "undefined") {
     console.log(result);

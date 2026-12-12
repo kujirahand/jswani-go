@@ -4,8 +4,8 @@
  *
  * Computes nine partial sums (2/3 geometric, harmonic-like, Flint Hills,
  * Cookson Hills, Riemann zeta, Gregory, alternating harmonic, ...).
- * Parameters: n = 1024, 2048, 4096, 8192, 16384 (doubling, as in SunSpider).
- * Expected result: the nine sums for n = 16384, formatted with toFixed(9).
+ * Parameters: n = 1024..131072 (doubling, as in SunSpider), repeated 3 times.
+ * Expected result: the nine sums for n = 131072, formatted with toFixed(9).
  * (No published reference values; sums converge towards
  * 3, 3.1622..., 0.99..., Flint Hills ~30.31, Cookson Hills ~42.99, ...)
  */
@@ -44,8 +44,10 @@
   }
 
   var sums;
-  for (var i = 1024; i <= 16384; i *= 2) {
-    sums = partial(i);
+  for (var rep = 0; rep < 3; rep++) {
+    for (var i = 1024; i <= 131072; i *= 2) {
+      sums = partial(i);
+    }
   }
 
   var result = sums

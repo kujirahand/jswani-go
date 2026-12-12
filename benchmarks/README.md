@@ -1,9 +1,12 @@
 # Benchmarks
 
+[日本語](README-ja.md)
+
 This folder contains a benchmark suite for the speed work tracked in Issue #5
 (created in Issue #6). It consists of classic, well-known benchmark algorithms
 written as standalone, deterministic JavaScript programs, plus a Go harness
-(`benchmark_test.go`) that runs them as Go benchmarks.
+(`benchmark_test.go`) that runs them as Go benchmarks. Each program is
+calibrated to take roughly **500 ms/op** on current `jswani`.
 
 ## Programs
 
@@ -16,7 +19,7 @@ written as standalone, deterministic JavaScript programs, plus a Go harness
 | `nsieve.js` | Sieve of Eratosthenes | SunSpider (`access-nsieve`) |
 | `partial-sums.js` | Nine partial sums series | SunSpider (`math-partial-sums`) |
 | `recursive.js` | Ackermann, Fibonacci, Takeuchi | SunSpider (`controlflow-recursive`) |
-| `spectral-norm.js` | Spectral norm of an infinite matrix (n = 100) | Computer Language Benchmarks Game |
+| `spectral-norm.js` | Spectral norm of an infinite matrix (n = 260) | Computer Language Benchmarks Game |
 | `string-concat.js` | String building: `+=`, `join`, template literals, `repeat`, `concat` | Original (this suite) |
 | `string-ops.js` | String methods: split/join, replace, indexOf, slice, case, trim, charCodeAt, startsWith | Original (this suite) |
 | `string-regexp.js` | RegExp over 5000 log lines: test, exec, match, replace, split, search | Original (this suite) |
@@ -25,6 +28,9 @@ written as standalone, deterministic JavaScript programs, plus a Go harness
 | `array-ops.js` | Array methods: push/pop, map/filter/reduce, slice/splice, concat, flat, join, reverse, fill | Original (this suite) |
 | `string-large.js` | Operations on one ~700000-character string: indexOf, includes, split, replace, match, slice | Original (this suite) |
 | `json.js` | `JSON.stringify` / `JSON.parse` round trips of 5000 records (~1 MB) | Original (this suite) |
+| `closure.js` | Lexical scope (`let`/`const`), closures, upvalue reads/writes, currying, callbacks | Original (this suite) |
+| `map-set.js` | ES6 `Map` (int/string/object keys) and `Set` operations | Original (this suite) |
+| `async-promise.js` | `async`/`await`, `Promise.resolve`/`.then` chains, `Promise.all`, `Promise.race` | Original (this suite) |
 
 Every program is wrapped in an IIFE so it can be re-run in the same runtime.
 Each one assigns its result to `globalThis.__result` and prints it with
@@ -37,8 +43,15 @@ Run all benchmarks from the repository root:
 
 ```sh
 go test -bench . -benchmem -run '^$' ./benchmarks
-# or, using the justfile:
-just bench .
+# or, using the justfile (runs jswani/goja/quickjs with -benchtime=1s,
+# live progress, bar charts, awards, and writes bench.csv & bench.md):
+just bench
+# thorough run with -benchtime=10s:
+just bench-long
+# customize output file or benchtime:
+just bench bench.csv 5s
+# re-render the colorful report from an existing bench.csv:
+just bench-show bench.csv
 ```
 
 Run the smoke test (every program runs once without error):

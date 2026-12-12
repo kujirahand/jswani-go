@@ -3,14 +3,15 @@
  * Known from: The Computer Language Benchmarks Game (binary-trees).
  *
  * Allocates and walks many short-lived binary trees plus one long-lived tree.
- * Parameters: minDepth = 4, maxDepth = 10.
+ * Parameters: minDepth = 4, maxDepth = 13.
  * Expected result (node-count checksums, deterministic):
- *   stretch tree of depth 11 check: 4095
- *   1024 trees of depth 4 check: 31744
- *   256 trees of depth 6 check: 32512
- *   64 trees of depth 8 check: 32704
- *   16 trees of depth 10 check: 32752
- *   long lived tree of depth 10 check: 2047
+ *   stretch tree of depth 14 check: 32767
+ *   8192 trees of depth 4 check: 253952
+ *   2048 trees of depth 6 check: 260096
+ *   512 trees of depth 8 check: 261632
+ *   128 trees of depth 10 check: 262016
+ *   32 trees of depth 12 check: 262112
+ *   long lived tree of depth 13 check: 16383
  */
 (function () {
   function TreeNode(left, right) {
@@ -34,7 +35,7 @@
 
   function run() {
     var minDepth = 4;
-    var maxDepth = 10;
+    var maxDepth = 13;
     var stretchDepth = maxDepth + 1;
     var lines = [];
 

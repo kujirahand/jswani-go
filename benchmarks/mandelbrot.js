@@ -5,8 +5,8 @@
  * Renders the Mandelbrot set into packed 1-bit-per-pixel bytes (as the PBM
  * output would contain). Instead of printing the bitmap, the bytes are folded
  * into a checksum.
- * Parameters: size = 100, 50 iterations per pixel.
- * Expected result: deterministic checksum (no published reference value).
+ * Parameters: size = 400, 50 iterations per pixel.
+ * Expected result: mandelbrot(400) checksum = 274590562 (verified across jswani, goja and quickjs).
  */
 (function () {
   function mandelbrot(size) {
@@ -54,7 +54,7 @@
     return checksum;
   }
 
-  var size = 100;
+  var size = 400;
   var result = "mandelbrot(" + size + ") checksum = " + mandelbrot(size);
   globalThis.__result = result;
   if (typeof console !== "undefined") {

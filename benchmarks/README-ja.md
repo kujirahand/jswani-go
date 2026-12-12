@@ -1,8 +1,11 @@
 # ベンチマーク
 
+[English](README.md)
+
 このフォルダは、Issue #5 の高速化作業のためのベンチマークスイート（Issue #6 で作成）です。
 よく知られた古典的なベンチマークアルゴリズムを、単体で動く決定的な JavaScript プログラムとして収録し、
 それらを Go のベンチマークとして実行するハーネス（`benchmark_test.go`）を備えています。
+各プログラムは現在の `jswani` で1回あたり **約 500 ms/op** 前後になるよう調整されています。
 
 ## プログラム一覧
 
@@ -15,7 +18,7 @@
 | `nsieve.js` | エラトステネスの篩 | SunSpider (`access-nsieve`) |
 | `partial-sums.js` | 9 種類の部分和級数 | SunSpider (`math-partial-sums`) |
 | `recursive.js` | アッカーマン関数・フィボナッチ・竹内関数 | SunSpider (`controlflow-recursive`) |
-| `spectral-norm.js` | 無限行列のスペクトルノルム (n = 100) | Computer Language Benchmarks Game |
+| `spectral-norm.js` | 無限行列のスペクトルノルム (n = 260) | Computer Language Benchmarks Game |
 | `string-concat.js` | 文字列の組み立て: `+=`、`join`、テンプレートリテラル、`repeat`、`concat` | オリジナル（このスイート） |
 | `string-ops.js` | 文字列メソッド: split/join、replace、indexOf、slice、大文字小文字変換、trim、charCodeAt、startsWith | オリジナル（このスイート） |
 | `string-regexp.js` | 5000 行のログに対する正規表現: test、exec、match、replace、split、search | オリジナル（このスイート） |
@@ -24,6 +27,9 @@
 | `array-ops.js` | 配列メソッド: push/pop、map/filter/reduce、slice/splice、concat、flat、join、reverse、fill | オリジナル（このスイート） |
 | `string-large.js` | 約 700000 文字の巨大な文字列に対する操作: indexOf、includes、split、replace、match、slice | オリジナル（このスイート） |
 | `json.js` | 5000 レコード（約 1 MB）の `JSON.stringify` / `JSON.parse` の往復 | オリジナル（このスイート） |
+| `closure.js` | レキシカルスコープ（`let`/`const`）、クロージャ、Upvalue 読み書き、カリー化、コールバック | オリジナル（このスイート） |
+| `map-set.js` | ES6 `Map`（整数・文字列・オブジェクトキー）と `Set` 操作 | オリジナル（このスイート） |
+| `async-promise.js` | `async`/`await`、`Promise.resolve`/`.then` チェーン、`Promise.all`、`Promise.race` | オリジナル（このスイート） |
 
 どのプログラムも IIFE で囲まれており、同じランタイム内で繰り返し実行できます。
 結果は `globalThis.__result` に代入され、`console` が定義されていれば `console.log` で出力されます。
@@ -35,8 +41,15 @@
 
 ```sh
 go test -bench . -benchmem -run '^$' ./benchmarks
-# justfile を使う場合:
-just bench .
+# justfile を使う場合（jswani/goja/quickjs を -benchtime=1s で比較し、
+# リアルタイム進捗・棒グラフ・表彰・サマリー表示と bench.csv / bench.md 出力を行う）:
+just bench
+# じっくり計測する場合（-benchtime=10s）:
+just bench-long
+# 出力ファイルや benchtime を変更する場合:
+just bench bench.csv 5s
+# 既存の bench.csv からグラフと表彰を再表示する場合:
+just bench-show bench.csv
 ```
 
 スモークテスト（全プログラムをエラーなく 1 回実行）:

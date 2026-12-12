@@ -6,10 +6,10 @@
  * and Object.keys / values / entries / for-in enumeration.
  *
  * Parameters: 3000 Rec objects (constructor function with a prototype
- * method), scanned 8 times per access pattern (4 for `in` and add/delete); a
- * 500-key object enumerated 40 times per technique. The result is
+ * method), scanned 120 times per access pattern (60 for `in` and add/delete); a
+ * 500-key object enumerated 600 times per technique. The result is
  * a ":"-joined string of integer checksums, one per operation group.
- * Expected result: 38387256:38375256:335592:2387256:324000:18012000:20000:4990000:5105600:4990000 (verified against Node.js v24).
+ * Expected result: 575808840:575628840:5033880:35808840:4860000:275220000:300000:74850000:76584000:74850000 (verified across jswani, goja and quickjs).
  */
 (function () {
   function Rec(i) {
@@ -31,7 +31,7 @@
 
   // dot access
   var r1 = 0;
-  for (var a = 0; a < 8; a++) {
+  for (var a = 0; a < 120; a++) {
     for (var i1 = 0; i1 < recs.length; i1++) {
       var o = recs[i1];
       r1 += o.id + o.x + o.y + (o.active ? 1 : 0);
@@ -41,7 +41,7 @@
   // bracket access with a variable / dynamic key
   var keys = ["x", "y", "id"];
   var r2 = 0;
-  for (var b = 0; b < 8; b++) {
+  for (var b = 0; b < 120; b++) {
     for (var i2 = 0; i2 < recs.length; i2++) {
       var o2 = recs[i2];
       for (var k = 0; k < keys.length; k++) {
@@ -52,7 +52,7 @@
 
   // nested access
   var r3 = 0;
-  for (var c = 0; c < 8; c++) {
+  for (var c = 0; c < 120; c++) {
     for (var i3 = 0; i3 < recs.length; i3++) {
       r3 += recs[i3].nested.a + recs[i3].nested.b;
     }
@@ -60,7 +60,7 @@
 
   // method calls
   var r4 = 0;
-  for (var d = 0; d < 8; d++) {
+  for (var d = 0; d < 120; d++) {
     for (var i4 = 0; i4 < recs.length; i4++) {
       r4 += recs[i4].getSum();
     }
@@ -68,7 +68,7 @@
 
   // `in` and hasOwnProperty
   var r5 = 0;
-  for (var e = 0; e < 4; e++) {
+  for (var e = 0; e < 60; e++) {
     for (var i5 = 0; i5 < recs.length; i5++) {
       var o5 = recs[i5];
       if ("x" in o5) {
@@ -91,7 +91,7 @@
 
   // adding and deleting properties
   var r6 = 0;
-  for (var f = 0; f < 4; f++) {
+  for (var f = 0; f < 60; f++) {
     for (var i6 = 0; i6 < recs.length; i6++) {
       var o6 = recs[i6];
       o6.extra = i6;
@@ -111,7 +111,7 @@
   var r8 = 0;
   var r9 = 0;
   var r10 = 0;
-  for (var g = 0; g < 40; g++) {
+  for (var g = 0; g < 600; g++) {
     var ks = Object.keys(big);
     r7 += ks.length;
     var vs = Object.values(big);
