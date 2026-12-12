@@ -385,7 +385,7 @@ func createGlobalObjectTemplate() *objectTemplate {
 
 	// TODO: Annex B
 
-	t.putSym(SymToStringTag, func(r *Runtime) Value { return valueProp(valStr(strASCII(asciiString(classGlobal))), false, false, true) })
+	t.putSym(SymToStringTag, func(r *Runtime) Value { return valueProp(valStr(strASCII(asciiString(classGlobal.String()))), false, false, true) })
 
 	return t
 }

@@ -303,7 +303,7 @@ func (b valueBool) ToBoolean() bool {
 }
 
 func (b valueBool) ToObject(r *Runtime) *Object {
-	return r.newPrimitiveObject(valBoolRaw(bool(b)), r.getBooleanPrototype(), "Boolean")
+	return r.newPrimitiveObject(valBoolRaw(bool(b)), r.getBooleanPrototype(), classBoolean)
 }
 
 func (b valueBool) ToNumber() Value {
@@ -600,7 +600,7 @@ func (f valueFloat) ToBoolean() bool {
 }
 
 func (f valueFloat) ToObject(r *Runtime) *Object {
-	return r.newPrimitiveObject(valFloatRaw(float64(f)), r.getNumberPrototype(), "Number")
+	return r.newPrimitiveObject(valFloatRaw(float64(f)), r.getNumberPrototype(), classNumber)
 }
 
 func (f valueFloat) ToNumber() Value {

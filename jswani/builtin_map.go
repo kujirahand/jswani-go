@@ -339,7 +339,7 @@ func (r *Runtime) createMapProto(val *Object) objectImpl {
 	entriesFunc := r.newNativeFunc(r.mapProto_entries, "entries", 0)
 	o._putProp("entries", valObj(entriesFunc), true, false, true)
 	o._putSym(SymIterator, valueProp(valObj(entriesFunc), true, false, true))
-	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classMap))), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classMap.String()))), false, false, true))
 
 	return o
 }
@@ -361,7 +361,7 @@ func (r *Runtime) createMapIterProto(val *Object) objectImpl {
 		}
 		return nil
 	})), true, false, true)
-	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classMapIterator))), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classMapIterator.String()))), false, false, true))
 
 	return o
 }

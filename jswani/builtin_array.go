@@ -1477,7 +1477,7 @@ func (r *Runtime) checkStdArrayObjWithProto(obj *Object) *arrayObject {
 			}
 			if p2, ok := p1.prototype.self.(*baseObject); ok && p2.prototype == nil {
 				p2.ensurePropOrder()
-				if p2.idxPropCount == 0 {
+				if p2.idxProps() == 0 {
 					return arr
 				}
 			}
@@ -2034,7 +2034,7 @@ func (r *Runtime) createArrayIterProto(val *Object) objectImpl {
 		}
 		return nil
 	})), true, false, true)
-	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classArrayIterator))), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classArrayIterator.String()))), false, false, true))
 
 	return o
 }

@@ -105,7 +105,7 @@ func (e *errorObject) init() {
 	e.stack = vm.captureStack(make([]StackFrame, 0, len(vm.callStack)+1), 0)
 }
 
-func (r *Runtime) newErrorObject(proto *Object, class string) *errorObject {
+func (r *Runtime) newErrorObject(proto *Object, class objectClass) *errorObject {
 	obj := &Object{runtime: r}
 	o := &errorObject{
 		baseObject: baseObject{
@@ -177,7 +177,7 @@ func (r *Runtime) newAggregateErrorErrors(errors []Value) *Object {
 
 func (r *Runtime) error_isError(call FunctionCall) Value {
 	if o, ok := asObject(call.Argument(0)); ok {
-		if o.self.className() == classError {
+		if o.self.className() == classError.String() {
 			return valueTrue
 		}
 	}

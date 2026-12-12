@@ -69,7 +69,7 @@ func (r *Runtime) createAsyncGeneratorProto(val *Object) objectImpl {
 	o._putProp("return", valObj(r.newNativeFunc(r.builtin_asyncgenproto_return, "return", 1)), true, false, true)
 	o._putProp("throw", valObj(r.newNativeFunc(r.builtin_asyncgenproto_throw, "throw", 1)), true, false, true)
 
-	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classAsyncGenerator))), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classAsyncGenerator.String()))), false, false, true))
 
 	return o
 }
@@ -89,7 +89,7 @@ func (r *Runtime) createAsyncGeneratorFunctionProto(val *Object) objectImpl {
 
 	o._putProp("constructor", valObj(r.getAsyncGeneratorFunction()), false, false, true)
 	o._putProp("prototype", valObj(r.getAsyncGeneratorPrototype()), false, false, true)
-	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classAsyncGeneratorFunction))), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classAsyncGeneratorFunction.String()))), false, false, true))
 
 	return o
 }

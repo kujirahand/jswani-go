@@ -372,6 +372,7 @@ func (a *arrayObject) expand(idx uint32) bool {
 				length:         a.length,
 				propValueCount: a.propValueCount,
 			}
+			sa.baseObject.relocateInline(&a.baseObject)
 			sa.setValues(a.values, a.objCount+1)
 			sa.val.self = sa
 			sa.lengthProp.writable = a.lengthProp.writable

@@ -523,7 +523,7 @@ func (r *Runtime) newSyntaxError(msg string) Value {
 	return valObj(r.builtin_new(r.getSyntaxError(), []Value{valStr(newStringValue(msg))}))
 }
 
-func newBaseObjectObj(obj, proto *Object, class string) *baseObject {
+func newBaseObjectObj(obj, proto *Object, class objectClass) *baseObject {
 	o := &baseObject{
 		class:      class,
 		val:        obj,
@@ -535,7 +535,7 @@ func newBaseObjectObj(obj, proto *Object, class string) *baseObject {
 	return o
 }
 
-func newGuardedObj(proto *Object, class string) *guardedObject {
+func newGuardedObj(proto *Object, class objectClass) *guardedObject {
 	return &guardedObject{
 		baseObject: baseObject{
 			class:      class,
@@ -545,12 +545,20 @@ func newGuardedObj(proto *Object, class string) *guardedObject {
 	}
 }
 
-func (r *Runtime) newBaseObject(proto *Object, class string) (o *baseObject) {
-	v := &Object{runtime: r}
-	return newBaseObjectObj(v, proto, class)
+func (r *Runtime) newBaseObject(proto *Object, class objectClass) *baseObject {
+	// The Object and its baseObject are allocated together.
+	p := new(plainObject)
+	p.obj.runtime = r
+	p.obj.self = &p.base
+	p.base.val = &p.obj
+	p.base.class = class
+	p.base.extensible = true
+	p.base.prototype = proto
+	p.base.init()
+	return &p.base
 }
 
-func (r *Runtime) newGuardedObject(proto *Object, class string) (o *guardedObject) {
+func (r *Runtime) newGuardedObject(proto *Object, class objectClass) (o *guardedObject) {
 	v := &Object{runtime: r}
 	o = newGuardedObj(proto, class)
 	v.self = o
@@ -906,7 +914,7 @@ func (r *Runtime) newNativeFuncConstructProto(v *Object, construct func(args []V
 	return v
 }
 
-func (r *Runtime) newPrimitiveObject(value Value, proto *Object, class string) *Object {
+func (r *Runtime) newPrimitiveObject(value Value, proto *Object, class objectClass) *Object {
 	v := &Object{runtime: r}
 
 	o := &primitiveValueObject{}
@@ -3237,7 +3245,7 @@ func isArray(object *Object) bool {
 		return isArray(proxy.target)
 	}
 	switch self.className() {
-	case classArray:
+	case classArray.String():
 		return true
 	default:
 		return false

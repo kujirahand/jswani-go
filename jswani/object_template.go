@@ -134,16 +134,16 @@ func (o *templatedObject) getOwnPropStr(p unistring.String) Value {
 }
 
 func (o *templatedObject) materialiseSymbols() {
-	if o.symValues == nil {
-		o.symValues = newOrderedMap(nil)
+	if o.symVals() == nil {
+		sv := o.ensureSymVals()
 		for _, p := range o.tmpl.symPropNames {
-			o.symValues.set(valSym(p), o.tmpl.symProps[p](o.val.runtime))
+			sv.set(valSym(p), o.tmpl.symProps[p](o.val.runtime))
 		}
 	}
 }
 
 func (o *templatedObject) getOwnPropSym(s *Symbol) Value {
-	if o.symValues == nil && o.tmpl.symProps[s] == nil {
+	if o.symVals() == nil && o.tmpl.symProps[s] == nil {
 		return Value{}
 	}
 	o.materialiseSymbols()
@@ -200,7 +200,7 @@ func (o *templatedObject) hasNoIdxProps() bool {
 		return false
 	}
 	o.ensurePropOrder()
-	return o.idxPropCount == 0
+	return o.idxProps() == 0
 }
 
 func (o *templatedObject) setForeignIdx(name valueInt, val, receiver Value, throw bool) (bool, bool) {
@@ -249,8 +249,8 @@ func (o *templatedObject) hasOwnPropertyStr(name unistring.String) bool {
 }
 
 func (o *templatedObject) hasOwnPropertySym(s *Symbol) bool {
-	if o.symValues != nil {
-		return o.symValues.has(valSym(s))
+	if sv := o.symVals(); sv != nil {
+		return sv.has(valSym(s))
 	}
 	_, exists := o.tmpl.symProps[s]
 	return exists
@@ -438,10 +438,11 @@ func (a *templatedArrayObject) setLength(l uint32, throw bool) bool {
 	if l < oldLen {
 		a.materialisePropNames()
 		a.fixPropOrder()
-		i := sort.Search(a.idxPropCount, func(idx int) bool {
+		idxCount := a.idxProps()
+		i := sort.Search(idxCount, func(idx int) bool {
 			return strToArrayIdx(a.ownNameAt(idx)) >= l
 		})
-		for j := a.idxPropCount - 1; j >= i; j-- {
+		for j := idxCount - 1; j >= i; j-- {
 			if !a.deleteStr(a.ownNameAt(j), false) {
 				l = strToArrayIdx(a.ownNameAt(j)) + 1
 				ret = false

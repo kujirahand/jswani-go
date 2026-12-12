@@ -580,7 +580,7 @@ func (r *Runtime) createPromiseProto(val *Object) objectImpl {
 	o._putProp("finally", valObj(r.newNativeFunc(r.promiseProto_finally, "finally", 1)), true, false, true)
 	o._putProp("then", valObj(r.newNativeFunc(r.promiseProto_then, "then", 2)), true, false, true)
 
-	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classPromise))), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classPromise.String()))), false, false, true))
 
 	return o
 }

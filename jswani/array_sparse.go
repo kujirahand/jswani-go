@@ -332,10 +332,12 @@ func (a *sparseArrayObject) expand(idx uint32) bool {
 				length:         a.length,
 				propValueCount: a.propValueCount,
 			}
+			ar.baseObject.relocateInline(&a.baseObject)
 			ar.setValuesFromSparse(a.items, int(idx))
 			ar.val.self = ar
 			ar.lengthProp.writable = a.lengthProp.writable
-			a._put("length", valProp(&ar.lengthProp))
+			// ar owns the storage now (its slots no longer alias a's inline slots)
+			ar._put("length", valProp(&ar.lengthProp))
 			return false
 		}
 	}
@@ -490,7 +492,7 @@ func protoChainHasIdxProps(proto *Object) bool {
 			}
 		case *baseObject:
 			p.fixPropOrder()
-			if p.idxPropCount > 0 {
+			if p.idxProps() > 0 {
 				return true
 			}
 		default:
