@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -158,6 +159,90 @@ func TestRegOpsDifferential(t *testing.T) {
 	}
 }
 
+// A condition comparing a slot with an int constant (regCmpJumpK) and the
+// fused call preamble behave as the plain instructions do, for every kind
+// of value in the slot (Issue #90 round 24).
+func TestRegOpsIntCompareAndCall(t *testing.T) {
+	const values = `[0, -0, 1, 2, 3, -1, 1.5, 2.0, NaN, Infinity, -Infinity,
+		9007199254740993, "", "2", "a", true, false, null, undefined, 2n,
+		{valueOf: function () { log += "v"; return 2; }}]`
+	var scripts []string
+	for _, op := range []string{"<", "<=", ">", ">=", "===", "!=="} {
+		for _, k := range []string{"0", "2", "-1"} {
+			scripts = append(scripts, fmt.Sprintf(`
+			var log = "";
+			(function () {
+				var vs = %s;
+				function arg(a) { if (a %[2]s %[3]s) { return "T"; } return "F"; }
+				function local(a) { var v = a; if (v %[2]s %[3]s) { return "T"; } return "F"; }
+				function loop(a) { var v = a, n = 0; while (v %[2]s %[3]s && n < 3) { n++; } return n; }
+				var out = [arg()];
+				for (var i = 0; i < vs.length; i++) {
+					[arg, local, loop].forEach(function (f) {
+						try { out.push(i + " " + f.name + " " + f(vs[i])); }
+						catch (e) { out.push(i + " " + f.name + " " + e.name); }
+					});
+				}
+				return out.join("\n") + log;
+			})()`, values, op, k))
+		}
+	}
+	scripts = append(scripts,
+		// The callee is read from an enclosing scope before it is assigned
+		// (undefined) and before it is initialised (TDZ).
+		`(function () { var r; function g() { return f(1); } try { r = g(); } catch (e) { r = e.name; } var f = function (x) { return x; }; return r + " " + g(); })()`,
+		`(function () { var r; function g() { return f(1); } try { r = g(); } catch (e) { r = e.name; } let f = function (x) { return x; }; return r + " " + g(); })()`,
+		`(function () { let f = function () { return typeof this; }; function g() { "use strict"; return f(); } return g(); })()`,
+	)
+	for i, src := range scripts {
+		off, on := regOpsRun(t, src, false), regOpsRun(t, src, true)
+		if off != on {
+			line, a, b := firstDiffLine(off, on)
+			t.Errorf("script %d differs at line %d:\noff: %s\non:  %s\nscript:\n%s", i, line, a, b, src)
+		}
+	}
+}
+
+func TestRegOpsCallPathEmitted(t *testing.T) {
+	p, err := Compile("regops.js", `
+	(function () {
+		function fib(n) { if (n < 2) { return 1; } return fib(n - 2) + fib(n - 1); }
+		var i = 0;
+		while (i < 3) { i++; }
+		return fib(i);
+	})()`, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cmps, calls, loops int
+	p.walkPrograms(func(q *Program) {
+		for _, ins := range q.code {
+			if _, ok := ins.(*regCmpJumpK); ok {
+				cmps++
+			}
+			if _, ok := ins.(*regUndefStash); ok {
+				calls++
+			}
+			if _, ok := ins.(*regLoopJump); ok {
+				loops++
+			}
+		}
+	})
+	// The loop's condition is a regCmpJumpK too, and its back edge must
+	// still be threaded onto it.
+	if cmps != 2 || calls != 3 || loops != 1 {
+		t.Fatalf("regCmpJumpK=%d, regUndefStash=%d, regLoopJump=%d", cmps, calls, loops)
+	}
+}
+
+// newCtx hands out stale frames, so saveCtx and the callers of newCtx must
+// assign every field of context. Adding a field fails here until they do.
+func TestContextFieldsAllSaved(t *testing.T) {
+	if n := reflect.TypeOf(context{}).NumField(); n != 13 {
+		t.Fatalf("context has %d fields: assign the new one in saveCtx (or in both newCtx callers), then update this count", n)
+	}
+}
+
 // The fused instructions must actually be selected, in nested functions
 // too (Issue #34 measured a new path that never ran).
 func TestRegOpsEmitted(t *testing.T) {
@@ -187,6 +272,9 @@ func TestRegOpsEmitted(t *testing.T) {
 				}
 			}
 			if _, ok := ins.(*regCmpJump); ok {
+				jumps++
+			}
+			if _, ok := ins.(*regCmpJumpK); ok {
 				jumps++
 			}
 			if r, ok := ins.(*regIncDec); ok {

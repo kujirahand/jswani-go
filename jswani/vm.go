@@ -1064,9 +1064,9 @@ func (vm *vm) pushCtx() {
 		ex.stack = vm.captureStack(nil, 0)
 		panic(ex)
 	}
-	vm.callStack = append(vm.callStack, context{})
-	ctx := &vm.callStack[len(vm.callStack)-1]
+	ctx := vm.newCtx()
 	vm.saveCtx(ctx)
+	ctx.slim = false
 	vm.fusedTmp, vm.fusedSpare = vm.fusedSpare, nil
 	if vm.fusedTmp == nil && len(vm.fusedPool) > 0 {
 		vm.fusedTmp = vm.fusedPool[len(vm.fusedPool)-1]
@@ -1112,10 +1112,22 @@ func (vm *vm) pushCtxSlim() {
 		ex.stack = vm.captureStack(nil, 0)
 		panic(ex)
 	}
-	vm.callStack = append(vm.callStack, context{})
-	ctx := &vm.callStack[len(vm.callStack)-1]
+	ctx := vm.newCtx()
 	vm.saveCtx(ctx)
 	ctx.slim = true
+}
+
+// newCtx appends a frame to the call stack and returns it. Its fields are
+// stale: the caller must fill every one (saveCtx and slim), which avoids
+// zeroing the frame first only to overwrite it (Issue #90 round 24).
+func (vm *vm) newCtx() *context {
+	n := len(vm.callStack)
+	if n < cap(vm.callStack) {
+		vm.callStack = vm.callStack[:n+1]
+	} else {
+		vm.callStack = append(vm.callStack, context{})
+	}
+	return &vm.callStack[n]
 }
 
 func (vm *vm) restoreCtx(ctx *context) {
