@@ -88,6 +88,9 @@ type Program struct {
 	// instructions run the enter without an extra dispatch (Issue #78).
 	directEnter *enterFuncStashless
 
+	// regFused is set once fuseRegOps has run (Issue #90).
+	regFused bool
+
 	funcName unistring.String
 	src      *file.File
 	srcMap   []srcMapItem
@@ -1298,6 +1301,7 @@ func (c *compiler) compileModule(module *SourceTextModuleRecord) {
 
 	scope.finaliseVarAlloc(0)
 	c.p.fuseNumericOps()
+	c.p.fuseRegOpsTree()
 	m := &newModule{
 		moduleCore: module,
 		newAsyncFunc: newAsyncFunc{
@@ -1479,6 +1483,7 @@ func (c *compiler) compile(in *ast.Program, strict, inGlobal bool, evalVm *vm) {
 
 	scope.finaliseVarAlloc(0)
 	c.p.fuseNumericOps()
+	c.p.fuseRegOpsTree()
 	c.stringCache = nil
 }
 

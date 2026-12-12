@@ -399,3 +399,8 @@ PR #45・#47・#48 は巻き戻し、PR-0 のカウンタだけを基盤
 
 - StringRegexp（464,968 allocs/op）の pprof では、find-all コールバックの append 増加が首位（alloc_objects の 18.2%）で、マッチ毎のグループ名スライスと呼び出し毎の []rune 変換が続いた。グループ名をコンパイル済みパターン毎にキャッシュしてマッチ間で共有し、find-all の結果を事前確保し、find-all の runes バッファを `sync.Pool` で再利用する。StringRegexp: allocs 464,919 → 387,049（**-16.7%**）、bytes **-10.7%**、時間は（ノイズの大きい）`just bench` ペアで **-3.2%**、直接計測では -15% 以上。他プログラムの allocs は不変。合計 goja 比は同一計測で x1.55 → x1.60。
 - 記録の全文は docs/benchmarks-ja.md の「高速化 第20弾」。
+
+## 第21弾: レジスタオペランド命令（Issue #90 段階A〜C）
+
+- ローカル変数と定数を命令内で直接指定する `regBin`／`regCmpJump`／`regIncDec` を追加した。実行命令数は合計 **-21.7%**（Recursive -45.0%、NSieve -37.2%、FannkuchRedux -36.2%）、時間は合計 **-9.4%**（NSieve -34.9%、FannkuchRedux -27.2%、Recursive -24.5%、交互 A/B の中央値）。高速経路に乗らない場合は元の命令列へ落ちるため意味論は不変で、allocs も不変。
+- 記録の全文は docs/benchmarks-ja.md の「高速化 第21弾」。

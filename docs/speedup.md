@@ -460,3 +460,8 @@ docs/benchmarks.md, "Ninth speedup pass (reverted)".
   and -15% or more in direct runs; other programs' allocs are
   unchanged. Total goja ratio x1.55 → x1.60 in the same runs.
 - Full record: docs/benchmarks.md, "Twentieth speedup pass".
+
+## Twenty-first pass: register-operand instructions (Issue #90 stages A-C)
+
+- Added `regBin` / `regCmpJump` / `regIncDec`, which name locals and constants in the instruction. Executed instructions fell **21.7%** in total (Recursive -45.0%, NSieve -37.2%, FannkuchRedux -36.2%) and time **9.4%** (NSieve -34.9%, FannkuchRedux -27.2%, Recursive -24.5%; medians of alternating A/B runs). Cases off the fast path fall through to the original sequence, so semantics are unchanged, as are allocations.
+- Full record: "Twenty-first speedup pass" in docs/benchmarks.md.

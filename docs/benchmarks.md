@@ -2012,3 +2012,85 @@ Verification:
   were done by the supervising agent, which also fixed the first
   pool implementation (returning `&localSlice` to the pool
   allocated once per call and measured zero gain).
+
+## Twenty-first speedup pass: register-operand instructions (Issue #90 stages A-C)
+
+New instructions name local variables and constants directly. A peephole pass
+run once compilation is complete (`jswani/compiler_regops.go`) fuses:
+
+| Before | Instruction | Stage |
+|---|---|---|
+| `X` `Y` op | `regBin` (pushes the result) | A |
+| `X` `Y` compare `jneP`/`jeqP` | `regCmpJump` (compare and branch) | B |
+| `X` `Y` op `storeP d` | `regBin` (writes the result in place) | C |
+| `L` `inc`/`dec` `storeP L` | `regIncDec` (`i++` as a statement) | C |
+
+`X` and `Y` are locals (`var`/`let`/`const`, arguments) or constants; the
+operators are `+ - * % < <= > >= === !==`.
+
+How semantics are preserved:
+
+- The fast path runs only when every operand is initialised and the operation
+  can neither have a side effect nor throw (numbers for arithmetic and
+  relational operators, any value for `===`/`!==`). Otherwise only the replaced
+  first instruction runs and the untouched rest of the sequence follows
+  (deoptimisation by fall-through), so TDZ, `valueOf`, string concatenation and
+  BigInt are handled by the original instructions.
+- Only the first instruction is replaced and the rest skipped, so no pc, jump
+  target or srcMap entry moves.
+- A nested function's access instructions are rewritten later by the enclosing
+  scope's `finaliseVarAlloc`, so fusion runs after the top-level compile.
+
+`jswani/regops_internal_test.go` compares runs with `enableRegOps` on and off
+and checks that the instructions are actually selected. Test262 has 0 failures.
+
+### Results
+
+Instruction counts from `-tags jswani_opcount`; times are medians of 5
+alternating A/B runs against main (`-benchtime=3x`, Apple Silicon). allocs/op
+is effectively unchanged on every program.
+
+| Benchmark | instr. before | instr. after | ms/op before | ms/op after |
+|---|---:|---:|---:|---:|
+| ArrayOps | 48.1M | 39.5M (-18.0%) | 500.7 | 471.7 (-5.8%) |
+| AsyncPromise | 14.7M | 12.2M (-16.8%) | 507.0 | 497.6 (-1.9%) |
+| BinaryTrees | 51.3M | 44.5M (-13.2%) | 469.8 | 450.5 (-4.1%) |
+| Closure | 55.6M | 47.1M (-15.2%) | 508.3 | 483.2 (-4.9%) |
+| FannkuchRedux | 115.7M | 73.8M (-36.2%) | 476.3 | 346.5 (-27.2%) |
+| JSON | 10.8M | 10.2M (-6.2%) | 489.0 | 482.5 (-1.3%) |
+| Mandelbrot | 101.5M | 80.1M (-21.1%) | 502.7 | 415.1 (-17.4%) |
+| MapSet | 54.4M | 46.1M (-15.3%) | 506.3 | 481.1 (-5.0%) |
+| NBody | 97.3M | 88.2M (-9.3%) | 516.8 | 480.3 (-7.1%) |
+| NSieve | 107.3M | 67.4M (-37.2%) | 501.0 | 326.1 (-34.9%) |
+| ObjectAccess | 71.4M | 64.4M (-9.8%) | 514.5 | 497.3 (-3.3%) |
+| PartialSums | 69.7M | 69.7M (0.0%) | 524.5 | 527.7 (+0.6%) |
+| Recursive | 119.1M | 65.6M (-45.0%) | 520.5 | 392.8 (-24.5%) |
+| Sorting | 91.6M | 69.7M (-23.9%) | 528.0 | 462.5 (-12.4%) |
+| SpectralNorm | 108.4M | 94.8M (-12.6%) | 495.2 | 446.5 (-9.8%) |
+| StringConcat | 63.2M | 48.8M (-22.9%) | 508.4 | 457.7 (-10.0%) |
+| StringLarge | 36.5M | 28.2M (-22.7%) | 510.8 | 487.4 (-4.6%) |
+| StringOps | 46.1M | 38.2M (-17.3%) | 516.2 | 492.7 (-4.5%) |
+| StringRegexp | 12.5M | 10.6M (-15.6%) | 538.8 | 531.8 (-1.3%) |
+| **total** | **1,275.1M** | **998.8M (-21.7%)** | **9,635** | **8,731 (-9.4%)** |
+
+PartialSums runs on numeric slots and fused instructions, so it has almost no
+matching sequences.
+
+Remaining (Issue #90): property/element access and call arguments (stage D) and
+register allocation for temporaries (stage E). `/`, bitwise operators and `==`
+are not covered yet.
+
+### Compile-time cost
+
+The table above compiles before the timer starts, so it excludes the fusion
+pass. `BenchmarkRegOpsCompile` in package `jswani` compares fusion off and on
+(medians of `-count=6`, Apple Silicon).
+
+| Workload | time off → on | bytes/op | allocs/op |
+|---|---:|---:|---:|
+| Short script via `RunString` (includes creating the runtime) | 6.66 → 6.89 µs (+3.5%) | 15,000 → 15,272 | 203 → 207 |
+| Compiling all 19 `benchmarks/*.js` | 1.17 → 1.24 ms (+5.8%) | 1,884,833 → 1,910,112 | 28,811 → 29,221 |
+
+Each fused site costs one instruction allocation. A script that runs even a
+short loop earns it back at run time; code that mostly runs once pays it as
+overhead.
