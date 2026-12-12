@@ -377,3 +377,8 @@ PR #45・#47・#48 は巻き戻し、PR-0 のカウンタだけを基盤
 
 - 数値式が必要とするロードと呼び出しの結果が、汎用スタックと独立した `_toNum` を往復しなくなった。要素／プロパティロードは数値 tmp へ直接取り込み（`getElemLocalNum`/`getElemNum`/`getPropNum`）、通常の呼び出しは戻り値取り込みを仕掛け（`callNum`）、単一の変数ロードはラップする（`captureNum`）。実行命令数は SpectralNorm -14.53%（`_toNum` 4,400,400 → 1,600,000）、NBody -9.38%（`_toNum` 725,301 → 25,021）、ObjectAccess -6.07%、JSON -6.39%、合計 -4.22%（119,942,195 → 114,884,019）。悪化したプログラムはなく、アロケーションは不変。
 - 記録の全文は docs/benchmarks-ja.md の「高速化 第15弾」。
+
+## 第16弾: JSON の alloc 削減（Issue #5 候補3）
+
+- JSON の stringify/parse のアロケーションを意味論不変で削減した。ASCII 文字列の引用をバイト単位にしてリーダー確保を廃止、stringify のプロパティキーのスライスをネスト深さごとに再利用、`stringKeys` の事前確保、shape の slots を容量4で開始、parse した配列を容量8で開始。JSON の allocs は 1,483,564 → 998,560（**-32.7%**）、bytes -19.9%、時間は約-24%（交互 A/B）。全プログラムで allocs の悪化なし（合計 -16.7%）、実行命令数は完全一致。`encoding/json` デコーダ自体（約450k allocs/op）は意図的に残した（詳細は記録全文）。
+- 記録の全文は docs/benchmarks-ja.md の「高速化 第16弾」。

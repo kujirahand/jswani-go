@@ -1648,3 +1648,68 @@ Executed instructions (opcount, base = main 9b63298 after candidate 1):
   for numeric slots; lexical/argument shapes from the report were
   added as regression tests (they pass before and after the fix, the
   fix closes the remaining theoretical path).
+
+## Sixteenth speedup pass: JSON allocation reduction (Issue #5 candidate 3)
+
+[Japanese version](benchmarks-ja.md)
+
+JSON was the largest allocator of the suite (1,483,587 allocs/op).
+A fresh alloc profile on main f80ef07 (after candidates 1–2) showed,
+per op: `encoding/json` `Decoder.Token` ~380k flat, 
+`asciiString.utf16Reader` ~297k (every `quote()` in stringify built a
+reader), `(*baseObject).addSlot` ~268k (the slots slice regrew on
+almost every property), `(*baseObject).stringKeys` ~106k (stringify's
+key list regrew per object), `builtinJSON_decodeArray` appends ~75k,
+plus `jsontext.Token.String` ~69k inside the decoder.
+
+Implemented (semantics unchanged):
+
+- `quote()` quotes `kindASCII` strings byte-wise, with exactly the
+  same escaping as the utf16-reader path, instead of allocating a
+  reader per string. Non-ASCII kinds keep the generic path.
+- `jo()` reuses the property-key slice per nesting depth
+  (`ctx.keysStack`): a nested `jo()` uses a deeper slot, so the
+  parent's slice is never overwritten while it is iterated.
+- `(*baseObject).stringKeys` pre-sizes the result when the caller
+  passes a nil slice (capacity = number of own names).
+- `(*baseObject).addSlot` starts the slots slice with capacity 4 so
+  small objects do not reallocate on each of the first properties.
+- `builtinJSON_decodeArray` starts its element slice with capacity 8.
+
+Left alone, deliberately: replacing the `encoding/json` decoder with a
+hand-written scanner is the largest remaining item (~450k/op across
+`Token` and its helpers) but it owns JSON.parse's error behaviour and
+edge-case acceptance; the measured win above already reaches the
+candidate's -20–30% expectation without that risk. It stays a
+possible follow-up on Issue #5.
+
+Results (interleaved A/B, median of 3 runs for JSON; allocs are
+deterministic and identical in every run):
+
+| benchmark | allocs/op before | allocs/op after | time before | time after |
+|---|---:|---:|---:|---:|
+| JSON | 1,483,564 | 998,560 | ~199 ms | ~152 ms |
+
+- JSON: allocs **-32.7%**, bytes/op 64,525,436 → 51,686,494
+  (**-19.9%**), time **≈ -24%**.
+- All 16 programs: no allocation regression anywhere (total allocs
+  3,844,768 → 3,201,892, -16.7%; BinaryTrees also improves -25.0%
+  from the addSlot change, ObjectAccess -3.0%). Byte totals rise
+  slightly on a few programs (BinaryTrees +7.1%) from the capacity-4
+  slots; their times do not regress beyond shared-VM noise.
+- Executed instructions are identical for every program (total
+  114,884,019 before and after).
+- Verification: full test suite passes, Test262 PASS 39,243 /
+  FAIL 0 (unique-file extraction: 39,242, identical to main), new
+  JSON semantics tests in `jswani/tests/json_alloc_semantics_test.go`
+  (key order, duplicate keys, circular structures, toJSON,
+  replacer/reviver, deep nesting, large arrays/objects, escaping).
+- Mutation testing: 5 mutants (wrong `\n` escape in the ASCII path,
+  keysStack depth forced to 0, inverted enumerable check in
+  stringKeys, decodeArray `make` with length instead of capacity,
+  control characters left unescaped), all killed.
+- Implementation note: the initial draft was generated with Codex
+  Terra (gpt-5.6-terra) after the Claude Code Sonnet session limit
+  was reached; a >= 0x80 safety case in the ASCII quoting path was
+  added by the supervising agent, which also did all verification.
+- Codex Sol review: no findings.

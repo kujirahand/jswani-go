@@ -397,3 +397,17 @@ docs/benchmarks.md, "Ninth speedup pass (reverted)".
   (119,942,195 -> 114,884,019), no program worse, allocations
   unchanged.
 - Full record: docs/benchmarks.md, "Fifteenth speedup pass".
+
+## Sixteenth speedup pass: JSON allocation reduction (Issue #5 candidate 3)
+
+- JSON.stringify/parse allocations cut without touching semantics:
+  ASCII strings are quoted byte-wise instead of through an allocated
+  utf16 reader, stringify reuses its property-key slice per nesting
+  depth, `stringKeys` pre-sizes its result, shape slots start with
+  capacity 4, and parsed arrays start with capacity 8. JSON allocs
+  1,483,564 -> 998,560 (**-32.7%**), bytes -19.9%, time ≈ -24%
+  (interleaved A/B); no program's allocations regress (total
+  -16.7%), executed instructions identical. The `encoding/json`
+  decoder itself (~450k allocs/op) was left in place on purpose —
+  see the full record.
+- Full record: docs/benchmarks.md, "Sixteenth speedup pass".
