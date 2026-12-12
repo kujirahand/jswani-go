@@ -514,6 +514,12 @@ func (f *baseJsFuncObject) vmCall(vm *vm, n int) {
 // the fusedTmp/slotGen swap. All other function kinds keep the full
 // pushCtx via baseJsFuncObject.vmCall.
 func (f *funcObject) vmCall(vm *vm, n int) {
+	vm.enterFuncObject(f, n)
+}
+
+// enterFuncObject is the body of funcObject.vmCall, shared with
+// vm.callDirect (Issue #78).
+func (vm *vm) enterFuncObject(f *funcObject, n int) {
 	if f.prg.noNumSlots {
 		vm.pushCtxSlim()
 		countCtxSlim()

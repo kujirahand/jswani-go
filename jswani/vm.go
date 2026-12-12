@@ -4786,9 +4786,33 @@ func (numargs call) exec(vm *vm) {
 	// arg<numargs-1>
 	n := int(numargs)
 	v := vm.stack[vm.sp-n-1] // callee
+	if obj, ok := asObject(v); ok && vm.callDirect(obj, n) {
+		return
+	}
 	obj := vm.toCallee(v)
 
 	obj.self.vmCall(vm, n)
+}
+
+var enableDirectCall = true
+
+// callDirect is the Issue #78 PR1 fast path shared by call and callNum:
+// for a plain function whose first instruction is enterFuncStashless, it
+// performs funcObject.vmCall and the enter in one step and resumes the
+// callee at pc 1. Returns false to request the generic vmCall path.
+func (vm *vm) callDirect(obj *Object, n int) bool {
+	if !enableDirectCall {
+		return false
+	}
+	f, ok := obj.self.(*funcObject)
+	if !ok || f.prg.directEnter == nil {
+		return false
+	}
+	vm.enterFuncObject(f, n)
+	f.prg.directEnter.enter(vm)
+	vm.pc = 1
+	countCallDirect()
+	return true
 }
 
 func (vm *vm) clearStack() {
@@ -5085,6 +5109,13 @@ type enterFuncStashless struct {
 }
 
 func (e *enterFuncStashless) exec(vm *vm) {
+	e.enter(vm)
+	vm.pc++
+}
+
+// enter performs exec without advancing pc, so that callDirect and
+// _newCall can run it inline and resume the callee at pc 1 (Issue #78).
+func (e *enterFuncStashless) enter(vm *vm) {
 	sp := vm.sp
 	vm.sb = sp - vm.args - 1
 	d := int(e.args) - vm.args
@@ -5112,7 +5143,6 @@ func (e *enterFuncStashless) exec(vm *vm) {
 			vm.sp = ss
 		}
 	}
-	vm.pc++
 }
 
 type newFuncInstruction interface {
@@ -6142,7 +6172,14 @@ func (n _newCall) exec(vm *vm) {
 	vm.stash = f.stash
 	vm.privEnv = f.privEnv
 	vm.newTarget = valObj(ctorObj)
-	vm.pc = 0
+	if de := f.prg.directEnter; de != nil {
+		// Issue #78 PR1b: run the enter inline (it does not touch
+		// newTarget) and resume at pc 1. Still counted as countNewFast.
+		de.enter(vm)
+		vm.pc = 1
+	} else {
+		vm.pc = 0
+	}
 }
 
 // _newFixup applies the constructor return-value rule after _newCall:

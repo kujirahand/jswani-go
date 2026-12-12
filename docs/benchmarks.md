@@ -1773,3 +1773,82 @@ Results (opcount is deterministic; times are interleaved A/B medians):
   was reached; the supervising agent applied it and did all
   verification.
 - Codex Sol review: no findings.
+## Eighteenth speedup pass: direct enter for stashless functions (Issue #78 PR1)
+
+[Japanese version](benchmarks-ja.md)
+
+The first step of Issue #78 (call-path specialisation, designed by
+Opus; full design on the issue). A plain call to a stashless function
+previously cost five dispatches on the call path alone (`loadUndef`,
+callee load, `call`, `enterFuncStashless`, `_ret`), plus the
+`toCallee` call and the `vmCall` interface dispatch inside `call`.
+
+Implemented (semantics unchanged): when the callee of `call` or
+`callNum` is a `*funcObject` whose program starts with
+`enterFuncStashless`, `vm.callDirect` performs `funcObject.vmCall`
+(extracted verbatim as `vm.enterFuncObject`) and the enter (extracted
+as `enterFuncStashless.enter`, without the pc advance) in one step and
+resumes the callee at pc 1. The JS frame is still pushed through
+`pushCtx`/`pushCtxSlim`, so stack traces, overflow timing,
+`arguments` and `this` are unaffected. `Program.directEnter` is
+derived from `code[0]` at the end of function compilation, which
+guarantees `directEnter == code[0]` by construction. `_newCall`
+(PR1b) does the same for stashless constructors. Arrow, generator,
+async, class, bound, native and Proxy callees are excluded by the
+exact `*funcObject` type assertion; stashful functions have
+`directEnter == nil`. A new `CallDirectCount()` counter (the existing
+`CallPathCounts` signature is unchanged) and assertions in
+`benchmarks/opcount_test.go` prove the path is taken: Recursive
+385,891 calls, SpectralNorm 400,061, BinaryTrees 271,709, and
+`enterFuncStashless` is dispatched at most 10 times in Recursive.
+
+Results (opcount is deterministic; times are interleaved A/B medians
+against main 9105de4):
+
+| benchmark | instructions before | instructions after | time change |
+|---|---:|---:|---:|
+| Recursive | 5,565,631 | 5,179,740 (-6.93%) | about -1% (medians of 7- and 15-run rounds: -2.2%, -0.7%) |
+| BinaryTrees | 5,577,029 | 5,169,466 (-7.31%) | -5.5% (median of 15 runs, 12/15 wins) |
+| SpectralNorm | 16,476,098 | 16,076,037 (-2.43%) | no measurable change |
+| total (16 programs) | 114,395,915 | 113,001,437 (-1.22%) | — |
+
+- No program's instruction count increased; allocations are
+  unchanged (call-path work allocates nothing per call in these
+  benchmarks).
+- The time gain on Recursive is much smaller than the design
+  estimate (-5 to -8% for this step): the removed enter dispatch and
+  interface call were cheap, and the remaining per-call cost is the
+  context save/restore and the run loop itself. Following the
+  design's continuation criterion (stop if Recursive improves by
+  less than 3%), PR2 (callee-load fusion), PR3 (direct calls to
+  never-reassigned declarations) and PR4 (guarded inlining of pure
+  numeric leaf functions) are **not** pursued: each removes strictly
+  cheaper work than PR1 did, at higher compiler risk. The decision
+  and the measurements are recorded on Issue #78.
+- Verification: full test suite passes, Test262 PASS 39,243 /
+  FAIL 0 (counted from the test run), new semantics tests in
+  `jswani/tests/issue78_pr1_test.go` (reassignment fallback, callee
+  swapped to arrow/bound/native/class/generator/Proxy, argument
+  count mismatch, this binding, new.target, stack traces, overflow
+  recovery, default/rest/destructured parameters, generators,
+  numeric-context capture including a throwing callee, constructors
+  with locals).
+- Mutation testing: 4 mutants. Killed: resuming at pc 0 in
+  callDirect, removing the callee/this swap in enterFuncObject,
+  resuming at pc 0 in _newCall (this one initially survived and the
+  constructor-with-locals test above was added to kill it).
+  Survived: removing the `numCapture` reset on the callNum fallback
+  path — the reset is defensive; in every reachable flow the stale
+  value is overwritten by saveCtx/restoreCtx or re-armed by the
+  generic path, and no JS-level reproducer could be constructed.
+  The reset is kept.
+- Implementation note: the initial implementation was written by
+  Claude Code Sonnet; build/test verification, the review fixes and
+  the additional tests were done by the supervising agent.
+- Codex Sol review: no Critical/High findings. A Medium finding
+  (the first draft changed the public `CallPathCounts` signature)
+  was fixed by adding `CallDirectCount()` instead; a Low finding
+  (the `directEnter == code[0]` invariant was not enforced) was
+  fixed by deriving `directEnter` from `code[0]` after compilation;
+  a Low finding (no test proving the fast path fires) was fixed by
+  the opcount assertions above.

@@ -1927,10 +1927,11 @@ func (e *compiledFunctionLiteral) compile() (prg *Program, name unistring.String
 			e.c.p.code[emitArgsRestMark] = createArgsRestStash
 		}
 	} else {
-		enter = &enterFuncStashless{
+		efs := &enterFuncStashless{
 			stackSize: uint32(stackSize),
 			args:      uint32(paramsCount),
 		}
+		enter = efs
 		if enterFunc2Mark != -1 {
 			ef2 := &enterFuncBody{
 				extensible: e.c.scope.dynamic,
@@ -1946,6 +1947,14 @@ func (e *compiledFunctionLiteral) compile() (prg *Program, name unistring.String
 
 	strict = s.strict
 	prg = e.c.p
+	// Issue #78: if the first instruction is the stashless enter, expose
+	// it as the program's directEnter so call sites can run it inline.
+	// Deriving it from code[0] here guarantees directEnter == code[0].
+	if len(prg.code) > 0 {
+		if efs, ok := prg.code[0].(*enterFuncStashless); ok {
+			prg.directEnter = efs
+		}
+	}
 	// e.c.p.dumpCode()
 	if enterFunc2Mark != -1 {
 		e.c.popScope()

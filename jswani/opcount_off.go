@@ -12,8 +12,16 @@ func countNewFast() {}
 
 func countCtxSlim() {}
 
+func countCallDirect() {}
+
 // CallPathCounts returns the Issue #35 call-path counters; without the
 // jswani_opcount build tag they are always zero.
 func CallPathCounts() (newFast, ctxSlim uint64) {
 	return 0, 0
+}
+
+// CallDirectCount returns the Issue #78 callDirect counter; without the
+// jswani_opcount build tag it is always zero.
+func CallDirectCount() uint64 {
+	return 0
 }

@@ -42,8 +42,10 @@ func TestOpCounts(t *testing.T) {
 		// and the slim context switch are actually exercised by the
 		// call-heavy programs (the Issue #34 lesson).
 		newFast, ctxSlim := jswani.CallPathCounts()
+		callDirect := jswani.CallDirectCount()
 		fmt.Fprintf(&tsv, "%s\t%s\t%d\n", file, "callpath.newFast", newFast)
 		fmt.Fprintf(&tsv, "%s\t%s\t%d\n", file, "callpath.ctxSlim", ctxSlim)
+		fmt.Fprintf(&tsv, "%s\t%s\t%d\n", file, "callpath.callDirect", callDirect)
 		switch file {
 		case "binary-trees.js":
 			// 135,854 `new` expressions, all on plain constructors.
@@ -53,10 +55,27 @@ func TestOpCounts(t *testing.T) {
 			if ctxSlim < 100000 {
 				t.Errorf("%s: ctxSlim = %d, want >= 100000", file, ctxSlim)
 			}
+			// Issue #78: bottomUpTree/itemCheck recurse 271,708 times.
+			if callDirect < 270000 {
+				t.Errorf("%s: callDirect = %d, want >= 270000", file, callDirect)
+			}
 		case "recursive.js":
 			// 385,894 plain-function calls, all slot-free.
 			if ctxSlim < 300000 {
 				t.Errorf("%s: ctxSlim = %d, want >= 300000", file, ctxSlim)
+			}
+			// Issue #78: nearly all calls take the direct-enter path
+			// and the stashless enter is no longer dispatched.
+			if callDirect < 385000 {
+				t.Errorf("%s: callDirect = %d, want >= 385000", file, callDirect)
+			}
+			if got := counts["jswani.enterFuncStashless"]; got > 10 {
+				t.Errorf("%s: enterFuncStashless dispatched %d times, want <= 10", file, got)
+			}
+		case "spectral-norm.js":
+			// Issue #78: A(i, j) alone is called 400,000 times.
+			if callDirect < 400000 {
+				t.Errorf("%s: callDirect = %d, want >= 400000", file, callDirect)
 			}
 		}
 

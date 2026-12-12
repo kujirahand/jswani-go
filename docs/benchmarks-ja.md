@@ -1338,3 +1338,26 @@ JSON はスイート最大のアロケータだった（1,483,587 allocs/op）�
 - ミューテーションテスト: 5件（代入先スロットを読む、push しない、epoch を付けずに書く、融合が一致しない、skip = 0 で吸収したストアも実行する）、全検出。
 - 実装メモ: 初版ドラフトは Claude Code Sonnet のセッション上限到達のため Codex Terra（gpt-5.6-terra）で生成し、適用と検証は監督側が行った。
 - Codex Sol レビュー: 指摘なし。
+## 高速化 第18弾: stashless 関数の直接 enter（Issue #78 PR1）
+
+[English version](benchmarks.md)
+
+Issue #78（呼び出し経路の特殊化、Opus 設計。全文は Issue 上）の第1段階。stashless な関数への通常呼び出しは、呼び出し経路だけで5回のディスパッチ（`loadUndef`、callee ロード、`call`、`enterFuncStashless`、`_ret`）に加え、`call` 内の `toCallee` 呼び出しと `vmCall` の interface ディスパッチがかかっていた。
+
+実施した内容（意味論は不変）: `call` / `callNum` の callee が、先頭命令が `enterFuncStashless` の Program を持つ `*funcObject` の場合、`vm.callDirect` が `funcObject.vmCall`（そのまま `vm.enterFuncObject` として切り出し）と enter（`enterFuncStashless.enter` として pc を進めない形に切り出し）を1段で実行し、callee を pc 1 から再開する。JS フレームは従来どおり `pushCtx`/`pushCtxSlim` で積むため、スタックトレース、オーバーフローのタイミング、`arguments`、`this` には影響しない。`Program.directEnter` は関数コンパイルの最後に `code[0]` から導出するので、`directEnter == code[0]` が構造的に保証される。`_newCall`（PR1b）も stashless なコンストラクタに対して同じことを行う。arrow、generator、async、class、bound、native、Proxy の callee は `*funcObject` への厳密な型アサーションで除外され、stash を持つ関数は `directEnter == nil` で外れる。新規カウンタ `CallDirectCount()`（既存の `CallPathCounts` のシグネチャは不変）と `benchmarks/opcount_test.go` のアサーションで、経路が実際に使われることを示す: Recursive 385,891回、SpectralNorm 400,061回、BinaryTrees 271,709回で、`enterFuncStashless` のディスパッチは Recursive で最大10回。
+
+結果（opcount は決定的。時間は main 9105de4 との交互 A/B の中央値）:
+
+| benchmark | 命令数 前 | 命令数 後 | 時間の変化 |
+|---|---:|---:|---:|
+| Recursive | 5,565,631 | 5,179,740（-6.93%） | 約 -1%（7回・15回ラウンドの中央値で -2.2%、-0.7%） |
+| BinaryTrees | 5,577,029 | 5,169,466（-7.31%） | -5.5%（15回の中央値、12/15 勝ち） |
+| SpectralNorm | 16,476,098 | 16,076,037（-2.43%） | 測定可能な変化なし |
+| 合計（16本） | 114,395,915 | 113,001,437（-1.22%） | — |
+
+- 命令数が増えたプログラムはなく、allocs も不変（これらのベンチでは呼び出し経路は1回あたり確保を伴わない）。
+- Recursive の時間改善は設計見積もり（本段階で -5〜-8%）よりずっと小さい。除去した enter ディスパッチと interface 呼び出しが安かったためで、残りの呼び出しあたりコストは context の保存・復元と run ループ自体である。設計の継続条件（Recursive の改善が 3% 未満なら打ち切る）に従い、PR2（callee ロード融合）、PR3（再代入されない宣言への直接呼び出し）、PR4（純粋数値リーフのガード付きインライン化）は**実施しない**。いずれも PR1 が除去したものより安い処理しか除去できず、コンパイラ側のリスクは高い。判断と実測は Issue #78 に記録した。
+- 検証: 全テスト合格、Test262 PASS 39,243 / FAIL 0（実行結果から実数カウント）、新規の意味論テスト `jswani/tests/issue78_pr1_test.go`（再代入フォールバック、callee を arrow/bound/native/class/generator/Proxy に差し替え、引数の過不足、this 束縛、new.target、スタックトレース、オーバーフロー後の継続、デフォルト/rest/分割代入引数、ジェネレータ、throw する callee を含む数値文脈の捕捉、ローカル変数を持つコンストラクタ）。
+- ミューテーションテスト: mutant 4件。検出: callDirect で pc 0 から再開する、enterFuncObject の callee/this swap を除く、_newCall で pc 0 から再開する（当初は生存し、上記のローカル変数を持つコンストラクタのテストを追加して検出可能にした）。生存: callNum フォールバック経路の `numCapture` リセットを除く mutant — このリセットは防御的で、到達可能なフローでは古い値は saveCtx/restoreCtx で上書きされるか汎用経路で再設定され、JS レベルの再現ケースは構成できなかった。リセットは残置する。
+- 実装メモ: 初版の実装は Claude Code Sonnet が書き、ビルド・テスト検証、レビュー対応、テスト追加は監督側が行った。
+- Codex Sol レビュー: Critical/High の指摘なし。Medium 1件（初版が公開 API `CallPathCounts` のシグネチャを変えていた）は `CallDirectCount()` の追加で対応。Low 1件（`directEnter == code[0]` の不変条件が強制されていない）はコンパイル後に `code[0]` から導出する形で対応。Low 1件（fast path が使われることを示すテストがない）は上記の opcount アサーションで対応。
