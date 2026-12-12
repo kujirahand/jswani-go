@@ -495,7 +495,7 @@ func threadLoopEnds(code []instruction) {
 // after the function itself has been compiled, so fusing earlier would
 // hide them from that rewrite.
 func (p *Program) fuseRegOpsTree() {
-	if !enableRegOps {
+	if !enableRegOps && !enableNumSpecialize {
 		return
 	}
 	p.walkPrograms(func(q *Program) { q.fuseRegOps() })
@@ -532,6 +532,14 @@ func (p *Program) fuseRegOps() {
 	}
 	p.regFused = true
 	code := p.code
+	if enableNumSpecialize {
+		// Before the register fusion, which would otherwise take the
+		// loadVal of a `loadVal; _toNum` pair as an operand.
+		specialiseNumeric(code)
+	}
+	if !enableRegOps {
+		return
+	}
 	for i := 0; i < len(code); {
 		i += 1 + fuseRegAt(code, i)
 	}
