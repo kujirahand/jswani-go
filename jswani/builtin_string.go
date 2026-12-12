@@ -1219,7 +1219,7 @@ func (r *Runtime) createStringIterProto(val *Object) objectImpl {
 		}
 		return nil
 	})), true, false, true)
-	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classStringIterator))), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classStringIterator.String()))), false, false, true))
 
 	return o
 }

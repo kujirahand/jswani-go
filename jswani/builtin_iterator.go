@@ -802,7 +802,7 @@ func (r *Runtime) addIteratorHelpers(o *baseObject) {
 		return valObj(r.getIteratorCtor())
 	}, "constructor"))
 	o._putSym(SymToStringTag, r.iteratorProtoAccessor(valSym(SymToStringTag), func() Value {
-		return valStr(strASCII(asciiString(classIterator)))
+		return valStr(strASCII(asciiString(classIterator.String())))
 	}, "[Symbol.toStringTag]"))
 }
 
@@ -816,7 +816,7 @@ func (r *Runtime) createIteratorHelperProto(val *Object) objectImpl {
 		return nil
 	})), true, false, true)
 	o._putProp("return", valObj(r.newNativeFunc(r.iteratorHelperProto_return, "return", 0)), true, false, true)
-	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classIteratorHelper))), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classIteratorHelper.String()))), false, false, true))
 
 	return o
 }

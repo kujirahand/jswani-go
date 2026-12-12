@@ -1,0 +1,256 @@
+package jswani
+
+import (
+	"testing"
+)
+
+var plainObjectSink []*baseObject
+
+// A plain object with up to three properties must need a single allocation: the Object and its baseObject
+// are allocated together and the first slots live in baseObject.inl.
+func TestPlainObjectAllocs(t *testing.T) {
+	r := New()
+	proto := r.global.ObjectPrototype
+	one, two := intToValue(1), intToValue(2)
+
+	const n = 100
+	sink := make([]*baseObject, n)
+	build := func() {
+		for i := range sink {
+			o := r.newBaseObject(proto, classObject)
+			o._put("a", one)
+			o._put("b", two)
+			sink[i] = o
+		}
+	}
+	// AllocsPerRun also does a warm-up run, which creates the shapes.
+	allocs := testing.AllocsPerRun(20, build)
+	plainObjectSink = sink
+
+	if perObj := allocs / n; perObj > 1.2 {
+		t.Fatalf("%.2f allocs per object, want at most 1.2", perObj)
+	}
+	for _, o := range sink {
+		if o.val.self != objectImpl(o) {
+			t.Fatal("object and baseObject are not linked")
+		}
+		if got := o.val.Get("a"); !got.StrictEquals(one) {
+			t.Fatalf("a = %v", got)
+		}
+		if got := o.val.Get("b"); !got.StrictEquals(two) {
+			t.Fatalf("b = %v", got)
+		}
+	}
+}
+
+func TestPlainObjectMoreThanInlineSlots(t *testing.T) {
+	r := New()
+	o := r.newBaseObject(r.global.ObjectPrototype, classObject)
+	names := []string{"a", "b", "c", "d", "e", "f"}
+	for i, name := range names {
+		if err := o.val.Set(name, i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if o.dict() {
+		t.Fatal("object should still be in shape mode")
+	}
+	if len(o.slots) != len(names) {
+		t.Fatalf("len(slots) = %d, want %d", len(o.slots), len(names))
+	}
+	for i, name := range names {
+		if got := o.val.Get(name).ToInteger(); got != int64(i) {
+			t.Fatalf("%s = %d, want %d", name, got, i)
+		}
+	}
+	if got := o.val.Keys(); len(got) != len(names) || got[0] != "a" || got[5] != "f" {
+		t.Fatalf("keys = %v", got)
+	}
+}
+
+func TestPlainObjectDictionaryMode(t *testing.T) {
+	r := New()
+	o := r.newBaseObject(r.global.ObjectPrototype, classObject)
+	for i, name := range []string{"a", "b", "c"} {
+		if err := o.val.Set(name, i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Deleting a property that is not the last one demotes the object to dictionary mode.
+	if err := o.val.Delete("a"); err != nil {
+		t.Fatal(err)
+	}
+	if !o.dict() {
+		t.Fatal("object should be in dictionary mode")
+	}
+	if o.slots != nil {
+		t.Fatal("slots must be nil in dictionary mode")
+	}
+	if err := o.val.Set("d", 3); err != nil {
+		t.Fatal(err)
+	}
+	if got := o.val.Keys(); len(got) != 3 || got[0] != "b" || got[1] != "c" || got[2] != "d" {
+		t.Fatalf("keys = %v", got)
+	}
+	if a := o.val.Get("a"); !isEmptyValue(a) && !isUndefinedValue(a) {
+		t.Fatal("a was not deleted")
+	}
+	if got := o.val.Get("d").ToInteger(); got != 3 {
+		t.Fatalf("d = %d", got)
+	}
+	if !o.dict() {
+		t.Fatal("dictionary mode must be permanent")
+	}
+}
+
+func TestPlainObjectSymbolsAndPrivateElements(t *testing.T) {
+	r := New()
+	o := r.newBaseObject(r.global.ObjectPrototype, classObject)
+	if o.extra != nil {
+		t.Fatal("extra must be allocated lazily")
+	}
+	if err := o.val.Set("x", 1); err != nil {
+		t.Fatal(err)
+	}
+	if o.extra != nil {
+		t.Fatal("string properties in shape mode must not allocate extra")
+	}
+
+	sym := NewSymbol("s")
+	if err := o.val.SetSymbol(sym, 42); err != nil {
+		t.Fatal(err)
+	}
+	if o.extra == nil || o.dict() {
+		t.Fatal("a symbol property needs extra but keeps shape mode")
+	}
+	if got := o.val.GetSymbol(sym).ToInteger(); got != 42 {
+		t.Fatalf("symbol value = %d", got)
+	}
+	if syms := o.val.Symbols(); len(syms) != 1 || syms[0] != sym {
+		t.Fatalf("symbols = %v", syms)
+	}
+
+	typ := &privateEnvType{numFields: 2}
+	if o.getPrivateEnv(typ, false) != nil {
+		t.Fatal("private env must not exist yet")
+	}
+	env := o.getPrivateEnv(typ, true)
+	if env == nil || len(env.fields) != 2 {
+		t.Fatalf("env = %v", env)
+	}
+	if o.getPrivateEnv(typ, false) != env {
+		t.Fatal("private env was not stored")
+	}
+	if o.dict() {
+		t.Fatal("private elements must not switch to dictionary mode")
+	}
+
+	// Properties added after extra exists still go to shape mode, and the symbol survives a demotion.
+	if err := o.val.Set("y", 2); err != nil {
+		t.Fatal(err)
+	}
+	if o.dict() {
+		t.Fatal("object should still be in shape mode")
+	}
+	if err := o.val.Delete("x"); err != nil {
+		t.Fatal(err)
+	}
+	if !o.dict() {
+		t.Fatal("object should be in dictionary mode")
+	}
+	if got := o.val.GetSymbol(sym).ToInteger(); got != 42 {
+		t.Fatalf("symbol value after toDict = %d", got)
+	}
+	if got := o.val.Get("y").ToInteger(); got != 2 {
+		t.Fatalf("y = %d", got)
+	}
+	if o.getPrivateEnv(typ, false) != env {
+		t.Fatal("private env lost after toDict")
+	}
+}
+
+// Converting between standard and sparse arrays copies the baseObject; the slots must not keep pointing
+// into the inline storage of the discarded copy.
+func TestArraySparseMigrationKeepsProperties(t *testing.T) {
+	r := New()
+	v, err := r.RunString(`
+		var a = [1, 2, 3];
+		a.foo = "bar";
+		a[100000] = 1;
+		a.baz = 7;
+		var s = a.foo + a.baz + a.length;
+		a.length = 3;
+		a.length = 5;
+		s += ":" + a.foo + a.baz + a.length;
+		s
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := v.String(), "bar7100001:bar75"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// relocateInline must re-point a copied baseObject's slots at the copy's own
+// inline storage: after the standard <-> sparse array migration copies a
+// baseObject by value, writes through the copy must not land in the source.
+func TestRelocateInlineAfterCopy(t *testing.T) {
+	r := New()
+	src := r.newBaseObject(r.global.ObjectPrototype, classObject)
+	if err := src.val.Set("a", 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := src.val.Set("b", 2); err != nil {
+		t.Fatal(err)
+	}
+	cp := *src
+	cp.relocateInline(src)
+	if len(cp.slots) > 0 && &cp.slots[0] != &cp.inl[0] {
+		t.Fatal("copied slots do not point at the copy's inline storage")
+	}
+	// Write through the copy's slots directly (cp.val still points at src's
+	// Object, whose self is src, so going through it would not touch cp).
+	cp.slots[0] = intToValue(10)
+	if src.slots[0].StrictEquals(intToValue(10)) {
+		t.Fatal("write through the copy leaked into the source's inline storage")
+	}
+}
+
+// The sparse -> standard direction of the array migration (which needs at
+// least 1024 sparse items) must also keep the named properties that live in
+// the inline slots, and later writes must go to the converted object.
+func TestArraySparseToStandardMigration(t *testing.T) {
+	r := New()
+	v, err := r.RunString(`
+		var a = [];
+		for (var i = 0; i < 1030; i++) a[i * 10] = i;
+		a.foo = "bar";
+		a.baz = 7;
+		a[5] = 999;
+		a.foo = "quux";
+		a
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := v.ToObject(r)
+	if _, ok := o.self.(*arrayObject); !ok {
+		t.Fatalf("expected conversion back to a standard array, got %T", o.self)
+	}
+	if got := o.Get("foo").String(); got != "quux" {
+		t.Fatalf("foo = %q, want quux", got)
+	}
+	if got := o.Get("baz").ToInteger(); got != 7 {
+		t.Fatalf("baz = %d, want 7", got)
+	}
+	if got := o.Get("5").ToInteger(); got != 999 {
+		t.Fatalf("a[5] = %d, want 999", got)
+	}
+	if got := o.Get("10290").ToInteger(); got != 1029 {
+		t.Fatalf("a[10290] = %d, want 1029", got)
+	}
+	if got := o.Get("length").ToInteger(); got != 10291 {
+		t.Fatalf("length = %d, want 10291", got)
+	}
+}

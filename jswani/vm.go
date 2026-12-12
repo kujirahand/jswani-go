@@ -2819,7 +2819,7 @@ func (ic *setIC) store(v, val Value) (ok bool) {
 		return false
 	}
 	b, isBase := o.self.(*baseObject)
-	if !isBase || b.values != nil || b.shape != e.shape || e.slot >= len(b.slots) {
+	if !isBase || b.dict() || b.shape != e.shape || e.slot >= len(b.slots) {
 		return false
 	}
 	if slotVal := b.slots[e.slot]; isEmptyValue(slotVal) {
@@ -2839,7 +2839,7 @@ func (ic *setIC) recordStore(v Value) {
 		return
 	}
 	b, isBase := o.self.(*baseObject)
-	if !isBase || b.values != nil || b.shape == nil {
+	if !isBase || b.dict() || b.shape == nil {
 		return
 	}
 	if ic.misses.Load() >= icMaxMisses {
@@ -3310,7 +3310,7 @@ func (ic *propIC) load(v Value) (res Value, ok bool) {
 		return Value{}, false
 	}
 	b, isBase := o.self.(*baseObject)
-	if !isBase || b.values != nil || b.shape != e.shape {
+	if !isBase || b.dict() || b.shape != e.shape {
 		return Value{}, false
 	}
 	for i := 0; i < e.depth; i++ {
@@ -3318,10 +3318,10 @@ func (ic *propIC) load(v Value) (res Value, ok bool) {
 		if p == nil {
 			return Value{}, false
 		}
-		// A link in dictionary mode has shape == nil and values != nil, so the values check is essential;
+		// A link in dictionary mode has shape == nil and dict() true, so the dict check is essential;
 		// a nil shape with values == nil is the legitimate empty shape.
 		b, isBase = p.self.(*baseObject)
-		if !isBase || b.values != nil || b.shape != e.protos[i] {
+		if !isBase || b.dict() || b.shape != e.protos[i] {
 			return Value{}, false
 		}
 	}
@@ -3336,7 +3336,7 @@ func (ic *propIC) record(v Value) {
 		return
 	}
 	b, isBase := o.self.(*baseObject)
-	if !isBase || b.values != nil {
+	if !isBase || b.dict() {
 		return
 	}
 	if ic.misses.Load() >= icMaxMisses {
@@ -3357,7 +3357,7 @@ func (ic *propIC) record(v Value) {
 			return
 		}
 		b, isBase = p.self.(*baseObject)
-		if !isBase || b.values != nil {
+		if !isBase || b.dict() {
 			return
 		}
 		e.protos[d] = b.shape
@@ -6356,7 +6356,7 @@ func (formalArgs createArgsMapped) exec(vm *vm) {
 	args := &argumentsObject{}
 	args.extensible = true
 	args.prototype = vm.r.global.ObjectPrototype
-	args.class = "Arguments"
+	args.class = classArguments
 	v.self = args
 	args.val = v
 	args.length = vm.args
@@ -6391,7 +6391,7 @@ func (formalArgs createArgsMapped) exec(vm *vm) {
 type createArgsUnmapped uint32
 
 func (formalArgs createArgsUnmapped) exec(vm *vm) {
-	args := vm.r.newBaseObject(vm.r.global.ObjectPrototype, "Arguments")
+	args := vm.r.newBaseObject(vm.r.global.ObjectPrototype, classArguments)
 	i := 0
 	c := int(formalArgs)
 	if vm.args < c {

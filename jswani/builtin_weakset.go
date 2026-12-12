@@ -109,7 +109,7 @@ func (r *Runtime) createWeakSetProto(val *Object) objectImpl {
 	o._putProp("delete", valObj(r.newNativeFunc(r.weakSetProto_delete, "delete", 1)), true, false, true)
 	o._putProp("has", valObj(r.newNativeFunc(r.weakSetProto_has, "has", 1)), true, false, true)
 
-	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classWeakSet))), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classWeakSet.String()))), false, false, true))
 
 	return o
 }

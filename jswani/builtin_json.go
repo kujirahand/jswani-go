@@ -222,7 +222,7 @@ func (r *Runtime) builtinJSON_stringify(call FunctionCall) Value {
 				case kindObject:
 					v, _ := asObject(value)
 					switch v.self.className() {
-					case classNumber, classString:
+					case classNumber.String(), classString.String():
 						name = value.String()
 					default:
 						continue
@@ -346,11 +346,11 @@ func (ctx *_builtinJSON_stringifyContext) str(key Value, holder *Object) bool {
 				return true
 			} else {
 				switch o1.className() {
-				case classNumber:
+				case classNumber.String():
 					value = o1.val.ordinaryToPrimitiveNumber()
-				case classString:
+				case classString.String():
 					value = o1.val.ordinaryToPrimitiveString()
-				case classBoolean:
+				case classBoolean.String():
 					if o.ToInteger() != 0 {
 						value = valueTrue
 					} else {
@@ -393,7 +393,7 @@ func (ctx *_builtinJSON_stringifyContext) str(key Value, holder *Object) bool {
 		ctx.r.typeErrorResult(true, "Do not know how to serialize a BigInt")
 	case kindObject:
 		value1 := asObjectPtr(value)
-		if value1.self.className() == classRawJSON {
+		if value1.self.className() == classRawJSON.String() {
 			ctx.buf.WriteString(value1.self.getStr("rawJSON", Value{}).String())
 			return true
 		}
@@ -662,7 +662,7 @@ func (r *Runtime) builtinJSON_rawJSON(call FunctionCall) Value {
 func (r *Runtime) builtinJSON_isRawJSON(call FunctionCall) Value {
 	arg := call.Argument(0)
 	if o, ok := asObject(arg); ok {
-		if o.self.className() == classRawJSON {
+		if o.self.className() == classRawJSON.String() {
 			return valueTrue
 		}
 	}
@@ -679,7 +679,7 @@ func (r *Runtime) getJSON() *Object {
 		JSON._putProp("stringify", valObj(r.newNativeFunc(r.builtinJSON_stringify, "stringify", 3)), true, false, true)
 		JSON._putProp("rawJSON", valObj(r.newNativeFunc(r.builtinJSON_rawJSON, "rawJSON", 1)), true, false, true)
 		JSON._putProp("isRawJSON", valObj(r.newNativeFunc(r.builtinJSON_isRawJSON, "isRawJSON", 1)), true, false, true)
-		JSON._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classJSON))), false, false, true))
+		JSON._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classJSON.String()))), false, false, true))
 	}
 	return ret
 }

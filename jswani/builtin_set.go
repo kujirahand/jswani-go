@@ -585,7 +585,7 @@ func (r *Runtime) createSetProto(val *Object) objectImpl {
 	o._putProp("keys", valObj(setValues), true, false, true)
 	o._putProp("entries", valObj(r.newNativeFunc(r.setProto_entries, "entries", 0)), true, false, true)
 	o._putSym(SymIterator, valueProp(valObj(setValues), true, false, true))
-	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classSet))), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classSet.String()))), false, false, true))
 
 	return o
 }
@@ -605,7 +605,7 @@ func (r *Runtime) createSetIterProto(val *Object) objectImpl {
 		}
 		return nil
 	})), true, false, true)
-	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classSetIterator))), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classSetIterator.String()))), false, false, true))
 
 	return o
 }

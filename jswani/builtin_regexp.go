@@ -1331,7 +1331,7 @@ func (r *Runtime) createRegExpStringIteratorPrototype(val *Object) objectImpl {
 		}
 		return nil
 	})), true, false, true)
-	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classRegExpStringIterator))), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classRegExpStringIterator.String()))), false, false, true))
 
 	return o
 }

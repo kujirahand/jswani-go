@@ -276,7 +276,7 @@ func (r *Runtime) createWeakMapProto(val *Object) objectImpl {
 	o._putProp("getOrInsert", valObj(r.newNativeFunc(r.weakMapProto_getOrInsert, "getOrInsert", 2)), true, false, true)
 	o._putProp("getOrInsertComputed", valObj(r.newNativeFunc(r.weakMapProto_getOrInsertComputed, "getOrInsertComputed", 2)), true, false, true)
 
-	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classWeakMap))), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classWeakMap.String()))), false, false, true))
 
 	return o
 }
