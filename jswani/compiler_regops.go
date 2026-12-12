@@ -39,6 +39,14 @@ package jswani
 
 var enableRegOps = true
 
+// enableCallPreamble fuses `_loadUndef; loadStashLex`, the two loads that
+// precede a call of a function from an enclosing scope.
+var enableCallPreamble = true
+
+// enableIntCompare specialises a condition that compares a slot with an
+// int constant.
+var enableIntCompare = true
+
 type regKind uint8
 
 const (
@@ -255,10 +263,20 @@ func regArith(op uint8, a, b Value) (Value, bool) {
 // is false for all four, as in cmp); strict equality takes any values.
 func regCompare(op uint8, a, b Value) (bool, bool) {
 	switch op {
-	case rSeq:
-		return a.StrictEquals(b), true
-	case rSneq:
-		return !a.StrictEquals(b), true
+	case rSeq, rSneq:
+		// Two ints are strictly equal exactly when their payloads are;
+		// everything else goes through StrictEquals (Issue #90 round 24).
+		eq := false
+		if ai, ok := asInt(a); ok {
+			if bi, ok := asInt(b); ok {
+				eq = ai == bi
+			} else {
+				eq = a.StrictEquals(b)
+			}
+		} else {
+			eq = a.StrictEquals(b)
+		}
+		return eq == (op == rSeq), true
 	}
 	if ai, ok := asInt(a); ok {
 		if bi, ok := asInt(b); ok {
@@ -465,6 +483,9 @@ func threadLoopEnds(code []instruction) {
 			continue
 		}
 		c, ok := code[t].(*regCmpJump)
+		if k, isK := code[t].(*regCmpJumpK); isK {
+			c, ok = &k.gen, true
+		}
 		if !ok {
 			continue
 		}
@@ -556,6 +577,12 @@ func fuseRegAt(code []instruction, i int) int {
 	if n := fuseIncDecAt(code, i); n > 0 {
 		return n
 	}
+	if enableCallPreamble && code[i] == instruction(loadUndef) {
+		if g, ok := at(i + 1).(loadStashLex); ok {
+			code[i] = &regUndefStash{g}
+			return 1
+		}
+	}
 	a, ok := regSrcOf(code[i])
 	if !ok {
 		return 0
@@ -573,7 +600,11 @@ func fuseRegAt(code []instruction, i int) int {
 	}
 	if isRegCompare(op) {
 		if j, ok := at(i + 3).(jneP); ok {
-			code[i] = &regCmpJump{a: a, b: b, orig: code[i], op: op, off: int32(j), onTrue: false}
+			c := &regCmpJump{a: a, b: b, orig: code[i], op: op, off: int32(j), onTrue: false}
+			code[i] = c
+			if k, ok := asInt(b.k); ok && enableIntCompare && b.kind == rkConst && a.kind != rkConst {
+				code[i] = &regCmpJumpK{gen: *c, k: k}
+			}
 			return 3
 		}
 		if j, ok := at(i + 3).(jeqP); ok {
@@ -614,4 +645,71 @@ func fuseIncDecAt(code []instruction, i int) int {
 	}
 	code[i] = &regIncDec{orig: code[i], dst: dst, delta: delta}
 	return 2
+}
+
+type regUndefStash struct{ g loadStashLex }
+
+func (r *regUndefStash) exec(vm *vm) {
+	stash := vm.stash
+	for i := int(r.g >> 24); i > 0; i-- {
+		stash = stash.outer
+	}
+	v := stash.getByIdx(uint32(r.g & 0x00FFFFFF))
+	if isEmptyValue(v) {
+		vm.push(_undefined)
+		vm.pc++
+		return
+	}
+	vm.stack.expand(vm.sp + 1)
+	vm.stack[vm.sp] = _undefined
+	vm.stack[vm.sp+1] = v
+	vm.sp += 2
+	vm.pc += 2
+}
+
+// regCmpJumpK is a regCmpJump (jneP form) whose right operand is an int
+// constant, such as `n < 2` or `n === 0`.
+type regCmpJumpK struct {
+	gen regCmpJump
+	k   int64
+}
+
+func (r *regCmpJumpK) exec(vm *vm) {
+	i := int(r.gen.a.idx)
+	switch r.gen.a.kind {
+	case rkLex:
+		if i > 0 {
+			i += vm.args
+		} else if i = -i; i > vm.args {
+			r.gen.exec(vm)
+			return
+		}
+	case rkLocal:
+		i += vm.args
+	}
+	v, ok := asInt(vm.stack[vm.sb+i])
+	if !ok {
+		r.gen.exec(vm)
+		return
+	}
+	var c bool
+	switch r.gen.op {
+	case rLt:
+		c = v < r.k
+	case rLte:
+		c = v <= r.k
+	case rGt:
+		c = v > r.k
+	case rGte:
+		c = v >= r.k
+	case rSeq:
+		c = v == r.k
+	default:
+		c = v != r.k
+	}
+	if c {
+		vm.pc += 4
+	} else {
+		vm.pc += 3 + int(r.gen.off)
+	}
 }
