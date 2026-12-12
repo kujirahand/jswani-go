@@ -2254,3 +2254,23 @@ other runs of the same setup). The first version of this table described the
 second row as never on the fast path; it is mixed, so the rows are now
 separate (review of PR #94). Compilation allocates 232 more times (0.8%); the
 time difference was within noise.
+
+## Twenty-fourth speedup pass: cheaper function calls (Issue #90)
+
+- `_loadUndef` + `loadStashLex`, run before calling an enclosing function, is one instruction (`enableCallPreamble`).
+- A conditional branch comparing a slot with an int constant (`n < 2`, `n === 0`) is specialised as `regCmpJumpK` (`enableIntCompare`).
+- `===`/`!==` compare two ints directly.
+- A call frame is no longer zeroed before being filled (`vm.newCtx`). Adding a field to `context` fails a test until it is assigned.
+
+Medians of 5 alternating A/B runs against main (`89dc965`), ms/op, `-benchtime=3x`, Apple Silicon. The other 14 benchmarks are within ±1.3%.
+
+| Benchmark | before | after |
+|---|---:|---:|
+| Recursive | 390.7 | 331.4 (-15.2%) |
+| Mandelbrot | 333.9 | 319.0 (-4.5%) |
+| BinaryTrees | 445.1 | 430.2 (-3.4%) |
+| SpectralNorm | 396.4 | 385.3 (-2.8%) |
+| PartialSums | 450.9 | 455.6 (+1.0%) |
+| total (19) | 8,356 | 8,235 (-1.4%) |
+
+Test262: 39,244 passed, 0 failed.
