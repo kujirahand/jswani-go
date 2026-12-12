@@ -12,7 +12,7 @@ func (h *nativeProxyHandler) getPrototypeOf(target *Object) (Value, bool) {
 	if trap := h.handler.GetPrototypeOf; trap != nil {
 		return valObj(trap(target)), true
 	}
-	return nil, false
+	return Value{}, false
 }
 
 func (h *nativeProxyHandler) setPrototypeOf(target *Object, proto *Object) (bool, bool) {
@@ -47,7 +47,7 @@ func (h *nativeProxyHandler) getOwnPropertyDescriptorStr(target *Object, prop un
 		desc := trap(target, prop.String())
 		return desc.toValue(target.runtime), true
 	}
-	return nil, false
+	return Value{}, false
 }
 
 func (h *nativeProxyHandler) getOwnPropertyDescriptorIdx(target *Object, prop valueInt) (Value, bool) {
@@ -59,7 +59,7 @@ func (h *nativeProxyHandler) getOwnPropertyDescriptorIdx(target *Object, prop va
 		desc := trap(target, prop.String())
 		return desc.toValue(target.runtime), true
 	}
-	return nil, false
+	return Value{}, false
 }
 
 func (h *nativeProxyHandler) getOwnPropertyDescriptorSym(target *Object, prop *Symbol) (Value, bool) {
@@ -67,7 +67,7 @@ func (h *nativeProxyHandler) getOwnPropertyDescriptorSym(target *Object, prop *S
 		desc := trap(target, prop)
 		return desc.toValue(target.runtime), true
 	}
-	return nil, false
+	return Value{}, false
 }
 
 func (h *nativeProxyHandler) definePropertyStr(target *Object, prop unistring.String, desc PropertyDescriptor) (bool, bool) {
@@ -137,7 +137,7 @@ func (h *nativeProxyHandler) getStr(target *Object, prop unistring.String, recei
 	if trap := h.handler.Get; trap != nil {
 		return trap(target, prop.String(), receiver), true
 	}
-	return nil, false
+	return Value{}, false
 }
 
 func (h *nativeProxyHandler) getIdx(target *Object, prop valueInt, receiver Value) (Value, bool) {
@@ -147,14 +147,14 @@ func (h *nativeProxyHandler) getIdx(target *Object, prop valueInt, receiver Valu
 	if trap := h.handler.Get; trap != nil {
 		return trap(target, prop.String(), receiver), true
 	}
-	return nil, false
+	return Value{}, false
 }
 
 func (h *nativeProxyHandler) getSym(target *Object, prop *Symbol, receiver Value) (Value, bool) {
 	if trap := h.handler.GetSym; trap != nil {
 		return trap(target, prop, receiver), true
 	}
-	return nil, false
+	return Value{}, false
 }
 
 func (h *nativeProxyHandler) hasAndGetStr(target *Object, prop unistring.String, receiver Value) (Value, bool, bool) {
@@ -163,9 +163,9 @@ func (h *nativeProxyHandler) hasAndGetStr(target *Object, prop unistring.String,
 		if v := trap(target, prop.String(), receiver); !isEmptyValue(v) {
 			return v, true, true
 		}
-		return nil, false, true
+		return Value{}, false, true
 	}
-	return nil, false, false
+	return Value{}, false, false
 }
 
 func (h *nativeProxyHandler) setStr(target *Object, prop unistring.String, value Value, receiver Value) (bool, bool) {
@@ -237,14 +237,14 @@ func (h *nativeProxyHandler) apply(target *Object, this Value, args []Value) (Va
 	if trap := h.handler.Apply; trap != nil {
 		return trap(target, this, args), true
 	}
-	return nil, false
+	return Value{}, false
 }
 
 func (h *nativeProxyHandler) construct(target *Object, args []Value, newTarget *Object) (Value, bool) {
 	if trap := h.handler.Construct; trap != nil {
 		return valObj(trap(target, args, newTarget)), true
 	}
-	return nil, false
+	return Value{}, false
 }
 
 func (h *nativeProxyHandler) toObject(runtime *Runtime) *Object {

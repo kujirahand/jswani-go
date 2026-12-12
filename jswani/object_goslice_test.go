@@ -176,7 +176,7 @@ func TestGoSliceDelete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v != valueTrue {
+	if !identical(v, valueTrue) {
 		t.Fatalf("not true: %v", v)
 	}
 }

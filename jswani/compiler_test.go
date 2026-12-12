@@ -191,7 +191,7 @@ func (r *Runtime) testPrg(p *Program, expectedResult Value, t *testing.T) {
 	t.Logf("stack size: %d", len(vm.stack))
 	t.Logf("stashAllocs: %d", vm.stashAllocs)
 
-	if v == nil && expectedResult != nil || !v.SameAs(expectedResult) {
+	if v.IsZero() && !expectedResult.IsZero() || !v.SameAs(expectedResult) {
 		t.Fatalf("Result: %+v, expected: %+v", v, expectedResult)
 	}
 
@@ -251,13 +251,13 @@ func (r *Runtime) testAsyncFunc(src string, expectedResult Value, t *testing.T) 
 	promise := v.Export().(*Promise)
 	switch s := promise.State(); s {
 	case PromiseStateFulfilled:
-		if res := promise.Result(); res == nil && expectedResult != nil || !res.SameAs(expectedResult) {
+		if res := promise.Result(); res.IsZero() && !expectedResult.IsZero() || !res.SameAs(expectedResult) {
 			t.Fatalf("Result: %+v, expected: %+v", res, expectedResult)
 		}
 	case PromiseStateRejected:
 		res := promise.Result()
-		if resObj, ok := res.(*Object); ok {
-			if stack := resObj.Get("stack"); stack != nil {
+		if resObj, ok := asObject(res); ok {
+			if stack := resObj.Get("stack"); !stack.IsZero() {
 				t.Fatal(stack.String())
 			}
 		}
@@ -321,28 +321,28 @@ func TestResultVarDecl(t *testing.T) {
 	const SCRIPT = `
 	7; var x = 1;
 	`
-	testScript(SCRIPT, valueInt(7), t)
+	testScript(SCRIPT, valIntRaw(7), t)
 }
 
 func TestResultLexDecl(t *testing.T) {
 	const SCRIPT = `
 	7; {let x = 1};
 	`
-	testScript(SCRIPT, valueInt(7), t)
+	testScript(SCRIPT, valIntRaw(7), t)
 }
 
 func TestResultLexDeclBreak(t *testing.T) {
 	const SCRIPT = `
 	L:{ 7; {let x = 1; break L;}};
 	`
-	testScript(SCRIPT, valueInt(7), t)
+	testScript(SCRIPT, valIntRaw(7), t)
 }
 
 func TestResultLexDeclNested(t *testing.T) {
 	const SCRIPT = `
 	7; {let x = (function() { return eval("8; {let y = 9}")})()};
 	`
-	testScript(SCRIPT, valueInt(7), t)
+	testScript(SCRIPT, valIntRaw(7), t)
 }
 
 func TestErrorProto(t *testing.T) {
@@ -351,7 +351,7 @@ func TestErrorProto(t *testing.T) {
 	e.name;
 	`
 
-	testScript(SCRIPT, asciiString("TypeError"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("TypeError"))), t)
 }
 
 func TestThis1(t *testing.T) {
@@ -414,7 +414,7 @@ func TestNestedFuncVarResolution(t *testing.T) {
 		return inner();
 	})();
 `
-	testScript(SCRIPT, valueInt(42), t)
+	testScript(SCRIPT, valIntRaw(42), t)
 }
 
 func TestNestedFuncVarResolution1(t *testing.T) {
@@ -448,7 +448,7 @@ function A(a, b, c) {
 
 A(1, 2);
 `
-	testScript(SCRIPT, asciiString("1 2 undefined"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("1 2 undefined"))), t)
 }
 
 func TestCallFewerArgsClosureNoArgs(t *testing.T) {
@@ -462,7 +462,7 @@ func TestCallFewerArgsClosureNoArgs(t *testing.T) {
 
 	A(1, 2) + x();
 `
-	testScript(SCRIPT, asciiString("1 2 undefined 1"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("1 2 undefined 1"))), t)
 }
 
 func TestCallFewerArgsClosureArgs(t *testing.T) {
@@ -476,7 +476,7 @@ func TestCallFewerArgsClosureArgs(t *testing.T) {
 
 	A(1, 2) + x();
 `
-	testScript(SCRIPT, asciiString("1 2 undefined 1 2"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("1 2 undefined 1 2"))), t)
 }
 
 func TestCallMoreArgs(t *testing.T) {
@@ -518,7 +518,7 @@ function A(a, b, c) {
 
 A(1, 2);
 `
-	testScript(SCRIPT, asciiString("1 2 undefined"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("1 2 undefined"))), t)
 }
 
 func TestCallLessArgsDynamicLocalVar(t *testing.T) {
@@ -732,7 +732,7 @@ func TestTryExceptionInFinallyAfterNormalCompletion(t *testing.T) {
 	}
 	[finallyRuns, innerCaught, outerCaught].join();
 	`
-	testScript(SCRIPT, asciiString("1,false,fin"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("1,false,fin"))), t)
 }
 
 func TestTryContinueInCatch(t *testing.T) {
@@ -869,7 +869,7 @@ func TestTryBreakOuterFinallyContinue(t *testing.T) {
 	}
 	""+iCount+jCount;
 	`
-	testScript(SCRIPT, asciiString("12"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("12"))), t)
 }
 
 func TestTryIllegalContinueWithFinallyOverride(t *testing.T) {
@@ -989,7 +989,7 @@ func TestThrowConstructorName(t *testing.T) {
 	A().constructor.name;
 	`
 
-	testScript(SCRIPT, asciiString("Exception"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("Exception"))), t)
 }
 
 func TestThrowNativeConstructorName(t *testing.T) {
@@ -1006,7 +1006,7 @@ func TestThrowNativeConstructorName(t *testing.T) {
 	A().constructor.name;
 	`
 
-	testScript(SCRIPT, asciiString("TypeError"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("TypeError"))), t)
 }
 
 func TestEmptyTryNoCatch(t *testing.T) {
@@ -1040,7 +1040,7 @@ func TestTryReturnFromCatch(t *testing.T) {
 	f({});
 	`
 
-	testScript(SCRIPT, valueInt(42), t)
+	testScript(SCRIPT, valIntRaw(42), t)
 }
 
 func TestTryCompletionResult(t *testing.T) {
@@ -1062,7 +1062,7 @@ func TestIfElse(t *testing.T) {
 	rv;
 	`
 
-	testScript(SCRIPT, asciiString("passed"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("passed"))), t)
 }
 
 func TestIfElseRetVal(t *testing.T) {
@@ -1075,7 +1075,7 @@ func TestIfElseRetVal(t *testing.T) {
 	}
 	`
 
-	testScript(SCRIPT, asciiString("passed"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("passed"))), t)
 }
 
 func TestWhileReturnValue(t *testing.T) {
@@ -1209,7 +1209,7 @@ func TestReturnOutOfTryWithFinally(t *testing.T) {
 	}
 	test();
 	`
-	testScript(SCRIPT, asciiString("Hello, world!"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("Hello, world!"))), t)
 }
 
 func TestReturnOutOfTryWithFinally1(t *testing.T) {
@@ -1288,7 +1288,7 @@ func TestThisInCatch(t *testing.T) {
 	var o = new O();
 	o.value;
 	`
-	testScript(SCRIPT, asciiString("ex"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("ex"))), t)
 }
 
 func TestNestedTry(t *testing.T) {
@@ -1305,7 +1305,7 @@ func TestNestedTry(t *testing.T) {
 	}
 	ex;
 	`
-	testScript(SCRIPT, asciiString("ex2"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("ex2"))), t)
 }
 
 func TestNestedTryInStashlessFunc(t *testing.T) {
@@ -1349,7 +1349,7 @@ func TestEvalInCatchInStashlessFunc(t *testing.T) {
 	}
 	f();
 	`
-	testScript(SCRIPT, asciiString("ex1"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("ex1"))), t)
 }
 
 func TestCatchClosureInStashlessFunc(t *testing.T) {
@@ -1366,7 +1366,7 @@ func TestCatchClosureInStashlessFunc(t *testing.T) {
 	}
 	f()();
 	`
-	testScript(SCRIPT, asciiString("ex1"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("ex1"))), t)
 }
 
 func TestCatchVarNotUsedInStashlessFunc(t *testing.T) {
@@ -1382,7 +1382,7 @@ func TestCatchVarNotUsedInStashlessFunc(t *testing.T) {
 	}
 	f();
 	`
-	testScript(SCRIPT, asciiString("ok"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("ok"))), t)
 }
 
 func TestCatchParamVarRedeclaration(t *testing.T) {
@@ -1457,7 +1457,7 @@ func TestStringConstructor(t *testing.T) {
 
 	F();
 	`
-	testScript(SCRIPT, asciiString("33 cows"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("33 cows"))), t)
 }
 
 func TestError(t *testing.T) {
@@ -1495,7 +1495,7 @@ func TestToString(t *testing.T) {
 	var o1 = {};
 	o.toString() + " ### " + o1.toString();
 	`
-	testScript(SCRIPT, asciiString("42 ### [object Object]"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("42 ### [object Object]"))), t)
 }
 
 func TestEvalOrder(t *testing.T) {
@@ -1522,7 +1522,7 @@ func TestEvalOrder(t *testing.T) {
 	rv;
 	`
 
-	testScript(SCRIPT, asciiString("42First!Second!Third!"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("42First!Second!Third!"))), t)
 }
 
 func TestPostfixIncBracket(t *testing.T) {
@@ -1544,7 +1544,7 @@ func TestPostfixIncBracket(t *testing.T) {
 	var rv = F1()[F2()]++;
 	rv + trace + o.x;
 	`
-	testScript(SCRIPT, asciiString("42First!Second!43"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("42First!Second!43"))), t)
 }
 
 func TestPostfixIncDot(t *testing.T) {
@@ -1560,7 +1560,7 @@ func TestPostfixIncDot(t *testing.T) {
 	var rv = F1().x++;
 	rv + trace + o.x;
 	`
-	testScript(SCRIPT, asciiString("42First!43"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("42First!43"))), t)
 }
 
 func TestPrefixIncBracket(t *testing.T) {
@@ -1582,7 +1582,7 @@ func TestPrefixIncBracket(t *testing.T) {
 	var rv = ++F1()[F2()];
 	rv + trace + o.x;
 	`
-	testScript(SCRIPT, asciiString("43First!Second!43"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("43First!Second!43"))), t)
 }
 
 func TestPrefixIncDot(t *testing.T) {
@@ -1598,7 +1598,7 @@ func TestPrefixIncDot(t *testing.T) {
 	var rv = ++F1().x;
 	rv + trace + o.x;
 	`
-	testScript(SCRIPT, asciiString("43First!43"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("43First!43"))), t)
 }
 
 func TestPostDecObj(t *testing.T) {
@@ -1620,7 +1620,7 @@ func TestPropAcc1(t *testing.T) {
 	1..toString()
 	`
 
-	testScript(SCRIPT, asciiString("1"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("1"))), t)
 }
 
 func TestEvalDirect(t *testing.T) {
@@ -1646,7 +1646,7 @@ func TestEvalRet(t *testing.T) {
 	eval("for (var i = 0; i < 3; i++) {i}")
 	`
 
-	testScript(SCRIPT, valueInt(2), t)
+	testScript(SCRIPT, valIntRaw(2), t)
 }
 
 func TestEvalFunctionDecl(t *testing.T) {
@@ -1680,7 +1680,7 @@ func TestEvalDirectScope(t *testing.T) {
 	testcase();
 	`
 
-	testScript(SCRIPT, asciiString("str2"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("str2"))), t)
 }
 
 func TestEvalDirectScope1(t *testing.T) {
@@ -1734,7 +1734,7 @@ func TestEvalDirectCreateBinding1(t *testing.T) {
 	f();
 	`
 
-	testScriptWithTestLib(SCRIPT, asciiString("21"), t)
+	testScriptWithTestLib(SCRIPT, valStr(strASCII(asciiString("21"))), t)
 }
 
 func TestEvalDirectCreateBinding3(t *testing.T) {
@@ -1783,7 +1783,7 @@ func TestEvalFuncDecl(t *testing.T) {
 	typeof funcA;
 	`
 
-	testScript(SCRIPT, asciiString("function"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("function"))), t)
 }
 
 func TestGetAfterSet(t *testing.T) {
@@ -1914,7 +1914,7 @@ func TestStrictAssign(t *testing.T) {
 	rv + " " + called;
 	`
 
-	testScript(SCRIPT, asciiString("true true"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("true true"))), t)
 }
 
 func TestStrictScope(t *testing.T) {
@@ -1934,7 +1934,7 @@ func TestStrictScope(t *testing.T) {
 	rv + " " + x;
 	`
 
-	testScript(SCRIPT, asciiString("true 1"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("true 1"))), t)
 }
 
 func TestStringObj(t *testing.T) {
@@ -1943,7 +1943,7 @@ func TestStringObj(t *testing.T) {
 	s[0] + s[2] + s[1];
 	`
 
-	testScript(SCRIPT, asciiString("tse"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("tse"))), t)
 }
 
 func TestStringPrimitive(t *testing.T) {
@@ -1952,7 +1952,7 @@ func TestStringPrimitive(t *testing.T) {
 	s[0] + s[2] + s[1];
 	`
 
-	testScript(SCRIPT, asciiString("tse"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("tse"))), t)
 }
 
 func TestCallGlobalObject(t *testing.T) {
@@ -1997,7 +1997,7 @@ func TestArguments(t *testing.T) {
 	F(1,2,3)
 	`
 
-	testScript(SCRIPT, asciiString("3 2"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("3 2"))), t)
 }
 
 func TestArgumentsPut(t *testing.T) {
@@ -2114,7 +2114,7 @@ func TestEvalParamWithDef(t *testing.T) {
 	f();
 	`
 
-	testScript(SCRIPT, valueInt(1), t)
+	testScript(SCRIPT, valIntRaw(1), t)
 }
 
 func TestArgumentsRedefinedAsLetDyn(t *testing.T) {
@@ -2201,7 +2201,7 @@ func TestAssignNonExtendable1(t *testing.T) {
 	rv;
 	`
 
-	testScript(SCRIPT, asciiString("true undefined"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("true undefined"))), t)
 }
 
 func TestAssignStrict(t *testing.T) {
@@ -2243,7 +2243,7 @@ func TestFunction(t *testing.T) {
 	f0() + f1() + f2("two");
 	`
 
-	testScript(SCRIPT, asciiString("undefined one two"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("undefined one two"))), t)
 }
 
 func TestFunction1(t *testing.T) {
@@ -2284,7 +2284,7 @@ func TestFunction2(t *testing.T) {
 
 	`
 
-	testScript(SCRIPT, asciiString("f(1)f1"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("f(1)f1"))), t)
 }
 
 func TestFunctionToString(t *testing.T) {
@@ -2293,7 +2293,7 @@ func TestFunctionToString(t *testing.T) {
 	Function("arg1", "arg2", "return 42").toString();
 	`
 
-	testScript(SCRIPT, asciiString("function anonymous(arg1,arg2\n) {\nreturn 42\n}"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("function anonymous(arg1,arg2\n) {\nreturn 42\n}"))), t)
 }
 
 func TestArrowFunctionToString(t *testing.T) {
@@ -2309,15 +2309,15 @@ func TestArrowFunctionToString(t *testing.T) {
 		"() => { return 1 }",
 	} {
 		t.Run(src, func(t *testing.T) {
-			testScript("String("+src+")", newStringValue(src), t)
-			testScript("var f = "+src+" /* comment */\n;String(f)", newStringValue(src), t)
+			testScript("String("+src+")", valStr(newStringValue(src)), t)
+			testScript("var f = "+src+" /* comment */\n;String(f)", valStr(newStringValue(src)), t)
 		})
 	}
 
-	testScript("[1].map(x => (x)).concat([x => (x)].map(String)).join('|')", asciiString("1|x => (x)"), t)
-	testScript("function f(g, n) { return String(g) + n }; f(x => (x), 1)", asciiString("x => (x)1"), t)
-	testScript("var fns = [() => (1), () => (2)]; fns.map(String).join('|')", asciiString("() => (1)|() => (2)"), t)
-	testScript("String(function () { return ({ a: 1 }) })", asciiString("function () { return ({ a: 1 }) }"), t)
+	testScript("[1].map(x => (x)).concat([x => (x)].map(String)).join('|')", valStr(strASCII(asciiString("1|x => (x)"))), t)
+	testScript("function f(g, n) { return String(g) + n }; f(x => (x), 1)", valStr(strASCII(asciiString("x => (x)1"))), t)
+	testScript("var fns = [() => (1), () => (2)]; fns.map(String).join('|')", valStr(strASCII(asciiString("() => (1)|() => (2)"))), t)
+	testScript("String(function () { return ({ a: 1 }) })", valStr(strASCII(asciiString("function () { return ({ a: 1 }) }"))), t)
 }
 
 func TestObjectLiteral(t *testing.T) {
@@ -2404,7 +2404,7 @@ func TestUseUnsuppliedParam(t *testing.T) {
 	getMessage();
 	`
 
-	testScript(SCRIPT, asciiString(" 123 456"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString(" 123 456"))), t)
 }
 
 func TestForInLetWithInitializer(t *testing.T) {
@@ -2581,7 +2581,7 @@ func TestSwitchResult(t *testing.T) {
 	}
 	`
 
-	testScript(SCRIPT, asciiString("two"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("two"))), t)
 }
 
 func TestSwitchResult1(t *testing.T) {
@@ -2590,7 +2590,7 @@ func TestSwitchResult1(t *testing.T) {
 	switch (x) { case 0: "two"; case 1: break}
 	`
 
-	testScript(SCRIPT, asciiString("two"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("two"))), t)
 }
 
 func TestSwitchResult2(t *testing.T) {
@@ -2598,7 +2598,7 @@ func TestSwitchResult2(t *testing.T) {
 	6; switch ("a") { case "a": 7; case "b": }
 	`
 
-	testScript(SCRIPT, valueInt(7), t)
+	testScript(SCRIPT, valIntRaw(7), t)
 }
 
 func TestSwitchResultJumpIntoEmptyEval(t *testing.T) {
@@ -2609,7 +2609,7 @@ func TestSwitchResultJumpIntoEmptyEval(t *testing.T) {
 	""+t(2)+t();
 	`
 
-	testScript(SCRIPT, asciiString("39"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("39"))), t)
 }
 
 func TestSwitchResultJumpIntoEmpty(t *testing.T) {
@@ -2617,7 +2617,7 @@ func TestSwitchResultJumpIntoEmpty(t *testing.T) {
 	switch(2) { case 1: 2; break; case 2: let x = 1; case 3: x+2; case 4: {let y = 2}; break; default: 9};
 	`
 
-	testScript(SCRIPT, valueInt(3), t)
+	testScript(SCRIPT, valIntRaw(3), t)
 }
 
 func TestSwitchLexical(t *testing.T) {
@@ -2989,7 +2989,7 @@ func TestStrictStringOctalEscapes(t *testing.T) {
 	'use strict';
 	'\0' + 'a\0b' + '\\1';
 	`
-	testScript(SCRIPT, asciiString("\x00a\x00b\\1"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("\x00a\x00b\\1"))), t)
 }
 
 func TestStringLiteralMaxCodePointEscape(t *testing.T) {
@@ -3040,7 +3040,7 @@ func TestLargeNumberLiteral(t *testing.T) {
 	var x = 0x800000000000000000000;
 	x.toString();
 	`
-	testScript(SCRIPT, asciiString("9.671406556917033e+24"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("9.671406556917033e+24"))), t)
 }
 
 func TestIncDelete(t *testing.T) {
@@ -3183,7 +3183,7 @@ func TestForOfLet(t *testing.T) {
 
 	iterCount;
 `
-	testScript(SCRIPT, valueInt(1), t)
+	testScript(SCRIPT, valIntRaw(1), t)
 }
 
 func TestForOfLetLet(t *testing.T) {
@@ -3209,7 +3209,7 @@ func TestLhsLet(t *testing.T) {
 	let = 1;
 	let;
 	`
-	testScript(SCRIPT, valueInt(1), t)
+	testScript(SCRIPT, valIntRaw(1), t)
 }
 
 func TestLetPostfixASI(t *testing.T) {
@@ -3360,7 +3360,7 @@ func TestWithScope(t *testing.T) {
 	}
 	f({});
 	`
-	testScript(SCRIPT, valueInt(42), t)
+	testScript(SCRIPT, valIntRaw(42), t)
 }
 
 func TestEvalCallee(t *testing.T) {
@@ -3746,7 +3746,7 @@ func TestLexicalDynamicScope(t *testing.T) {
 	}
 	f();
 	`
-	testScript(SCRIPT, valueInt(3), t)
+	testScript(SCRIPT, valIntRaw(3), t)
 }
 
 func TestLexicalDynamicScope1(t *testing.T) {
@@ -3883,7 +3883,7 @@ func TestLexicalForLoopNoClosure(t *testing.T) {
 	}
 	sum;
 	`
-	testScript(SCRIPT, valueInt(3), t)
+	testScript(SCRIPT, valIntRaw(3), t)
 }
 
 func TestLexicalForLoopClosure(t *testing.T) {
@@ -3909,7 +3909,7 @@ func TestLexicalForLoopClosureInNext(t *testing.T) {
 	}
 	res;
 	`
-	testScript(SCRIPT, asciiString("12345"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("12345"))), t)
 }
 
 func TestVarForLoop(t *testing.T) {
@@ -4027,7 +4027,7 @@ func TestVarDeclCorrectScope(t *testing.T) {
 	}
 	f();
 	`
-	testScript(SCRIPT, valueInt(3), t)
+	testScript(SCRIPT, valIntRaw(3), t)
 }
 
 func TestLexicalCatch(t *testing.T) {
@@ -4255,7 +4255,7 @@ func TestObjectAssignmentPatternEvalOrder(t *testing.T) {
 	}
 	trace;
 	`
-	testScript(SCRIPT, asciiString("src(),prop1(),prop1-to-string(),target(),get a,prop2(),prop2-to-string(),"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("src(),prop1(),prop1-to-string(),target(),get a,prop2(),prop2-to-string(),"))), t)
 }
 
 func TestArrayAssignmentPatternEvalOrder(t *testing.T) {
@@ -4315,7 +4315,7 @@ func TestArrayAssignmentPatternEvalOrder(t *testing.T) {
 	([target().a = default_a(), target().b = default_b()] = src());
 	trace;
 	`
-	testScript(SCRIPT, asciiString("src(),target(),next,target(),next,default b,"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("src(),target(),next,target(),next,default b,"))), t)
 }
 
 func TestObjectAssignPatternRest(t *testing.T) {
@@ -4402,7 +4402,7 @@ func TestObjLiteralComputedKeysEvalOrder(t *testing.T) {
 	
 	trace.join(",");
 	`
-	testScript(SCRIPT, asciiString("key,key-toString,val"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("key,key-toString,val"))), t)
 }
 
 func TestArrayAssignPattern(t *testing.T) {
@@ -4463,7 +4463,7 @@ func TestObjectPatternShorthandInit(t *testing.T) {
 	[...{ x = 1 }] = [];
 	x;
 	`
-	testScript(SCRIPT, valueInt(1), t)
+	testScript(SCRIPT, valIntRaw(1), t)
 }
 
 func TestArrayBindingPatternRestPattern(t *testing.T) {
@@ -4483,7 +4483,7 @@ func TestForVarPattern(t *testing.T) {
 	}
 	trace;
 	`
-	testScript(SCRIPT, asciiString("a:1"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("a:1"))), t)
 }
 
 func TestForLexPattern(t *testing.T) {
@@ -4495,7 +4495,7 @@ func TestForLexPattern(t *testing.T) {
 	}
 	trace;
 	`
-	testScript(SCRIPT, asciiString("a:1"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("a:1"))), t)
 }
 
 func TestBindingPatternRestTrailingComma(t *testing.T) {
@@ -4525,7 +4525,7 @@ func TestFuncParamInitializerSimple(t *testing.T) {
 	}
 	""+f()+f(2);
 	`
-	testScript(SCRIPT, asciiString("12"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("12"))), t)
 }
 
 func TestFuncParamObjectPatternSimple(t *testing.T) {
@@ -4535,7 +4535,7 @@ func TestFuncParamObjectPatternSimple(t *testing.T) {
 	}
 	""+f()+" "+f({a: 3, b: 4});
 	`
-	testScript(SCRIPT, asciiString("12 34"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("12 34"))), t)
 }
 
 func TestFuncParamRestStackSimple(t *testing.T) {
@@ -4546,7 +4546,7 @@ func TestFuncParamRestStackSimple(t *testing.T) {
 	let ar = f(1, 2, 3);
 	ar.join(",");
 	`
-	testScript(SCRIPT, asciiString("2,3"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("2,3"))), t)
 }
 
 func TestFuncParamRestStashSimple(t *testing.T) {
@@ -4558,7 +4558,7 @@ func TestFuncParamRestStashSimple(t *testing.T) {
 	let ar = f(1, 2, 3);
 	ar.join(",");
 	`
-	testScript(SCRIPT, asciiString("2,3"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("2,3"))), t)
 }
 
 func TestRestArgsNotInStash(t *testing.T) {
@@ -4569,7 +4569,7 @@ func TestRestArgsNotInStash(t *testing.T) {
 	}
 	f(1,2);
 	`
-	testScript(SCRIPT, valueInt(2), t)
+	testScript(SCRIPT, valIntRaw(2), t)
 }
 
 func TestRestArgsInStash(t *testing.T) {
@@ -4581,7 +4581,7 @@ func TestRestArgsInStash(t *testing.T) {
 	}
 	f(1,2);
 	`
-	testScript(SCRIPT, valueInt(1), t)
+	testScript(SCRIPT, valIntRaw(1), t)
 }
 
 func TestRestArgsInStashFwdRef(t *testing.T) {
@@ -4610,7 +4610,7 @@ func TestFuncParamRestStrictEval(t *testing.T) {
 	}
 	f(5, 6, 7);
 	`
-	testScript(SCRIPT, valueInt(18), t)
+	testScript(SCRIPT, valIntRaw(18), t)
 }
 
 func TestFuncParamRestPattern(t *testing.T) {
@@ -4620,7 +4620,7 @@ func TestFuncParamRestPattern(t *testing.T) {
 	}
 	f(1, 2, 3);
 	`
-	testScript(SCRIPT, asciiString("1 2 3"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("1 2 3"))), t)
 }
 
 func TestFuncParamForwardRef(t *testing.T) {
@@ -4630,7 +4630,7 @@ func TestFuncParamForwardRef(t *testing.T) {
 	}
 	f(1, 2);
 	`
-	testScript(SCRIPT, asciiString("1 2"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("1 2"))), t)
 }
 
 func TestFuncParamForwardRefMissing(t *testing.T) {
@@ -4679,7 +4679,7 @@ func TestFuncParamCalleeName(t *testing.T) {
 	}
 	typeof f();
 	`
-	testScript(SCRIPT, asciiString("undefined"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("undefined"))), t)
 }
 
 func TestFuncParamVarCopy(t *testing.T) {
@@ -4690,7 +4690,7 @@ func TestFuncParamVarCopy(t *testing.T) {
 	}
 	typeof f();
 	`
-	testScript(SCRIPT, asciiString("function"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("function"))), t)
 }
 
 func TestFuncParamScope(t *testing.T) {
@@ -4706,7 +4706,7 @@ func TestFuncParamScope(t *testing.T) {
 	f();
 	probe1()+" "+probe2();
 	`
-	testScript(SCRIPT, asciiString("inside inside"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("inside inside"))), t)
 }
 
 func TestDefParamsStackPtr(t *testing.T) {
@@ -4730,7 +4730,7 @@ func TestNestedVariadicCalls(t *testing.T) {
 	}
 	f(...[1], "a", f(...[2]));
 	`
-	testScript(SCRIPT, asciiString("1,a,2"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("1,a,2"))), t)
 }
 
 func TestVariadicNew(t *testing.T) {
@@ -4741,7 +4741,7 @@ func TestVariadicNew(t *testing.T) {
 	var c = new C(...[1], "a", new C(...[2]).res);
 	c.res;
 	`
-	testScript(SCRIPT, asciiString("1,a,2"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("1,a,2"))), t)
 }
 
 func TestVariadicUseStackVars(t *testing.T) {
@@ -4752,7 +4752,7 @@ func TestVariadicUseStackVars(t *testing.T) {
 	}
 	B("C");
 	`
-	testScript(SCRIPT, asciiString("C"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("C"))), t)
 }
 
 func TestCatchParamPattern(t *testing.T) {
@@ -4768,7 +4768,7 @@ func TestCatchParamPattern(t *testing.T) {
 	}
 	f();
 	`
-	testScript(SCRIPT, asciiString("1 2 3"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("1 2 3"))), t)
 }
 
 func TestArrowUseStrict(t *testing.T) {
@@ -4806,7 +4806,7 @@ func TestParameterOverride(t *testing.T) {
 	}
 	f()
 	`
-	testScript(SCRIPT, asciiString("default"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("default"))), t)
 }
 
 func TestEvalInIterScope(t *testing.T) {
@@ -4816,7 +4816,7 @@ func TestEvalInIterScope(t *testing.T) {
 	}
 	`
 
-	testScript(SCRIPT, valueInt(0), t)
+	testScript(SCRIPT, valIntRaw(0), t)
 }
 
 func TestTemplateLiterals(t *testing.T) {
@@ -4877,7 +4877,7 @@ func TestDuplicateGlobalFunc(t *testing.T) {
 	b();
 	`
 
-	testScript(SCRIPT, asciiString("b"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("b"))), t)
 }
 
 func TestDuplicateFunc(t *testing.T) {
@@ -4892,7 +4892,7 @@ func TestDuplicateFunc(t *testing.T) {
 	f();
 	`
 
-	testScript(SCRIPT, asciiString("b"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("b"))), t)
 }
 
 func TestSrcLocations(t *testing.T) {
@@ -5048,31 +5048,31 @@ func TestConstantFolding(t *testing.T) {
 	}
 
 	t.Run("lexical binding", func(t *testing.T) {
-		f("const x = 1 + 2; x", valueInt(3), t)
+		f("const x = 1 + 2; x", valIntRaw(3), t)
 	})
 	t.Run("var binding", func(t *testing.T) {
-		f("var x = 1 + 2; x", valueInt(3), t)
+		f("var x = 1 + 2; x", valIntRaw(3), t)
 	})
 	t.Run("assignment", func(t *testing.T) {
-		f("x = 1 + 2; x", valueInt(3), t)
+		f("x = 1 + 2; x", valIntRaw(3), t)
 	})
 	t.Run("object pattern", func(t *testing.T) {
-		f("const {x = 1 + 2} = {}; x", valueInt(3), t)
+		f("const {x = 1 + 2} = {}; x", valIntRaw(3), t)
 	})
 	t.Run("array pattern", func(t *testing.T) {
-		f("const [x = 1 + 2] = []; x", valueInt(3), t)
+		f("const [x = 1 + 2] = []; x", valIntRaw(3), t)
 	})
 	t.Run("object literal", func(t *testing.T) {
-		f("var o = {x: 1 + 2}; o.x", valueInt(3), t)
+		f("var o = {x: 1 + 2}; o.x", valIntRaw(3), t)
 	})
 	t.Run("array literal", func(t *testing.T) {
-		f("var a = [3, 3, 3, 1 + 2]; a[3]", valueInt(3), t)
+		f("var a = [3, 3, 3, 1 + 2]; a[3]", valIntRaw(3), t)
 	})
 	t.Run("default function parameter", func(t *testing.T) {
-		ff("function f(arg = 1 + 2) {return arg}; f()", valueInt(3), t)
+		ff("function f(arg = 1 + 2) {return arg}; f()", valIntRaw(3), t)
 	})
 	t.Run("return", func(t *testing.T) {
-		ff("function f() {return 1 + 2}; f()", valueInt(3), t)
+		ff("function f() {return 1 + 2}; f()", valIntRaw(3), t)
 	})
 }
 
@@ -5089,8 +5089,8 @@ func TestStringInterning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	str1 := res.(*Object).Get("0").String()
-	str2 := res.(*Object).Get("1").String()
+	str1 := mustObject(res).Get("0").String()
+	str2 := mustObject(res).Get("1").String()
 	if unsafe.StringData(str1) != unsafe.StringData(str2) {
 		t.Fatal("not interned")
 	}
@@ -5821,7 +5821,7 @@ func TestClassReferToBindingInStaticDecl(t *testing.T) {
 	C.T;
 	`
 
-	testScript(SCRIPT, asciiString("C"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("C"))), t)
 }
 
 func TestClassReferToBindingInStaticEval(t *testing.T) {
@@ -5832,7 +5832,7 @@ func TestClassReferToBindingInStaticEval(t *testing.T) {
 	CC.T;
 	`
 
-	testScript(SCRIPT, asciiString("C"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("C"))), t)
 }
 
 func TestClassReferToBindingFromHeritage(t *testing.T) {
@@ -6506,7 +6506,7 @@ func TestDerivedCtorEvalDefaultRestParams(t *testing.T) {
 	}
 	new A(5, 6, 7).value;
 	`
-	testScript(SCRIPT, valueInt(7), t)
+	testScript(SCRIPT, valIntRaw(7), t)
 }
 
 func TestWrongThisForwardRef(t *testing.T) {

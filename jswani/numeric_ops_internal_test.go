@@ -83,12 +83,12 @@ func TestNumericBoxCanonicalizesIntegralFloats(t *testing.T) {
 	vm := numericVM()
 
 	(_nConst{idx: 0, f: 42}).exec(vm)
-	if _, ok := numericBox(t, vm, 0).(valueInt); !ok {
+	if numericBox(t, vm, 0).kind() != kindInt {
 		t.Fatalf("integral float was not boxed as valueInt")
 	}
 
 	(_nConst{idx: 0, f: 42.5}).exec(vm)
-	if _, ok := numericBox(t, vm, 0).(valueFloat); !ok {
+	if numericBox(t, vm, 0).kind() != kindFloat {
 		t.Fatalf("fractional float was not boxed as valueFloat")
 	}
 }
@@ -96,8 +96,8 @@ func TestNumericBoxCanonicalizesIntegralFloats(t *testing.T) {
 func TestNumericAddUsesGenericSemantics(t *testing.T) {
 	vm := numericVM()
 
-	vm.setFusedTmp(0, numericTmp(newStringValue("a")))
-	vm.setFusedTmp(1, numericTmp(valueInt(1)))
+	vm.setFusedTmp(0, numericTmp(valStr(newStringValue("a"))))
+	vm.setFusedTmp(1, numericTmp(valIntRaw(1)))
 	(_nAdd{idx: 0}).exec(vm)
 	if got := numericBox(t, vm, 0).String(); got != "a1" {
 		t.Fatalf("got %q, want %q", got, "a1")
@@ -105,20 +105,20 @@ func TestNumericAddUsesGenericSemantics(t *testing.T) {
 
 	leftBig := (*valueBigInt)(big.NewInt(7))
 	rightBig := (*valueBigInt)(big.NewInt(8))
-	vm.setFusedTmp(0, numericTmp(leftBig))
-	vm.setFusedTmp(1, numericTmp(rightBig))
+	vm.setFusedTmp(0, numericTmp(valBig(leftBig)))
+	vm.setFusedTmp(1, numericTmp(valBig(rightBig)))
 	(_nAdd{idx: 0}).exec(vm)
-	gotBig, ok := numericBox(t, vm, 0).(*valueBigInt)
+	gotBig, ok := asBigInt(numericBox(t, vm, 0))
 	if !ok || (*big.Int)(gotBig).Cmp(big.NewInt(15)) != 0 {
 		t.Fatalf("got %v, want 15n", gotBig)
 	}
 
 	numericPanic(t, func() {
-		addValues(leftBig, valueInt(1))
+		addValues(valBig(leftBig), valIntRaw(1))
 	})
 	numericPanic(t, func() {
-		vm.setFusedTmp(0, numericTmp(leftBig))
-		vm.setFusedTmp(1, numericTmp(valueInt(1)))
+		vm.setFusedTmp(0, numericTmp(valBig(leftBig)))
+		vm.setFusedTmp(1, numericTmp(valIntRaw(1)))
 		(_nAdd{idx: 0}).exec(vm)
 	})
 }
@@ -174,15 +174,15 @@ func TestNumericComparisons(t *testing.T) {
 		(_nConst{idx: 0, f: math.NaN()}).exec(vm)
 		(_nConst{idx: 1, f: 1}).exec(vm)
 		(_nCmp{idx: 0, op: op}).exec(vm)
-		if got := vm.pop(); got != valueFalse {
+		if got := vm.pop(); !identical(got, valueFalse) {
 			t.Fatalf("NaN comparison op %d got %v, want false", op, got)
 		}
 	}
 
-	vm.setFusedTmp(0, numericTmp(newStringValue("b")))
-	vm.setFusedTmp(1, numericTmp(newStringValue("a")))
+	vm.setFusedTmp(0, numericTmp(valStr(newStringValue("b"))))
+	vm.setFusedTmp(1, numericTmp(valStr(newStringValue("a"))))
 	(_nCmp{idx: 0, op: nCmpGT}).exec(vm)
-	if got := vm.pop(); got != valueTrue {
+	if got := vm.pop(); !identical(got, valueTrue) {
 		t.Fatalf("string comparison got %v, want true", got)
 	}
 }
@@ -190,22 +190,22 @@ func TestNumericComparisons(t *testing.T) {
 func TestNumericToNumTagsValues(t *testing.T) {
 	vm := numericVM()
 
-	vm.push(valueFloat(1.5))
+	vm.push(valFloatRaw(1.5))
 	(_toNum{idx: 0}).exec(vm)
 	if got := vm.fusedTmp[0]; !got.isFloat || got.f != 1.5 {
 		t.Fatalf("_toNum(valueFloat) got %+v, want float 1.5", got)
 	}
 
-	vm.push(valueInt(3))
+	vm.push(valIntRaw(3))
 	(_toNum{idx: 0}).exec(vm)
 	if got := vm.fusedTmp[0]; !got.isFloat || got.f != 3 {
 		t.Fatalf("_toNum(valueInt) got %+v, want float 3", got)
 	}
 
 	s := newStringValue("x")
-	vm.push(s)
+	vm.push(valStr(s))
 	(_toNum{idx: 0}).exec(vm)
-	if got := vm.fusedTmp[0]; got.isFloat || got.v != Value(s) {
+	if got := vm.fusedTmp[0]; got.isFloat || !identical(got.v, valStr(s)) {
 		t.Fatalf("_toNum(string) got %+v, want untagged string", got)
 	}
 }
@@ -229,7 +229,7 @@ func TestNumericFloatComparisons(t *testing.T) {
 		(_nConst{idx: 0, f: tc.a}).exec(vm)
 		(_nConst{idx: 1, f: tc.b}).exec(vm)
 		(_nCmp{idx: 0, op: tc.op}).exec(vm)
-		if got := vm.pop(); got != tc.want {
+		if got := vm.pop(); !identical(got, tc.want) {
 			t.Fatalf("cmp op %d (%v, %v) got %v, want %v", tc.op, tc.a, tc.b, got, tc.want)
 		}
 	}

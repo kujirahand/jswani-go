@@ -226,7 +226,28 @@ func (o *objectGoReflect) _getMethod(jsName string) reflect.Value {
 	return reflect.Value{}
 }
 
+var (
+	reflectTypeValue  = reflect.TypeOf(Value{})
+	reflectTypeJSString = reflect.TypeOf(String{})
+)
+
 func (o *objectGoReflect) elemToValue(ev reflect.Value) (Value, reflectValueWrapper) {
+	// A Value or String stored inside a Go container is already a JS value:
+	// return it directly instead of wrapping it as a reflected Go object.
+	// (Before the representation flip these were interfaces and never took
+	// the container path below.)
+	if ev.Type() == reflectTypeValue {
+		v := ev.Interface().(Value)
+		// Mirror the old interface-element path (ev.Elem() + the *Object
+		// case of toValue): a typed-nil or self-less object becomes null.
+		if o, ok := asObject(v); ok && (o == nil || o.self == nil) {
+			return _null, nil
+		}
+		return v, nil
+	}
+	if ev.Type() == reflectTypeJSString {
+		return valStr(ev.Interface().(String)), nil
+	}
 	if isContainer(ev.Kind()) {
 		if ev.CanAddr() {
 			ev = ev.Addr()
@@ -265,7 +286,7 @@ func (o *objectGoReflect) _getFieldValue(name string) Value {
 		}
 		return res
 	}
-	return nil
+	return Value{}
 }
 
 func (o *objectGoReflect) _get(name string) Value {
@@ -279,7 +300,7 @@ func (o *objectGoReflect) _get(name string) Value {
 		return o.val.runtime.toValue(v.Interface(), v)
 	}
 
-	return nil
+	return Value{}
 }
 
 func (o *objectGoReflect) getOwnPropStr(name unistring.String) Value {
@@ -307,7 +328,7 @@ func (o *objectGoReflect) getOwnPropStr(name unistring.String) Value {
 func (o *objectGoReflect) setOwnStr(name unistring.String, val Value, throw bool) bool {
 	has, ok := o._put(name.String(), val, throw)
 	if !has {
-		if res, ok := o._setForeignStr(name, nil, val, valObj(o.val), throw); !ok {
+		if res, ok := o._setForeignStr(name, Value{}, val, valObj(o.val), throw); !ok {
 			o.val.runtime.typeErrorResult(throw, "Cannot assign to property %s of a host object", name)
 			return false
 		} else {
@@ -322,7 +343,7 @@ func (o *objectGoReflect) setForeignStr(name unistring.String, val, receiver Val
 }
 
 func (o *objectGoReflect) setForeignIdx(idx valueInt, val, receiver Value, throw bool) (bool, bool) {
-	return o._setForeignIdx(idx, nil, val, receiver, throw)
+	return o._setForeignIdx(idx, Value{}, val, receiver, throw)
 }
 
 func (o *objectGoReflect) _put(name string, val Value, throw bool) (has, ok bool) {

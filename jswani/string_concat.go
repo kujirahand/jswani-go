@@ -25,11 +25,11 @@ func (s *concatString) flatten() (flattened String) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.right != nil {
+	if !s.right.IsZero() {
 		var sb StringBuilder
 		s.writeTo(&sb)
 		flattened = sb.String()
-		s.left, s.right = flattened, nil
+		s.left, s.right = flattened, String{}
 	} else {
 		flattened = s.left
 	}
@@ -49,7 +49,7 @@ func (s *concatString) writeTo(sb *StringBuilder) {
 	var grew, unicodeDetected bool
 	stack := make([]String, 0, 64)
 	stack = append(stack, s.right, s.left)
-	if _, ok := s.right.(unicodeString); ok {
+	if s.right.kind() == kindUnicode {
 		unicodeDetected = true
 	}
 	for len(stack) > 0 {
@@ -57,13 +57,14 @@ func (s *concatString) writeTo(sb *StringBuilder) {
 		str := stack[n]
 		stack = stack[:n]
 
-		if cs, ok := str.(*concatString); ok {
+		if str.kind() == kindConcat {
+			cs := asConcatPtr(str.Value)
 			left, right := cs.load()
-			if right == nil {
+			if right.IsZero() {
 				str = left
 			} else {
 				if !grew && !unicodeDetected {
-					if _, ok := right.(unicodeString); ok {
+					if right.kind() == kindUnicode {
 						unicodeDetected = true
 					}
 				}
@@ -73,7 +74,7 @@ func (s *concatString) writeTo(sb *StringBuilder) {
 		}
 		if !grew {
 			if !unicodeDetected {
-				if _, ok := str.(unicodeString); ok {
+				if str.kind() == kindUnicode {
 					unicodeDetected = true
 				}
 			}
@@ -93,10 +94,10 @@ func (s *concatString) ToInteger() int64 {
 }
 
 func (s *concatString) toString() String {
-	if left, right := s.load(); right == nil {
+	if left, right := s.load(); right.IsZero() {
 		return left
 	}
-	return s
+	return strConcat(s)
 }
 
 func (s *concatString) string() unistring.String {
@@ -104,10 +105,10 @@ func (s *concatString) string() unistring.String {
 }
 
 func (s *concatString) ToString() Value {
-	if left, right := s.load(); right == nil {
+	if left, right := s.load(); right.IsZero() {
 		return valStr(left)
 	}
-	return valStr(s)
+	return valStr(strConcat(s))
 }
 
 func (s *concatString) String() string {
@@ -135,25 +136,25 @@ func (s *concatString) SameAs(other Value) bool {
 }
 
 func (s *concatString) Equals(other Value) bool {
-	if identical(valStr(s), other) {
+	if identical(valStr(strConcat(s)), other) {
 		return true
 	}
 	return s.flatten().Equals(other)
 }
 
 func (s *concatString) StrictEquals(other Value) bool {
-	if identical(valStr(s), other) {
+	if identical(valStr(strConcat(s)), other) {
 		return true
 	}
 	return s.flatten().StrictEquals(other)
 }
 
 func (s *concatString) baseObject(r *Runtime) *Object {
-	if left, right := s.load(); right == nil {
+	if left, right := s.load(); right.IsZero() {
 		return left.baseObject(r)
 	}
 	ss := r.getStringSingleton()
-	ss.value = s
+	ss.value = strConcat(s)
 	ss.setLength()
 	return ss.val
 }
@@ -183,11 +184,11 @@ func (s *concatString) Concat(other String) String {
 	if totalLen <= concatThreshold {
 		return s.flatten().Concat(other)
 	}
-	return &concatString{
-		left:   s,
+	return strConcat(&concatString{
+		left:   strConcat(s),
 		right:  other,
 		length: totalLen,
-	}
+	})
 }
 
 func (s *concatString) Substring(start, end int) String {

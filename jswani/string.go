@@ -14,36 +14,36 @@ const (
 )
 
 var (
-	stringTrue        String = asciiString("true")
-	stringFalse       String = asciiString("false")
-	stringNull        String = asciiString("null")
-	stringUndefined   String = asciiString("undefined")
-	stringObjectC     String = asciiString("object")
-	stringFunction    String = asciiString("function")
-	stringBoolean     String = asciiString("boolean")
-	stringString      String = asciiString("string")
-	stringSymbol      String = asciiString("symbol")
-	stringNumber      String = asciiString("number")
-	stringBigInt      String = asciiString("bigint")
-	stringNaN         String = asciiString("NaN")
+	stringTrue        String = strASCII(asciiString("true"))
+	stringFalse       String = strASCII(asciiString("false"))
+	stringNull        String = strASCII(asciiString("null"))
+	stringUndefined   String = strASCII(asciiString("undefined"))
+	stringObjectC     String = strASCII(asciiString("object"))
+	stringFunction    String = strASCII(asciiString("function"))
+	stringBoolean     String = strASCII(asciiString("boolean"))
+	stringString      String = strASCII(asciiString("string"))
+	stringSymbol      String = strASCII(asciiString("symbol"))
+	stringNumber      String = strASCII(asciiString("number"))
+	stringBigInt      String = strASCII(asciiString("bigint"))
+	stringNaN         String = strASCII(asciiString("NaN"))
 	stringInfinity           = asciiString("Infinity")
 	stringNegInfinity        = asciiString("-Infinity")
-	stringBound_      String = asciiString("bound ")
-	stringEmpty       String = asciiString("")
+	stringBound_      String = strASCII(asciiString("bound "))
+	stringEmpty       String = strASCII(asciiString(""))
 
-	stringError          String = asciiString("Error")
-	stringAggregateError String = asciiString("AggregateError")
-	stringTypeError      String = asciiString("TypeError")
-	stringReferenceError String = asciiString("ReferenceError")
-	stringSyntaxError    String = asciiString("SyntaxError")
-	stringRangeError     String = asciiString("RangeError")
-	stringEvalError      String = asciiString("EvalError")
-	stringURIError       String = asciiString("URIError")
-	stringGoError        String = asciiString("GoError")
+	stringError          String = strASCII(asciiString("Error"))
+	stringAggregateError String = strASCII(asciiString("AggregateError"))
+	stringTypeError      String = strASCII(asciiString("TypeError"))
+	stringReferenceError String = strASCII(asciiString("ReferenceError"))
+	stringSyntaxError    String = strASCII(asciiString("SyntaxError"))
+	stringRangeError     String = strASCII(asciiString("RangeError"))
+	stringEvalError      String = strASCII(asciiString("EvalError"))
+	stringURIError       String = strASCII(asciiString("URIError"))
+	stringGoError        String = strASCII(asciiString("GoError"))
 
-	stringObjectNull      String = asciiString("[object Null]")
-	stringObjectUndefined String = asciiString("[object Undefined]")
-	stringInvalidDate     String = asciiString("Invalid Date")
+	stringObjectNull      String = strASCII(asciiString("[object Null]"))
+	stringObjectUndefined String = strASCII(asciiString("[object Undefined]"))
+	stringInvalidDate     String = strASCII(asciiString("Invalid Date"))
 )
 
 type utf16Reader interface {
@@ -54,23 +54,12 @@ type utf16Reader interface {
 // string, but in any case it is capable of holding any UTF-16 string, either valid or invalid.
 // Instances of this type, as any other primitive values, are goroutine-safe and can be passed between runtimes.
 // Strings can be created using Runtime.ToValue(goString) or StringFromUTF16.
-type String interface {
+type String struct {
 	Value
-	CharAt(int) uint16
-	Length() int
-	Concat(String) String
-	Substring(start, end int) String
-	CompareTo(String) int
-	Reader() io.RuneReader
-	utf16Reader() utf16Reader
-	utf16RuneReader() io.RuneReader
-	utf16Runes() []rune
-	index(String, int) int
-	lastIndex(String, int) int
-	toLower() String
-	toUpper() String
-	toTrimmedUTF8() string
 }
+
+// stringFromValue wraps a Value known to hold a string payload as a String.
+func stringFromValue(v Value) String { return String{v} }
 
 type stringIterObject struct {
 	baseObject
@@ -98,7 +87,7 @@ func (si *stringIterObject) nextResult(Value) (Value, bool) {
 }
 
 func (si *stringIterObject) next() Value {
-	value, valid := si.nextResult(nil)
+	value, valid := si.nextResult(Value{})
 	return si.val.runtime.createIterResultObject(value, !valid)
 }
 
@@ -106,7 +95,7 @@ func stringFromRune(r rune) String {
 	if r < utf8.RuneSelf {
 		var sb strings.Builder
 		sb.WriteByte(byte(r))
-		return asciiString(sb.String())
+		return strASCII(asciiString(sb.String()))
 	}
 	var sb unicodeStringBuilder
 	sb.WriteRune(r)
@@ -138,16 +127,16 @@ type stringObject struct {
 
 func newStringValue(s string) String {
 	if u := unistring.Scan(s); u != nil {
-		return unicodeString(u)
+		return strUnicode(unicodeString(u))
 	}
-	return asciiString(s)
+	return strASCII(asciiString(s))
 }
 
 func stringValueFromRaw(raw unistring.String) String {
 	if b := raw.AsUtf16(); b != nil {
-		return unicodeString(b)
+		return strUnicode(unicodeString(b))
 	}
-	return asciiString(raw)
+	return strASCII(asciiString(raw))
 }
 
 func (s *stringObject) init() {
@@ -156,7 +145,7 @@ func (s *stringObject) init() {
 }
 
 func (s *stringObject) setLength() {
-	if s.value != nil {
+	if !s.value.IsZero() {
 		s.length = s.value.Length()
 	}
 	s.lengthProp.value = intToValue(int64(s.length))
@@ -204,7 +193,7 @@ func (s *stringObject) getOwnPropIdx(idx valueInt) Value {
 				enumerable: true,
 			})
 		}
-		return nil
+		return Value{}
 	}
 
 	return s.baseObject.getOwnPropStr(idx.string())
@@ -270,7 +259,7 @@ func (i *stringPropIter) next() (propIterItem, iterNextFunc) {
 	if i.idx < i.length {
 		name := strconv.Itoa(i.idx)
 		i.idx++
-		return propIterItem{name: valStr(asciiString(name)), enumerable: _ENUM_TRUE}, i.next
+		return propIterItem{name: valStr(strASCII(asciiString(name))), enumerable: _ENUM_TRUE}, i.next
 	}
 
 	return i.obj.baseObject.iterateStringKeys()()
@@ -286,7 +275,7 @@ func (s *stringObject) iterateStringKeys() iterNextFunc {
 
 func (s *stringObject) stringKeys(all bool, accum []Value) []Value {
 	for i := 0; i < s.length; i++ {
-		accum = append(accum, valStr(asciiString(strconv.Itoa(i))))
+		accum = append(accum, valStr(strASCII(asciiString(strconv.Itoa(i)))))
 	}
 
 	return s.baseObject.stringKeys(all, accum)
@@ -327,19 +316,20 @@ func (s *stringObject) hasOwnPropertyIdx(idx valueInt) bool {
 }
 
 func devirtualizeString(s String) (asciiString, unicodeString) {
-	switch s := s.(type) {
-	case asciiString:
-		return s, nil
-	case unicodeString:
-		return "", s
-	case *importedString:
-		s.ensureScanned()
-		if s.u != nil {
-			return "", s.u
+	switch s.kind() {
+	case kindASCII:
+		return asASCIIPayload(s.Value), nil
+	case kindUnicode:
+		return "", asUnicodePayload(s.Value)
+	case kindImported:
+		p := asImportedPtr(s.Value)
+		p.ensureScanned()
+		if p.u != nil {
+			return "", p.u
 		}
-		return asciiString(s.s), nil
-	case *concatString:
-		return devirtualizeString(s.flatten())
+		return asciiString(p.s), nil
+	case kindConcat:
+		return devirtualizeString(asConcatPtr(s.Value).flatten())
 	default:
 		panic(unknownStringTypeErr(valStr(s)))
 	}
@@ -366,10 +356,16 @@ func StringFromUTF16(chars []uint16) String {
 		for _, c := range chars {
 			sb.WriteByte(byte(c))
 		}
-		return asciiString(sb.String())
+		return strASCII(asciiString(sb.String()))
 	}
 	buf := make([]uint16, len(chars)+1)
 	buf[0] = unistring.BOM
 	copy(buf[1:], chars)
-	return unicodeString(buf)
+	return strUnicode(unicodeString(buf))
 }
+
+// Payload-to-String constructors (issue #37 stage 6).
+func strASCII(s asciiString) String       { return String{mkASCII(s)} }
+func strUnicode(s unicodeString) String   { return String{mkUnicode(s)} }
+func strConcat(s *concatString) String    { return String{mkConcat(s)} }
+func strImported(s *importedString) String { return String{mkImported(s)} }

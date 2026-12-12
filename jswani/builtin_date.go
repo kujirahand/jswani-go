@@ -62,7 +62,7 @@ func (r *Runtime) builtin_newDate(args []Value, proto *Object) *Object {
 }
 
 func (r *Runtime) builtin_date(FunctionCall) Value {
-	return valStr(asciiString(dateFormat(r.now())))
+	return valStr(strASCII(asciiString(dateFormat(r.now()))))
 }
 
 func (r *Runtime) date_parse(call FunctionCall) Value {
@@ -95,7 +95,7 @@ func (r *Runtime) dateproto_toString(call FunctionCall) Value {
 	obj := r.toObject(call.This)
 	if d, ok := obj.self.(*dateObject); ok {
 		if d.isSet() {
-			return valStr(asciiString(d.time().Format(dateTimeLayout)))
+			return valStr(strASCII(asciiString(d.time().Format(dateTimeLayout))))
 		} else {
 			return valStr(stringInvalidDate)
 		}
@@ -107,7 +107,7 @@ func (r *Runtime) dateproto_toUTCString(call FunctionCall) Value {
 	obj := r.toObject(call.This)
 	if d, ok := obj.self.(*dateObject); ok {
 		if d.isSet() {
-			return valStr(asciiString(d.timeUTC().Format(utcDateTimeLayout)))
+			return valStr(strASCII(asciiString(d.timeUTC().Format(utcDateTimeLayout))))
 		} else {
 			return valStr(stringInvalidDate)
 		}
@@ -122,10 +122,10 @@ func (r *Runtime) dateproto_toISOString(call FunctionCall) Value {
 			utc := d.timeUTC()
 			year := utc.Year()
 			if year >= 0 && year <= 9999 {
-				return valStr(asciiString(utc.Format(isoDateTimeLayout)))
+				return valStr(strASCII(asciiString(utc.Format(isoDateTimeLayout))))
 			}
 			// extended year
-			return valStr(asciiString(fmt.Sprintf("%+07d-", year) + utc.Format(isoDateTimeLayout[5:])))
+			return valStr(strASCII(asciiString(fmt.Sprintf("%+07d-", year) + utc.Format(isoDateTimeLayout[5:]))))
 		} else {
 			panic(r.newError(r.getRangeError(), "Invalid time value"))
 		}
@@ -142,7 +142,7 @@ func (r *Runtime) dateproto_toJSON(call FunctionCall) Value {
 		}
 	}
 
-	if toISO, ok := asObject(obj.self.getStr("toISOString", nil)); ok {
+	if toISO, ok := asObject(obj.self.getStr("toISOString", Value{})); ok {
 		if toISO, ok := toISO.self.assertCallable(); ok {
 			return toISO(FunctionCall{
 				This: valObj(obj),
@@ -170,7 +170,7 @@ func (r *Runtime) dateproto_toDateString(call FunctionCall) Value {
 	obj := r.toObject(call.This)
 	if d, ok := obj.self.(*dateObject); ok {
 		if d.isSet() {
-			return valStr(asciiString(d.time().Format(dateLayout)))
+			return valStr(strASCII(asciiString(d.time().Format(dateLayout))))
 		} else {
 			return valStr(stringInvalidDate)
 		}
@@ -182,7 +182,7 @@ func (r *Runtime) dateproto_toTimeString(call FunctionCall) Value {
 	obj := r.toObject(call.This)
 	if d, ok := obj.self.(*dateObject); ok {
 		if d.isSet() {
-			return valStr(asciiString(d.time().Format(timeLayout)))
+			return valStr(strASCII(asciiString(d.time().Format(timeLayout))))
 		} else {
 			return valStr(stringInvalidDate)
 		}
@@ -194,7 +194,7 @@ func (r *Runtime) dateproto_toLocaleString(call FunctionCall) Value {
 	obj := r.toObject(call.This)
 	if d, ok := obj.self.(*dateObject); ok {
 		if d.isSet() {
-			return valStr(asciiString(d.time().Format(datetimeLayout_en_GB)))
+			return valStr(strASCII(asciiString(d.time().Format(datetimeLayout_en_GB))))
 		} else {
 			return valStr(stringInvalidDate)
 		}
@@ -206,7 +206,7 @@ func (r *Runtime) dateproto_toLocaleDateString(call FunctionCall) Value {
 	obj := r.toObject(call.This)
 	if d, ok := obj.self.(*dateObject); ok {
 		if d.isSet() {
-			return valStr(asciiString(d.time().Format(dateLayout_en_GB)))
+			return valStr(strASCII(asciiString(d.time().Format(dateLayout_en_GB))))
 		} else {
 			return valStr(stringInvalidDate)
 		}
@@ -218,7 +218,7 @@ func (r *Runtime) dateproto_toLocaleTimeString(call FunctionCall) Value {
 	obj := r.toObject(call.This)
 	if d, ok := obj.self.(*dateObject); ok {
 		if d.isSet() {
-			return valStr(asciiString(d.time().Format(timeLayout_en_GB)))
+			return valStr(strASCII(asciiString(d.time().Format(timeLayout_en_GB))))
 		} else {
 			return valStr(stringInvalidDate)
 		}
@@ -978,7 +978,7 @@ func createDateTemplate() *objectTemplate {
 		return r.getFunctionPrototype()
 	}
 
-	t.putStr("name", func(r *Runtime) Value { return valueProp(valStr(asciiString("Date")), false, false, true) })
+	t.putStr("name", func(r *Runtime) Value { return valueProp(valStr(strASCII(asciiString("Date"))), false, false, true) })
 	t.putStr("length", func(r *Runtime) Value { return valueProp(intToValue(7), false, false, true) })
 
 	t.putStr("prototype", func(r *Runtime) Value { return valueProp(valObj(r.getDatePrototype()), false, false, false) })

@@ -134,7 +134,7 @@ func TestSetExportToSliceCircular(t *testing.T) {
 	if len(a) != 1 {
 		t.Fatalf("len: %d", len(a))
 	}
-	if a[0] != s {
+	if !identical(a[0], s) {
 		t.Fatalf("a: %v", a)
 	}
 }

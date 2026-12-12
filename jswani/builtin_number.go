@@ -53,7 +53,7 @@ func (r *Runtime) numberproto_toString(call FunctionCall) Value {
 			}
 		}
 		if t == r.global.NumberPrototype {
-			return valStr(asciiString("0"))
+			return valStr(strASCII(asciiString("0")))
 		}
 	}
 	if isEmptyValue(numVal) {
@@ -77,18 +77,18 @@ func (r *Runtime) numberproto_toString(call FunctionCall) Value {
 	}
 
 	if math.IsInf(num, 1) {
-		return valStr(stringInfinity)
+		return valStr(strASCII(stringInfinity))
 	}
 
 	if math.IsInf(num, -1) {
-		return valStr(stringNegInfinity)
+		return valStr(strASCII(stringNegInfinity))
 	}
 
 	if radix == 10 {
-		return valStr(asciiString(fToStr(num, ftoa.ModeStandard, 0)))
+		return valStr(strASCII(asciiString(fToStr(num, ftoa.ModeStandard, 0))))
 	}
 
-	return valStr(asciiString(ftoa.FToBaseStr(num, radix)))
+	return valStr(strASCII(asciiString(ftoa.FToBaseStr(num, radix))))
 }
 
 func (r *Runtime) numberproto_toFixed(call FunctionCall) Value {
@@ -101,7 +101,7 @@ func (r *Runtime) numberproto_toFixed(call FunctionCall) Value {
 	if math.IsNaN(num) {
 		return valStr(stringNaN)
 	}
-	return valStr(asciiString(fToStr(num, ftoa.ModeFixed, int(prec))))
+	return valStr(strASCII(asciiString(fToStr(num, ftoa.ModeFixed, int(prec)))))
 }
 
 func (r *Runtime) numberproto_toExponential(call FunctionCall) Value {
@@ -109,7 +109,7 @@ func (r *Runtime) numberproto_toExponential(call FunctionCall) Value {
 	precVal := call.Argument(0)
 	var prec int64
 	if isUndefinedValue(precVal) {
-		return valStr(asciiString(fToStr(num, ftoa.ModeStandardExponential, 0)))
+		return valStr(strASCII(asciiString(fToStr(num, ftoa.ModeStandardExponential, 0))))
 	} else {
 		prec = precVal.ToInteger()
 	}
@@ -118,17 +118,17 @@ func (r *Runtime) numberproto_toExponential(call FunctionCall) Value {
 		return valStr(stringNaN)
 	}
 	if math.IsInf(num, 1) {
-		return valStr(stringInfinity)
+		return valStr(strASCII(stringInfinity))
 	}
 	if math.IsInf(num, -1) {
-		return valStr(stringNegInfinity)
+		return valStr(strASCII(stringNegInfinity))
 	}
 
 	if prec < 0 || prec > 100 {
 		panic(r.newError(r.getRangeError(), "toExponential() precision must be between 0 and 100"))
 	}
 
-	return valStr(asciiString(fToStr(num, ftoa.ModeExponential, int(prec+1))))
+	return valStr(strASCII(asciiString(fToStr(num, ftoa.ModeExponential, int(prec+1)))))
 }
 
 func (r *Runtime) numberproto_toPrecision(call FunctionCall) Value {
@@ -144,16 +144,16 @@ func (r *Runtime) numberproto_toPrecision(call FunctionCall) Value {
 		return valStr(stringNaN)
 	}
 	if math.IsInf(num, 1) {
-		return valStr(stringInfinity)
+		return valStr(strASCII(stringInfinity))
 	}
 	if math.IsInf(num, -1) {
-		return valStr(stringNegInfinity)
+		return valStr(strASCII(stringNegInfinity))
 	}
 	if prec < 1 || prec > 100 {
 		panic(r.newError(r.getRangeError(), "toPrecision() precision must be between 1 and 100"))
 	}
 
-	return valStr(asciiString(fToStr(num, ftoa.ModePrecision, int(prec))))
+	return valStr(strASCII(asciiString(fToStr(num, ftoa.ModePrecision, int(prec)))))
 }
 
 func (r *Runtime) number_isFinite(call FunctionCall) Value {
@@ -263,7 +263,7 @@ func createNumberTemplate() *objectTemplate {
 		return r.getFunctionPrototype()
 	}
 	t.putStr("length", func(r *Runtime) Value { return valueProp(intToValue(1), false, false, true) })
-	t.putStr("name", func(r *Runtime) Value { return valueProp(valStr(asciiString("Number")), false, false, true) })
+	t.putStr("name", func(r *Runtime) Value { return valueProp(valStr(strASCII(asciiString("Number"))), false, false, true) })
 
 	t.putStr("prototype", func(r *Runtime) Value { return valueProp(valObj(r.getNumberPrototype()), false, false, false) })
 

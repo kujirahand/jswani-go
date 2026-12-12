@@ -2581,11 +2581,11 @@ func (c *compiler) compileSequenceExpression(v *ast.SequenceExpression) compiled
 
 func (c *compiler) emitThrow(v Value) {
 	if o, ok := asObject(v); ok {
-		t := unistring.String(nilSafe(o.self.getStr("name", nil)).toString().String())
+		t := unistring.String(nilSafe(o.self.getStr("name", Value{})).toString().String())
 		switch t {
 		case "TypeError", "RangeError":
 			c.emit(loadDynamic{name: t})
-			msg := o.self.getStr("message", nil)
+			msg := o.self.getStr("message", Value{})
 			if !isEmptyValue(msg) {
 				c.emitLiteralValue(msg)
 				c.emit(_new(1))
@@ -2643,7 +2643,7 @@ func (c *compiler) evalConst(expr compiledExpr) (Value, *Exception) {
 	if ex == nil {
 		return c.evalVM.pop(), nil
 	}
-	return nil, ex
+	return Value{}, ex
 }
 
 func (e *compiledUnaryExpr) constant() bool {

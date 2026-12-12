@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kujirahand/jswani-go/parser"
+	"github.com/kujirahand/jswani-go/unistring"
 )
 
 func TestGlobalObjectProto(t *testing.T) {
@@ -131,7 +132,7 @@ func TestNumber(t *testing.T) {
 	(new Number(100111122133144155)).toString()
 	`
 
-	testScript(SCRIPT, asciiString("100111122133144160"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("100111122133144160"))), t)
 }
 
 func TestFractionalNumberToStringRadix(t *testing.T) {
@@ -139,7 +140,7 @@ func TestFractionalNumberToStringRadix(t *testing.T) {
 	(new Number(123.456)).toString(36)
 	`
 
-	testScript(SCRIPT, asciiString("3f.gez4w97ry"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("3f.gez4w97ry"))), t)
 }
 
 func TestNumberFormatRounding(t *testing.T) {
@@ -170,7 +171,7 @@ func TestBinOctalNumbers(t *testing.T) {
 	0b111;
 	`
 
-	testScript(SCRIPT, valueInt(7), t)
+	testScript(SCRIPT, valIntRaw(7), t)
 }
 
 func TestNonOctalDecimalNumbers(t *testing.T) {
@@ -243,7 +244,7 @@ func TestRecursiveRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.SameAs(valueInt(401)) {
+	if !res.SameAs(valIntRaw(401)) {
 		t.Fatal(res)
 	}
 }
@@ -285,7 +286,7 @@ func TestRecursiveRunCallee(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.SameAs(valueInt(1)) {
+	if !res.SameAs(valIntRaw(1)) {
 		t.Fatal(res)
 	}
 }
@@ -304,7 +305,7 @@ func TestObjectGetSet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o1, ok := v.(*Object); ok {
+	if o1, ok := asObject(v); ok {
 		if v1 := o1.Get("test"); v1.Export() != int64(43) {
 			t.Fatalf("Unexpected test value: %v (%T)", v1, v1.Export())
 		}
@@ -331,7 +332,7 @@ func TestThrowFromNativeFunc(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !v.Equals(asciiString("testError")) {
+	if !v.Equals(valStr(strASCII(asciiString("testError")))) {
 		t.Fatalf("Unexpected result: %v", v)
 	}
 }
@@ -375,11 +376,11 @@ func TestSetFuncVariadicFuncArg(t *testing.T) {
 	vm := New()
 	vm.Set("f", func(s string, g ...Value) {
 		if f, ok := AssertFunction(g[0]); ok {
-			v, err := f(nil)
+			v, err := f(Value{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if v != valueTrue {
+			if !identical(v, valueTrue) {
 				t.Fatal(v)
 			}
 		}
@@ -514,7 +515,7 @@ func TestRuntime_ExportToNumbers(t *testing.T) {
 
 	t.Run("int8/object", func(t *testing.T) {
 		var i8 int8
-		err := vm.ExportTo(vm.NewObject(), &i8)
+		err := vm.ExportTo(valObj(vm.NewObject()), &i8)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -577,7 +578,7 @@ func TestRuntime_ExportToNumbers(t *testing.T) {
 
 	t.Run("float32/object", func(t *testing.T) {
 		var f float32
-		err := vm.ExportTo(vm.NewObject(), &f)
+		err := vm.ExportTo(valObj(vm.NewObject()), &f)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -588,7 +589,7 @@ func TestRuntime_ExportToNumbers(t *testing.T) {
 
 	t.Run("float64/object", func(t *testing.T) {
 		var f float64
-		err := vm.ExportTo(vm.NewObject(), &f)
+		err := vm.ExportTo(valObj(vm.NewObject()), &f)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1111,22 +1112,22 @@ func TestRuntime_SetGlobalObject(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	vm.SetGlobalObject(newGlobalObject.(*Object))
+	vm.SetGlobalObject(mustObject(newGlobalObject))
 
-	if vm.GlobalObject() != newGlobalObject {
+	if !identical(valObj(vm.GlobalObject()), newGlobalObject) {
 		t.Fatal("Expected global object to be new object")
 	}
 
-	if vm.GlobalObject().Get("myVar") != nil {
+	if !vm.GlobalObject().Get("myVar").IsZero() {
 		t.Fatal("Expected myVar to be undefined")
 	}
 
 	oldGlobalReference := vm.GlobalObject().Get("oldGlobalReference")
-	if oldGlobalReference == nil {
+	if oldGlobalReference.IsZero() {
 		t.Fatal("Expected oldGlobalReference to be defined")
 	}
 
-	if oldGlobalReference != oldGlobalObject {
+	if !identical(oldGlobalReference, valObj(oldGlobalObject)) {
 		t.Fatal("Expected reference to be to old global object")
 	}
 }
@@ -1161,14 +1162,14 @@ func TestRuntime_SetGlobalObject_Proxy(t *testing.T) {
 		},
 	})
 
-	vm.SetGlobalObject(vm.ToValue(globalObjectProxy).(*Object))
+	vm.SetGlobalObject(mustObject(vm.ToValue(globalObjectProxy)))
 
 	ret, err := vm.RunString("testing")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if ret != valueTrue {
+	if !identical(ret, valueTrue) {
 		t.Fatal("Expected return value to equal true")
 	}
 
@@ -1285,7 +1286,7 @@ func TestToValueInterface(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v != valueTrue {
+	if !identical(v, valueTrue) {
 		t.Fatalf("v: %v", v)
 	}
 }
@@ -1296,7 +1297,7 @@ func TestJSONEscape(t *testing.T) {
 	JSON.stringify(a);
 	`
 
-	testScript(SCRIPT, asciiString(`"\\+1"`), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString(`"\\+1"`))), t)
 }
 
 func TestJSONObjectInArray(t *testing.T) {
@@ -1449,7 +1450,7 @@ func TestNilCallArg(t *testing.T) {
 	prg := MustCompile("test.js", SCRIPT, false)
 	vm.RunProgram(prg)
 	if f, ok := AssertFunction(vm.Get("f")); ok {
-		v, err := f(nil, nil)
+		v, err := f(Value{}, Value{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1493,7 +1494,7 @@ func TestObjectKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if o, ok := res.(*Object); ok {
+	if o, ok := asObject(res); ok {
 		keys := o.Keys()
 		if !reflect.DeepEqual(keys, []string{"a", "b", "c", "d"}) {
 			t.Fatalf("Unexpected keys: %v", keys)
@@ -1585,7 +1586,7 @@ func TestReflectCallVariadic(t *testing.T) {
 func TestReflectNullValueArgument(t *testing.T) {
 	rt := New()
 	rt.Set("fn", func(v Value) {
-		if v == nil {
+		if v.IsZero() {
 			t.Error("null becomes nil")
 		}
 		if !IsNull(v) {
@@ -1639,12 +1640,12 @@ func TestNativeConstruct(t *testing.T) {
 	}
 
 	if fn, ok := AssertFunction(rt.Get("F")); ok {
-		v, err := fn(nil, rt.ToValue(42))
+		v, err := fn(Value{}, rt.ToValue(42))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if o, ok := v.(*Object); ok {
-			if o.Get("method") == nil {
+		if o, ok := asObject(v); ok {
+			if o.Get("method").IsZero() {
 				t.Fatal("No method")
 			}
 		} else {
@@ -1671,7 +1672,7 @@ func TestCreateObject(t *testing.T) {
 		return nil
 	})
 
-	proto := c.(*Object).Get("prototype").(*Object)
+	proto := mustObject(mustObject(c).Get("prototype"))
 
 	inst := r.CreateObject(proto)
 
@@ -1710,7 +1711,7 @@ func TestInterruptInWrappedFunction(t *testing.T) {
 		rt.Interrupt(errors.New("hi"))
 	}()
 
-	_, err = fn(nil)
+	_, err = fn(Value{})
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -1734,7 +1735,7 @@ func TestInterruptInWrappedFunction2(t *testing.T) {
 	}))
 
 	rt.Set("s", rt.ToValue(func(a Callable) (Value, error) {
-		return a(nil)
+		return a(Value{})
 	}))
 
 	rt.Set("k", rt.ToValue(func(e Value) {
@@ -1770,7 +1771,7 @@ func TestInterruptInWrappedFunction2(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := rt.Get("S")
-	if s == nil || s.ToInteger() != 5 {
+	if s.IsZero() || s.ToInteger() != 5 {
 		t.Fatalf("Wrong value for S %v", s)
 	}
 }
@@ -1787,12 +1788,12 @@ func TestInterruptInWrappedFunction2Recover(t *testing.T) {
 	}))
 
 	rt.Set("s", rt.ToValue(func(a Callable) (Value, error) {
-		v, err := a(nil)
+		v, err := a(Value{})
 		if err != nil {
 			intErr := new(InterruptedError)
 			if errors.As(err, &intErr) {
 				rt.ClearInterrupt()
-				return nil, errors.New("oops we got interrupted let's not that")
+				return Value{}, errors.New("oops we got interrupted let's not that")
 			}
 		}
 		return v, err
@@ -1829,7 +1830,7 @@ func TestInterruptInWrappedFunction2Recover(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := rt.Get("S")
-	if s == nil || s.ToInteger() != 5 {
+	if s.IsZero() || s.ToInteger() != 5 {
 		t.Fatalf("Wrong value for S %v", s)
 	}
 }
@@ -1842,7 +1843,7 @@ func TestInterruptInWrappedFunctionExpectInteruptError(t *testing.T) {
 	}))
 
 	rt.Set("s", rt.ToValue(func(a Callable) (Value, error) {
-		return a(nil)
+		return a(Value{})
 	}))
 
 	_, err := rt.RunString(`
@@ -1876,7 +1877,7 @@ func TestInterruptInWrappedFunctionExpectStackOverflowError(t *testing.T) {
 	}))
 
 	rt.Set("s", rt.ToValue(func(a Callable) (Value, error) {
-		return a(nil)
+		return a(Value{})
 	}))
 
 	_, err := rt.RunString(`
@@ -1948,7 +1949,7 @@ func TestRunLoopPreempt(t *testing.T) {
 		vm.Interrupt(errors.New("hi"))
 	}()
 
-	_, err = fn(nil)
+	_, err = fn(Value{})
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -2204,7 +2205,7 @@ func TestToValueNilValue(t *testing.T) {
 func TestDateConversion(t *testing.T) {
 	now := time.Now()
 	vm := New()
-	val, err := vm.New(vm.Get("Date").ToObject(vm), vm.ToValue(now.UnixNano()/1e6))
+	val, err := vm.New(valObj(vm.Get("Date").ToObject(vm)), vm.ToValue(now.UnixNano()/1e6))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2243,7 +2244,7 @@ func TestNativeCtorNonNewCall(t *testing.T) {
 		obj := call.This
 		obj.Set(`name`, call.Argument(0).String())
 		obj.Set(`eat`, func(call FunctionCall) Value {
-			self := call.This.(*Object)
+			self := mustObject(call.This)
 			return vm.ToValue(fmt.Sprintf("%s eat", self.Get(`name`)))
 		})
 		return nil
@@ -2271,7 +2272,7 @@ func TestNativeCtorNonNewCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v != valueTrue {
+	if !identical(v, valueTrue) {
 		t.Fatal(v)
 	}
 }
@@ -2279,7 +2280,7 @@ func TestNativeCtorNonNewCall(t *testing.T) {
 func ExampleNewSymbol() {
 	sym1 := NewSymbol("66")
 	sym2 := NewSymbol("66")
-	fmt.Printf("%s %s %v", sym1, sym2, sym1.Equals(sym2))
+	fmt.Printf("%s %s %v", sym1, sym2, sym1.Equals(valSym(sym2)))
 	// Output: 66 66 false
 }
 
@@ -2382,7 +2383,7 @@ func TestNativeCallWithRuntimeParameter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ret != valueTrue {
+	if !identical(ret, valueTrue) {
 		t.Fatal(ret)
 	}
 }
@@ -2404,7 +2405,7 @@ func TestNestedEnumerate(t *testing.T) {
 	assert(compareArray(Reflect.ownKeys(o), ["0","1","foo","bar","hidden"]), "keys");
 	res;
 	`
-	testScriptWithTestLib(SCRIPT, asciiString("baz-foo baz-bar foo-foo foo-bar bar-foo bar-bar "), t)
+	testScriptWithTestLib(SCRIPT, valStr(strASCII(asciiString("baz-foo baz-bar foo-foo foo-bar bar-foo bar-bar "))), t)
 }
 
 func TestAbandonedEnumerate(t *testing.T) {
@@ -2420,7 +2421,7 @@ func TestAbandonedEnumerate(t *testing.T) {
 	}
 	res;
 	`
-	testScript(SCRIPT, asciiString("baz-foo foo-foo bar-foo "), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("baz-foo foo-foo bar-foo "))), t)
 }
 
 func TestIterCloseThrows(t *testing.T) {
@@ -2447,7 +2448,7 @@ func TestIterCloseThrows(t *testing.T) {
 	} catch (e) {};
 	returnCount;
 	`
-	testScript(SCRIPT, valueInt(1), t)
+	testScript(SCRIPT, valIntRaw(1), t)
 }
 
 func TestDeclareGlobalFunc(t *testing.T) {
@@ -2881,7 +2882,7 @@ func TestErrorStack(t *testing.T) {
 
 func TestErrorFormatSymbols(t *testing.T) {
 	vm := New()
-	vm.Set("a", func() (Value, error) { return nil, errors.New("something %s %f") })
+	vm.Set("a", func() (Value, error) { return Value{}, errors.New("something %s %f") })
 	_, err := vm.RunString("a()")
 	if err == nil {
 		t.Fatal("expected error")
@@ -3102,7 +3103,7 @@ func TestPanicPropagation(t *testing.T) {
 			}
 		}
 	}()
-	_, _ = f(nil)
+	_, _ = f(Value{})
 	t.Fatal("Expected panic")
 }
 
@@ -3399,7 +3400,7 @@ func TestGoIterator(t *testing.T) {
 			for (const i of iterSeq) {
 				buf += i;
 			}
-		`, asciiString("0101"), t)
+		`, valStr(strASCII(asciiString("0101"))), t)
 	})
 
 	t.Run("is-iterable", func(t *testing.T) {
@@ -3786,14 +3787,14 @@ func TestDeleteEvalBindings(t *testing.T) {
 
 	out.join(";")
 	`
-	testScript(SCRIPT, asciiString(
+	testScript(SCRIPT, valStr(strASCII(asciiString(
 		"false,false,true,2;"+
 			"true|undefined;"+
 			"undefined|true|false;"+
 			"false|2;"+
 			"true|true|true|true;"+
 			"false,2;"+
-			"undefined,true,true"), t)
+			"undefined,true,true"))), t)
 }
 
 func TestStrToIntLoneDash(t *testing.T) {
@@ -3905,21 +3906,21 @@ func BenchmarkStringMapGet(b *testing.B) {
 	}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if m["50"] == nil {
+		if m["50"].IsZero() {
 			b.Fatal()
 		}
 	}
 }
 
 func BenchmarkValueStringMapGet(b *testing.B) {
-	m := make(map[String]Value)
+	m := make(map[unistring.String]Value)
 	for i := 0; i < 100; i++ {
-		m[asciiString(strconv.Itoa(i))] = intToValue(int64(i))
+		m[strASCII(asciiString(strconv.Itoa(i))).string()] = intToValue(int64(i))
 	}
 	b.ResetTimer()
-	var key String = asciiString("50")
+	var key String = strASCII(asciiString("50"))
 	for i := 0; i < b.N; i++ {
-		if m[key] == nil {
+		if m[key.string()].IsZero() {
 			b.Fatal()
 		}
 	}
@@ -3933,7 +3934,7 @@ func BenchmarkAsciiStringMapGet(b *testing.B) {
 	b.ResetTimer()
 	var key = asciiString("50")
 	for i := 0; i < b.N; i++ {
-		if m[key] == nil {
+		if m[key].IsZero() {
 			b.Fatal()
 		}
 	}

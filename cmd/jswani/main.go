@@ -13,7 +13,7 @@ import (
 func formatConsoleArgs(args []jswani.Value) string {
 	parts := make([]string, len(args))
 	for i, arg := range args {
-		if arg == nil {
+		if arg.IsZero() {
 			parts[i] = "undefined"
 		} else {
 			parts[i] = arg.String()

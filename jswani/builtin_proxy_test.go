@@ -228,7 +228,7 @@ func TestProxy_Object_target_getOwnPropertyDescriptor(t *testing.T) {
 	desc2.value
 	`
 
-	testScript(SCRIPT, valueInt(42), t)
+	testScript(SCRIPT, valIntRaw(42), t)
 }
 
 func TestProxy_proxy_getOwnPropertyDescriptor(t *testing.T) {
@@ -295,14 +295,14 @@ func TestProxy_native_proxy_getOwnPropertyDescriptor(t *testing.T) {
 	runtime := New()
 
 	constructor := func(call FunctionCall) Value {
-		target := call.Argument(0).(*Object)
-		proxyDesc := call.Argument(1).(*Object)
+		target := mustObject(call.Argument(0))
+		proxyDesc := mustObject(call.Argument(1))
 
-		return runtime.NewProxy(target, &ProxyTrapConfig{
+		return valObj(runtime.NewProxy(target, &ProxyTrapConfig{
 			GetOwnPropertyDescriptor: func(target *Object, prop string) PropertyDescriptor {
-				return runtime.toPropertyDescriptor(proxyDesc)
+				return runtime.toPropertyDescriptor(valObj(proxyDesc))
 			},
-		}).proxy.val
+		}).proxy.val)
 	}
 
 	val, err := runtime.RunString(SCRIPT)
@@ -310,7 +310,7 @@ func TestProxy_native_proxy_getOwnPropertyDescriptor(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if c, ok := val.(*Object).self.assertCallable(); ok {
+	if c, ok := mustObject(val).self.assertCallable(); ok {
 		val := c(FunctionCall{
 			This:      val,
 			Arguments: []Value{runtime.ToValue(constructor)},
@@ -433,7 +433,7 @@ func TestProxy_native_proxy_getOwnPropertyDescriptor_non_existing(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res != valueTrue {
+	if !identical(res, valueTrue) {
 		t.Fatal(res)
 	}
 }
@@ -491,7 +491,7 @@ func TestProxy_Object_target_defineProperty(t *testing.T) {
 	proxy.foo;
 	`
 
-	testScript(SCRIPT, asciiString("test123"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("test123"))), t)
 }
 
 func TestProxy_proxy_defineProperty(t *testing.T) {
@@ -509,7 +509,7 @@ func TestProxy_proxy_defineProperty(t *testing.T) {
 	proxy.foo;
 	`
 
-	testScript(SCRIPT, asciiString("321tset"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("321tset"))), t)
 }
 
 func TestProxy_native_proxy_defineProperty(t *testing.T) {
@@ -694,7 +694,7 @@ func TestProxy_target_get(t *testing.T) {
 	proxy.foo;
 	`
 
-	testScript(SCRIPT, asciiString("test123"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("test123"))), t)
 }
 
 func TestProxy_proxy_get(t *testing.T) {
@@ -712,7 +712,7 @@ func TestProxy_proxy_get(t *testing.T) {
 	proxy.foo;
 	`
 
-	testScript(SCRIPT, asciiString("321tset"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("321tset"))), t)
 }
 
 func TestProxy_proxy_get_json_stringify(t *testing.T) {
@@ -812,7 +812,7 @@ func TestProxy_native_proxy_get(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.SameAs(asciiString(`{"0":"idx","foo":"321tset"}`)) {
+	if !res.SameAs(valStr(strASCII(asciiString(`{"0":"idx","foo":"321tset"}`)))) {
 		t.Fatalf("res: %v", res)
 	}
 	res, err = vm.RunString(`proxy[Symbol.toPrimitive]`)
@@ -831,7 +831,7 @@ func TestProxy_native_proxy_get(t *testing.T) {
 		t.Fatalf("res: %v", res)
 	}
 
-	if val := vm.ToValue(proxy).(*Object).GetSymbol(sym); val == nil || !val.SameAs(propValueSym) {
+	if val := mustObject(vm.ToValue(proxy)).GetSymbol(sym); val.IsZero() || !val.SameAs(propValueSym) {
 		t.Fatalf("Get(symbol): %v", val)
 	}
 
@@ -839,7 +839,7 @@ func TestProxy_native_proxy_get(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.SameAs(asciiString(`[object Object]`)) {
+	if !res.SameAs(valStr(strASCII(asciiString(`[object Object]`)))) {
 		t.Fatalf("res: %v", res)
 	}
 }
@@ -906,7 +906,7 @@ func TestProxy_target_set_prop(t *testing.T) {
 	proxy.foo;
 	`
 
-	testScript(SCRIPT, asciiString("test123"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("test123"))), t)
 }
 
 func TestProxy_proxy_set_prop(t *testing.T) {
@@ -922,7 +922,7 @@ func TestProxy_proxy_set_prop(t *testing.T) {
 	proxy.foo;
 	`
 
-	testScript(SCRIPT, asciiString("321tset"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("321tset"))), t)
 }
 func TestProxy_target_set_associative(t *testing.T) {
 	const SCRIPT = `
@@ -932,7 +932,7 @@ func TestProxy_target_set_associative(t *testing.T) {
 	proxy.foo;
 	`
 
-	testScript(SCRIPT, asciiString("test123"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("test123"))), t)
 }
 
 func TestProxy_proxy_set_associative(t *testing.T) {
@@ -948,7 +948,7 @@ func TestProxy_proxy_set_associative(t *testing.T) {
 	proxy.foo;
 	`
 
-	testScript(SCRIPT, asciiString("321tset"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("321tset"))), t)
 }
 
 func TestProxy_target_delete(t *testing.T) {
@@ -980,7 +980,7 @@ func TestProxy_proxy_delete(t *testing.T) {
 	proxy.foo;
 	`
 
-	testScript(SCRIPT, asciiString("test"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("test"))), t)
 }
 
 func TestProxy_native_delete(t *testing.T) {
@@ -1121,7 +1121,7 @@ func TestProxy_target_call(t *testing.T) {
 	proxy();
 	`
 
-	testScript(SCRIPT, asciiString("test"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("test"))), t)
 }
 
 func TestProxy_proxy_call(t *testing.T) {
@@ -1139,7 +1139,7 @@ func TestProxy_proxy_call(t *testing.T) {
 	proxy();
 	`
 
-	testScript(SCRIPT, asciiString("tset"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("tset"))), t)
 }
 
 func TestProxy_target_func_apply(t *testing.T) {
@@ -1153,7 +1153,7 @@ func TestProxy_target_func_apply(t *testing.T) {
 	proxy.apply();
 	`
 
-	testScript(SCRIPT, asciiString("test"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("test"))), t)
 }
 
 func TestProxy_proxy_func_apply(t *testing.T) {
@@ -1171,7 +1171,7 @@ func TestProxy_proxy_func_apply(t *testing.T) {
 	proxy.apply();
 	`
 
-	testScript(SCRIPT, asciiString("tset"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("tset"))), t)
 }
 
 func TestProxy_target_func_call(t *testing.T) {
@@ -1185,7 +1185,7 @@ func TestProxy_target_func_call(t *testing.T) {
 	proxy.call();
 	`
 
-	testScript(SCRIPT, asciiString("test"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("test"))), t)
 }
 
 func TestProxy_proxy_func_call(t *testing.T) {
@@ -1203,7 +1203,7 @@ func TestProxy_proxy_func_call(t *testing.T) {
 	proxy.call();
 	`
 
-	testScript(SCRIPT, asciiString("tset"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("tset"))), t)
 }
 
 func TestProxy_target_new(t *testing.T) {
@@ -1220,7 +1220,7 @@ func TestProxy_target_new(t *testing.T) {
 	instance.foo();
 	`
 
-	testScript(SCRIPT, asciiString("test"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("test"))), t)
 }
 
 func TestProxy_proxy_new(t *testing.T) {
@@ -1246,7 +1246,7 @@ func TestProxy_proxy_new(t *testing.T) {
 	instance.foo();
 	`
 
-	testScript(SCRIPT, asciiString("caught-test"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("caught-test"))), t)
 }
 
 func TestProxy_Object_native_proxy_ownKeys(t *testing.T) {
@@ -1282,7 +1282,7 @@ func TestProxy_Object_native_proxy_ownKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v != valueTrue {
+	if !identical(v, valueTrue) {
 		t.Fatal("not true", v)
 	}
 }
@@ -1464,11 +1464,11 @@ func TestProxy_HasAndGetTrap(t *testing.T) {
 				return vm.ToValue(999)
 			default:
 				// the property does not exist
-				return nil
+				return Value{}
 			}
 		},
 	})
-	pObj := vm.ToValue(proxy).(*Object)
+	pObj := mustObject(vm.ToValue(proxy))
 	vm.Set("pObj", pObj)
 
 	// used as a with-env: the binding resolution must go through the combined trap
@@ -1489,7 +1489,7 @@ func TestProxy_HasAndGetTrap(t *testing.T) {
 		t.Fatalf("unexpected trap property: %q", lastProp)
 	}
 	// receiver must be the proxy itself (the hasAndGetStr call site passes nil)
-	if lastReceiver == nil || lastReceiver != pObj {
+	if lastReceiver.IsZero() || !identical(lastReceiver, valObj(pObj)) {
 		t.Fatalf("unexpected trap receiver: %v", lastReceiver)
 	}
 
@@ -1531,10 +1531,10 @@ func TestProxy_HasAndGetTrap(t *testing.T) {
 	p2 := vm.NewProxy(target, &ProxyTrapConfig{
 		HasAndGet: func(trapTarget *Object, property string, receiver Value) (value Value) {
 			calls++
-			return nil
+			return Value{}
 		},
 	})
-	p2Obj := vm.ToValue(p2).(*Object)
+	p2Obj := mustObject(vm.ToValue(p2))
 	vm.Set("p2Obj", p2Obj)
 	if _, err := vm.RunString(`
 	var out;
@@ -1561,10 +1561,10 @@ func TestProxy_HasAndGetTrap(t *testing.T) {
 				getCalls++
 				return vm.ToValue(7)
 			}
-			return nil
+			return Value{}
 		},
 	})
-	p3Obj := vm.ToValue(p3).(*Object)
+	p3Obj := mustObject(vm.ToValue(p3))
 	vm.Set("p3Obj", p3Obj)
 	// without HasAndGet the separate Has and Get traps are used. Note, per GetBindingValue(N, S)
 	// the has step is performed before the get step (on top of the HasBinding check done when

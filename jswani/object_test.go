@@ -18,7 +18,7 @@ func TestDefineProperty(t *testing.T) {
 
 	err = o.DefineAccessorProperty("accessor_ro", r.ToValue(func() int {
 		return 1
-	}), nil, FLAG_TRUE, FLAG_TRUE)
+	}), Value{}, FLAG_TRUE, FLAG_TRUE)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestExportToCircular(t *testing.T) {
 	o := vm.NewObject()
 	o.Set("o", o)
 	var m map[string]interface{}
-	err := vm.ExportTo(o, &m)
+	err := vm.ExportTo(valObj(o), &m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +221,7 @@ func TestExportToCircular(t *testing.T) {
 	type K string
 	type T map[K]T
 	var m1 T
-	err = vm.ExportTo(o, &m1)
+	err = vm.ExportTo(valObj(o), &m1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestExportToCircular(t *testing.T) {
 	o = vm.NewObject()
 	o.Set("S", o)
 	var s test_s
-	err = vm.ExportTo(o, &s)
+	err = vm.ExportTo(valObj(o), &s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,7 @@ func TestExportToCircular(t *testing.T) {
 	var s2 test_s2
 	o.Set("S1", o)
 
-	err = vm.ExportTo(o, &s2)
+	err = vm.ExportTo(valObj(o), &s2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func TestExportToCircular(t *testing.T) {
 	o1 := vm.NewObject()
 	o1.Set("S", o)
 	o1.Set("S1", o)
-	err = vm.ExportTo(o1, &s2)
+	err = vm.ExportTo(valObj(o1), &s2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +338,7 @@ func TestExportToSliceNonIterable(t *testing.T) {
 	vm := New()
 	o := vm.NewObject()
 	var a []interface{}
-	err := vm.ExportTo(o, &a)
+	err := vm.ExportTo(valObj(o), &a)
 	if err == nil {
 		t.Fatal("Expected an error")
 	}
@@ -434,7 +434,7 @@ func TestExportArrayToArrayMismatchedLengths(t *testing.T) {
 	vm := New()
 	a := vm.NewArray(1, 2)
 	var a1 [3]int
-	err := vm.ExportTo(a, &a1)
+	err := vm.ExportTo(valObj(a), &a1)
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -565,11 +565,11 @@ func TestObjectGetIdx(t *testing.T) {
 		t.Fatal(v)
 	}
 
-	if v := obj.GetIdx(2); v != nil {
+	if v := obj.GetIdx(2); !v.IsZero() {
 		t.Fatal(v)
 	}
 
-	if v := obj.GetIdx(-1); v != nil {
+	if v := obj.GetIdx(-1); !v.IsZero() {
 		t.Fatal(v)
 	}
 }
@@ -585,8 +585,8 @@ func BenchmarkPut(b *testing.B) {
 
 	o.init()
 
-	var key Value = asciiString("test")
-	var val Value = valueInt(123)
+	var key Value = valStr(strASCII(asciiString("test")))
+	var val Value = valIntRaw(123)
 
 	for i := 0; i < b.N; i++ {
 		v.setOwn(key, val, false)
@@ -605,7 +605,7 @@ func BenchmarkPutStr(b *testing.B) {
 
 	v.self = o
 
-	var val Value = valueInt(123)
+	var val Value = valIntRaw(123)
 
 	for i := 0; i < b.N; i++ {
 		o.setOwnStr("test", val, false)
@@ -623,10 +623,10 @@ func BenchmarkGet(b *testing.B) {
 	o.init()
 
 	v.self = o
-	var n Value = asciiString("test")
+	var n Value = valStr(strASCII(asciiString("test")))
 
 	for i := 0; i < b.N; i++ {
-		v.get(n, nil)
+		v.get(n, Value{})
 	}
 
 }
@@ -643,14 +643,14 @@ func BenchmarkGetStr(b *testing.B) {
 	o.init()
 
 	for i := 0; i < b.N; i++ {
-		o.getStr("test", nil)
+		o.getStr("test", Value{})
 	}
 }
 
 func __toString(v Value) string {
-	switch v := v.(type) {
-	case asciiString:
-		return string(v)
+	switch v.kind() {
+	case kindASCII:
+		return string(asASCIIPayload(v))
 	default:
 		return ""
 	}
@@ -668,7 +668,7 @@ func BenchmarkToString2(b *testing.B) {
 	v := asciiString("test")
 
 	for i := 0; i < b.N; i++ {
-		__toString(v)
+		__toString(valStr(strASCII(v)))
 	}
 }
 
@@ -683,7 +683,7 @@ func BenchmarkConv(b *testing.B) {
 }
 
 func BenchmarkToUTF8String(b *testing.B) {
-	var s String = asciiString("test")
+	var s String = strASCII(asciiString("test"))
 	for i := 0; i < b.N; i++ {
 		_ = s.String()
 	}
@@ -691,13 +691,13 @@ func BenchmarkToUTF8String(b *testing.B) {
 
 func BenchmarkAdd(b *testing.B) {
 	var x, y Value
-	x = valueInt(2)
-	y = valueInt(2)
+	x = valIntRaw(2)
+	y = valIntRaw(2)
 
 	for i := 0; i < b.N; i++ {
-		if xi, ok := x.(valueInt); ok {
-			if yi, ok := y.(valueInt); ok {
-				x = xi + yi
+		if xi, ok := asInt(x); ok {
+			if yi, ok := asInt(y); ok {
+				x = valInt(xi + yi)
 			}
 		}
 	}
@@ -707,17 +707,17 @@ func BenchmarkAddString(b *testing.B) {
 	var x, y Value
 
 	tst := asciiString("22")
-	x = asciiString("2")
-	y = asciiString("2")
+	x = valStr(strASCII(asciiString("2")))
+	y = valStr(strASCII(asciiString("2")))
 
 	for i := 0; i < b.N; i++ {
 		var z Value
-		if xi, ok := x.(String); ok {
-			if yi, ok := y.(String); ok {
-				z = xi.Concat(yi)
+		if xi, ok := asString(x); ok {
+			if yi, ok := asString(y); ok {
+				z = valStr(xi.Concat(yi))
 			}
 		}
-		if !z.StrictEquals(tst) {
+		if !z.StrictEquals(valStr(strASCII(tst))) {
 			b.Fatalf("Unexpected result %v", x)
 		}
 	}

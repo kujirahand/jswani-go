@@ -1145,11 +1145,11 @@ func (a *bigUint64Array) exportType() reflect.Type {
 func (a *typedArrayObject) _getIdx(idx int) Value {
 	if 0 <= idx && idx < a.length {
 		if !a.viewedArrayBuf.ensureNotDetached(false) {
-			return nil
+			return Value{}
 		}
 		return a.typedArray.get(idx + a.offset)
 	}
-	return nil
+	return Value{}
 }
 
 func (a *typedArrayObject) getOwnPropStr(name unistring.String) Value {
@@ -1164,10 +1164,10 @@ func (a *typedArrayObject) getOwnPropStr(name unistring.String) Value {
 				configurable: true,
 			})
 		}
-		return nil
+		return Value{}
 	}
 	if idx == 0 {
-		return nil
+		return Value{}
 	}
 	return a.baseObject.getOwnPropStr(name)
 }
@@ -1182,7 +1182,7 @@ func (a *typedArrayObject) getOwnPropIdx(idx valueInt) Value {
 			configurable: true,
 		})
 	}
-	return nil
+	return Value{}
 }
 
 func (a *typedArrayObject) hasAndGetStr(name unistring.String, receiver Value) (Value, bool) {
@@ -1191,10 +1191,10 @@ func (a *typedArrayObject) hasAndGetStr(name unistring.String, receiver Value) (
 		if v := a._getIdx(idx); !isEmptyValue(v) {
 			return v, true
 		}
-		return nil, false
+		return Value{}, false
 	}
 	if idx == 0 {
-		return nil, false
+		return Value{}, false
 	}
 	return a.hasAndGetOwnStr(name, a.baseObject.getOwnPropStr(name), receiver)
 }
@@ -1205,7 +1205,7 @@ func (a *typedArrayObject) getStr(name unistring.String, receiver Value) Value {
 		return a._getIdx(idx)
 	}
 	if idx == 0 {
-		return nil
+		return Value{}
 	}
 	return a.baseObject.getStr(name, receiver)
 }
@@ -1370,7 +1370,7 @@ func (a *typedArrayObject) stringKeys(all bool, accum []Value) []Value {
 		accum = make([]Value, 0, a.length)
 	}
 	for i := 0; i < a.length; i++ {
-		accum = append(accum, valStr(asciiString(strconv.Itoa(i))))
+		accum = append(accum, valStr(strASCII(asciiString(strconv.Itoa(i)))))
 	}
 	return a.baseObject.stringKeys(all, accum)
 }
@@ -1385,7 +1385,7 @@ func (i *typedArrayPropIter) next() (propIterItem, iterNextFunc) {
 		name := strconv.Itoa(i.idx)
 		prop := i.a._getIdx(i.idx)
 		i.idx++
-		return propIterItem{name: valStr(asciiString(name)), value: prop}, i.next
+		return propIterItem{name: valStr(strASCII(asciiString(name))), value: prop}, i.next
 	}
 
 	return i.a.baseObject.iterateStringKeys()()

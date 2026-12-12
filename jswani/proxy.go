@@ -169,7 +169,7 @@ func (h *jsProxyHandler) proxyCall(trap proxyTrap, args ...Value) (Value, bool) 
 		}), true
 	}
 
-	return nil, false
+	return Value{}, false
 }
 
 func (h *jsProxyHandler) boolProxyCall(trap proxyTrap, args ...Value) (bool, bool) {
@@ -252,7 +252,7 @@ func (h *jsProxyHandler) getSym(target *Object, prop *Symbol, receiver Value) (V
 func (h *jsProxyHandler) hasAndGetStr(*Object, unistring.String, Value) (Value, bool, bool) {
 	// There is no combined has+get trap for JS handlers: the HasProperty and Get steps must be
 	// performed as separate trap calls, so report the combined lookup as not handled.
-	return nil, false, false
+	return Value{}, false, false
 }
 
 func (h *jsProxyHandler) setStr(target *Object, prop unistring.String, value Value, receiver Value) (bool, bool) {
@@ -479,7 +479,7 @@ func (p *proxyObject) hasAndGetStr(name unistring.String, receiver Value) (Value
 		targetProp := target.self.getOwnPropStr(name)
 		if !exists {
 			p.proxyHasChecks(targetProp, target, name)
-			return nil, false
+			return Value{}, false
 		}
 		p.proxyGetChecks(targetProp, v, name)
 		return v, true
@@ -487,7 +487,7 @@ func (p *proxyObject) hasAndGetStr(name unistring.String, receiver Value) (Value
 	if p.hasPropertyStr(name) {
 		return nilSafe(p.getStr(name, receiver)), true
 	}
-	return nil, false
+	return Value{}, false
 }
 
 func (p *proxyObject) hasPropertyStr(name unistring.String) bool {
@@ -554,7 +554,7 @@ func (p *proxyObject) proxyGetOwnPropertyDescriptor(name unistring.String, getNa
 	}
 	if trapResultObj == nil {
 		if targetDesc == nil {
-			return nil
+			return Value{}
 		}
 		if !targetDesc.configurable {
 			panic(r.NewTypeError())
@@ -562,7 +562,7 @@ func (p *proxyObject) proxyGetOwnPropertyDescriptor(name unistring.String, getNa
 		if !target.self.isExtensible() {
 			panic(r.NewTypeError())
 		}
-		return nil
+		return Value{}
 	}
 	extensibleTarget := target.self.isExtensible()
 	resultDesc := r.toPropertyDescriptor(valObj(trapResultObj))
@@ -827,9 +827,9 @@ func (p *proxyObject) proxyOwnKeys() ([]Value, bool) {
 		keys := p.val.runtime.toObject(valObj(v))
 		var keyList []Value
 		var keySet propNameSet
-		l := toLength(keys.self.getStr("length", nil))
+		l := toLength(keys.self.getStr("length", Value{}))
 		for k := int64(0); k < l; k++ {
-			item := nilSafe(keys.self.getIdx(valueInt(k), nil))
+			item := nilSafe(keys.self.getIdx(valueInt(k), Value{}))
 			if _, ok := asString(item); !ok {
 				if _, ok := asSymbol(item); !ok {
 					panic(p.val.runtime.NewTypeError("%s is not a valid property name", item.String()))

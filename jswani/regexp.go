@@ -315,7 +315,7 @@ func (r *regexp2Wrapper) findAllSubmatchIndexUnicode(s unicodeString, start, lim
 	var mappedStart int
 	var splitPair bool
 	var savedRune rune
-	if cache := r.cache; cache != nil && cache.posMap != nil && cache.target.SameAs(valStr(s)) {
+	if cache := r.cache; cache != nil && cache.posMap != nil && cache.target.SameAs(valStr(strUnicode(s))) {
 		runes, posMap = cache.runes, cache.posMap
 		mappedStart, splitPair = posMapReverseLookup(posMap, start)
 	} else {
@@ -364,7 +364,7 @@ func (r *regexp2Wrapper) findAllSubmatchIndexUnicode(s unicodeString, start, lim
 				return false
 			}
 			if result.indexes[0] == result.indexes[1] {
-				start = advanceStringIndex(s, start, false)
+				start = advanceStringIndex(strUnicode(s), start, false)
 			} else {
 				start = result.indexes[1]
 			}
@@ -386,9 +386,9 @@ func (r *regexp2Wrapper) findAllSubmatchIndex(s String, start, limit int, sticky
 		if fullUnicode {
 			return r.findAllSubmatchIndexUnicode(u, start, limit, sticky)
 		}
-		return r.findAllSubmatchIndexUTF16(u, start, limit, sticky)
+		return r.findAllSubmatchIndexUTF16(strUnicode(u), start, limit, sticky)
 	}
-	return r.findAllSubmatchIndexUTF16(a, start, limit, sticky)
+	return r.findAllSubmatchIndexUTF16(strASCII(a), start, limit, sticky)
 }
 
 func (r *regexp2Wrapper) clone() *regexp2Wrapper {
@@ -469,7 +469,7 @@ func (r *regexpObject) execResultToArray(target String, result regexpResult) Val
 }
 
 func (r *regexpObject) getLastIndex() int64 {
-	lastIndex := toLength(r.getStr("lastIndex", nil))
+	lastIndex := toLength(r.getStr("lastIndex", Value{}))
 	if !r.pattern.global && !r.pattern.sticky {
 		return 0
 	}

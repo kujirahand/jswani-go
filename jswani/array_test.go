@@ -8,8 +8,8 @@ import (
 func TestArray1(t *testing.T) {
 	r := &Runtime{}
 	a := r.newArray(nil)
-	a.setOwnIdx(valueInt(0), asciiString("test"), true)
-	if l := a.getStr("length", nil).ToInteger(); l != 1 {
+	a.setOwnIdx(valueInt(0), valStr(strASCII(asciiString("test"))), true)
+	if l := a.getStr("length", Value{}).ToInteger(); l != 1 {
 		t.Fatalf("Unexpected length: %d", l)
 	}
 }
@@ -56,11 +56,11 @@ func BenchmarkArrayGetStr(b *testing.B) {
 
 	a.init()
 
-	v.setOwn(valueInt(0), asciiString("test"), false)
+	v.setOwn(valIntRaw(0), valStr(strASCII(asciiString("test"))), false)
 	b.StartTimer()
 
 	for i := 0; i < b.N; i++ {
-		a.getStr("0", nil)
+		a.getStr("0", Value{})
 	}
 
 }
@@ -80,14 +80,14 @@ func BenchmarkArrayGet(b *testing.B) {
 
 	a.init()
 
-	var idx Value = valueInt(0)
+	var idx Value = valIntRaw(0)
 
-	v.setOwn(idx, asciiString("test"), false)
+	v.setOwn(idx, valStr(strASCII(asciiString("test"))), false)
 
 	b.StartTimer()
 
 	for i := 0; i < b.N; i++ {
-		v.get(idx, nil)
+		v.get(idx, Value{})
 	}
 
 }
@@ -109,8 +109,8 @@ func BenchmarkArrayPut(b *testing.B) {
 
 	a.init()
 
-	var idx Value = valueInt(0)
-	var val Value = asciiString("test")
+	var idx Value = valIntRaw(0)
+	var val Value = valStr(strASCII(asciiString("test")))
 
 	b.StartTimer()
 
@@ -122,12 +122,12 @@ func BenchmarkArrayPut(b *testing.B) {
 
 func BenchmarkArraySetEmpty(b *testing.B) {
 	r := New()
-	_ = r.Get("Array").(*Object).Get("prototype").String() // materialise Array.prototype
+	_ = mustObject(r.Get("Array")).Get("prototype").String() // materialise Array.prototype
 	a := r.NewArray(0, 0)
 	values := a.self.(*arrayObject).values
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		values[0] = nil
+		values[0] = Value{}
 		a.self.setOwnIdx(0, valueTrue, true)
 	}
 }

@@ -41,7 +41,7 @@ func (o *setIterObject) nextResult(_ Value) (Value, bool) {
 }
 
 func (o *setIterObject) next() Value {
-	value, valid := o.nextResult(nil)
+	value, valid := o.nextResult(Value{})
 	return o.val.runtime.createIterResultObject(value, !valid)
 }
 
@@ -140,7 +140,7 @@ func (r *Runtime) setProto_add(call FunctionCall) Value {
 		panic(r.NewTypeError("Method Set.prototype.add called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 	}
 
-	so.m.set(call.Argument(0), nil)
+	so.m.set(call.Argument(0), Value{})
 	return call.This
 }
 
@@ -262,13 +262,13 @@ func (r *Runtime) setProto_intersection(call FunctionCall) Value {
 				break
 			}
 			if otherRecord.has(entry.key) {
-				result.m.set(entry.key, nil)
+				result.m.set(entry.key, Value{})
 			}
 		}
 	} else {
 		otherRecord.iterateKeys(func(key Value) bool {
 			if so.m.has(key) {
-				result.m.set(key, nil)
+				result.m.set(key, Value{})
 			}
 			return true
 		})
@@ -381,7 +381,7 @@ func (r *Runtime) setProto_symmetricDifference(call FunctionCall) Value {
 		} else {
 			// 1. If alreadyInResult is false, append next to resultSetData.
 			if !alreadyInResult {
-				result.m.set(key, nil)
+				result.m.set(key, Value{})
 			}
 		}
 		return true
@@ -400,7 +400,7 @@ func (r *Runtime) setProto_union(call FunctionCall) Value {
 	so.m.copyTo(result.m)
 
 	otherRecord.iterateKeys(func(key Value) bool {
-		result.m.set(key, nil)
+		result.m.set(key, Value{})
 		return true
 	})
 	return valObj(result.val)
@@ -419,17 +419,17 @@ func (r *Runtime) builtin_newSet(args []Value, newTarget *Object) *Object {
 	o := so.val
 	if len(args) > 0 {
 		if arg := args[0]; !isEmptyValue(arg) && !isUndefinedValue(arg) && !isNullValue(arg) {
-			adder := so.getStr("add", nil)
+			adder := so.getStr("add", Value{})
 			stdArr := r.checkStdArray(arg)
 			if identical(adder, valObj(r.global.setAdder)) {
 				ir := r.getIterator(arg, nil)
 				if stdArr != nil && ir.nextRes != nil {
 					for _, v := range stdArr.values {
-						so.m.set(v, nil)
+						so.m.set(v, Value{})
 					}
 				} else {
 					ir.iterate(func(item Value) {
-						so.m.set(item, nil)
+						so.m.set(item, Value{})
 					})
 				}
 			} else {
@@ -503,7 +503,7 @@ func (r *Runtime) getSetRecord(value Value) *setRecord {
 	}
 
 	// 2. Let rawSize be ? Get(obj, "size").
-	rawSize := nilSafe(o.self.getStr("size", nil))
+	rawSize := nilSafe(o.self.getStr("size", Value{}))
 	// 3. Let numberSize be ? ToNumber(rawSize).
 	// 4. NOTE: If rawSize is undefined, then numberSize will be NaN.
 	numberSize := rawSize.ToNumber()
@@ -519,7 +519,7 @@ func (r *Runtime) getSetRecord(value Value) *setRecord {
 	}
 
 	// 8. Let has be ? Get(obj, "has").
-	has := o.self.getStr("has", nil)
+	has := o.self.getStr("has", Value{})
 	// 9. If IsCallable(has) is false, throw a TypeError exception.
 	hasFn := toMethod(has)
 	if hasFn == nil {
@@ -527,7 +527,7 @@ func (r *Runtime) getSetRecord(value Value) *setRecord {
 	}
 
 	// 10. Let keys be ? Get(obj, "keys").
-	keys := o.self.getStr("keys", nil)
+	keys := o.self.getStr("keys", Value{})
 	// 11. If IsCallable(keys) is false, throw a TypeError exception.
 	keysFn := toMethod(keys)
 	if keysFn == nil {
@@ -585,7 +585,7 @@ func (r *Runtime) createSetProto(val *Object) objectImpl {
 	o._putProp("keys", valObj(setValues), true, false, true)
 	o._putProp("entries", valObj(r.newNativeFunc(r.setProto_entries, "entries", 0)), true, false, true)
 	o._putSym(SymIterator, valueProp(valObj(setValues), true, false, true))
-	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classSet)), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classSet))), false, false, true))
 
 	return o
 }
@@ -605,7 +605,7 @@ func (r *Runtime) createSetIterProto(val *Object) objectImpl {
 		}
 		return nil
 	})), true, false, true)
-	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classSetIterator)), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classSetIterator))), false, false, true))
 
 	return o
 }

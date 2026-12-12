@@ -21,13 +21,13 @@ func TestMapHash(t *testing.T) {
 	testMapHashVal(valueTrue, valueFalse, false, t)
 	testMapHashVal(valueTrue, valueTrue, true, t)
 	testMapHashVal(intToValue(0), _negativeZero, true, t)
-	testMapHashVal(asciiString("Test"), asciiString("Test"), true, t)
-	testMapHashVal(newStringValue("Тест"), newStringValue("Тест"), true, t)
+	testMapHashVal(valStr(strASCII(asciiString("Test"))), valStr(strASCII(asciiString("Test"))), true, t)
+	testMapHashVal(valStr(newStringValue("Тест")), valStr(newStringValue("Тест")), true, t)
 	testMapHashVal(floatToValue(1.2345), floatToValue(1.2345), true, t)
-	testMapHashVal(SymIterator, SymToStringTag, false, t)
-	testMapHashVal(SymIterator, SymIterator, true, t)
-	testMapHashVal((*valueBigInt)(big.NewInt(1)), (*valueBigInt)(big.NewInt(-1)), false, t)
-	testMapHashVal((*valueBigInt)(big.NewInt(1)), (*valueBigInt)(big.NewInt(1)), true, t)
+	testMapHashVal(valSym(SymIterator), valSym(SymToStringTag), false, t)
+	testMapHashVal(valSym(SymIterator), valSym(SymIterator), true, t)
+	testMapHashVal(valBig((*valueBigInt)(big.NewInt(1))), valBig((*valueBigInt)(big.NewInt(-1))), false, t)
+	testMapHashVal(valBig((*valueBigInt)(big.NewInt(1))), valBig((*valueBigInt)(big.NewInt(1))), true, t)
 
 	// The following tests introduce indeterministic behaviour
 	//testMapHashVal(asciiString("Test"), asciiString("Test1"), false, t)
@@ -38,7 +38,7 @@ func TestMapHash(t *testing.T) {
 func TestOrderedMap(t *testing.T) {
 	m := newOrderedMap(&maphash.Hash{})
 	for i := int64(0); i < 50; i++ {
-		m.set(intToValue(i), asciiString(strconv.FormatInt(i, 10)))
+		m.set(intToValue(i), valStr(strASCII(asciiString(strconv.FormatInt(i, 10)))))
 	}
 	if m.size != 50 {
 		t.Fatalf("Unexpected size: %d", m.size)
@@ -87,8 +87,8 @@ func TestOrderedMapCollision(t *testing.T) {
 	n2 := math.Float64frombits(n1)
 	n1Key := intToValue(int64(n1))
 	n2Key := floatToValue(n2)
-	m.set(n1Key, asciiString("n1"))
-	m.set(n2Key, asciiString("n2"))
+	m.set(n1Key, valStr(strASCII(asciiString("n1"))))
+	m.set(n2Key, valStr(strASCII(asciiString("n2"))))
 	if m.size == len(m.hashTable) {
 		t.Fatal("Expected a collision but there wasn't one")
 	}
@@ -173,7 +173,7 @@ func TestOrderedMapIterAddAfterClear(t *testing.T) {
 	if entry == nil {
 		t.Fatal("entry is nil")
 	}
-	if entry.key != one {
+	if !identical(entry.key, one) {
 		t.Fatalf("unexpected key: %v", entry.key)
 	}
 	entry = iter.next()
@@ -190,12 +190,12 @@ func TestOrderedMapIterDeleteCurrent(t *testing.T) {
 	m.set(one, valueTrue)
 	m.set(two, valueTrue)
 	entry := iter.next()
-	if entry.key != one {
+	if !identical(entry.key, one) {
 		t.Fatalf("unexpected key: %v", entry.key)
 	}
 	m.remove(one)
 	entry = iter.next()
-	if entry.key != two {
+	if !identical(entry.key, two) {
 		t.Fatalf("2: unexpected key: %v", entry.key)
 	}
 }

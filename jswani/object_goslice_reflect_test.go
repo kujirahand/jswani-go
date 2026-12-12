@@ -205,7 +205,7 @@ func TestGoSliceReflectMethod(t *testing.T) {
 func TestGoSliceReflectGetStr(t *testing.T) {
 	r := New()
 	v := r.ToValue([]string{"test"})
-	if o, ok := v.(*Object); ok {
+	if o, ok := asObject(v); ok {
 		if e := o.Get("0").Export(); e != "test" {
 			t.Fatalf("Unexpected o.Get(\"0\"): %v", e)
 		}
@@ -214,7 +214,7 @@ func TestGoSliceReflectGetStr(t *testing.T) {
 
 func TestGoSliceReflectNilObjectIfaceVal(t *testing.T) {
 	r := New()
-	a := []Value{(*Object)(nil)}
+	a := []Value{valObj((*Object)(nil))}
 	r.Set("a", a)
 	ret, err := r.RunString(`
 	""+a[0];
@@ -345,7 +345,7 @@ func TestGoSliceReflectDelete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v != valueTrue {
+	if !identical(v, valueTrue) {
 		t.Fatalf("not true: %v", v)
 	}
 }
@@ -360,7 +360,7 @@ func TestGoSliceReflectPop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !v.SameAs(asciiString("3")) {
+	if !v.SameAs(valStr(strASCII(asciiString("3")))) {
 		t.Fatal(v)
 	}
 }
@@ -375,7 +375,7 @@ func TestGoSliceReflectPopNoPtr(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !v.SameAs(asciiString("3")) {
+	if !v.SameAs(valStr(strASCII(asciiString("3")))) {
 		t.Fatal(v)
 	}
 }
@@ -513,7 +513,7 @@ func TestGoSliceReflectNil(t *testing.T) {
 	vm := New()
 	t.Run("nil slice", func(t *testing.T) {
 		var a []int
-		if v := vm.ToValue(a); v != _null {
+		if v := vm.ToValue(a); !identical(v, _null) {
 			t.Fatal(v)
 		}
 	})
@@ -534,7 +534,7 @@ func TestGoSliceReflectNil(t *testing.T) {
 
 func BenchmarkGoSliceReflectSet(b *testing.B) {
 	vm := New()
-	a := vm.ToValue([]int{1}).(*Object)
+	a := mustObject(vm.ToValue([]int{1}))
 	b.ResetTimer()
 	v := intToValue(0)
 	for i := 0; i < b.N; i++ {

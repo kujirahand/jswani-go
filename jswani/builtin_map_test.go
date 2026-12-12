@@ -205,8 +205,8 @@ func ExampleRuntime_ExportTo_mapToTypedSlice() {
 }
 
 func BenchmarkMapDelete(b *testing.B) {
-	var key1 Value = asciiString("a")
-	var key2 Value = asciiString("b")
+	var key1 Value = valStr(strASCII(asciiString("a")))
+	var key2 Value = valStr(strASCII(asciiString("b")))
 	one := intToValue(1)
 	two := intToValue(2)
 	for i := 0; i < b.N; i++ {

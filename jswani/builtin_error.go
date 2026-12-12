@@ -13,7 +13,7 @@ type errorObject struct {
 func (e *errorObject) formatStack() String {
 	var b StringBuilder
 	val := writeErrorString(&b, e.val)
-	if val != nil {
+	if !val.IsZero() {
 		b.WriteString(val)
 	}
 	b.WriteRune('\n')
@@ -34,7 +34,7 @@ func (e *errorObject) addStackProp() Value {
 		e.stackPropAdded = true
 		return res
 	}
-	return nil
+	return Value{}
 }
 
 func (e *errorObject) hasAndGetStr(name unistring.String, receiver Value) (Value, bool) {
@@ -89,7 +89,7 @@ func (e *errorObject) hasOwnPropertyStr(name unistring.String) bool {
 
 func (e *errorObject) stringKeys(all bool, accum []Value) []Value {
 	if all && !e.stackPropAdded {
-		accum = append(accum, valStr(asciiString(propNameStack)))
+		accum = append(accum, valStr(strASCII(asciiString(propNameStack))))
 	}
 	return e.baseObject.stringKeys(all, accum)
 }
@@ -127,7 +127,7 @@ func (r *Runtime) builtin_Error(args []Value, proto *Object) *Object {
 	}
 	if len(args) > 1 && !isUndefinedValue(args[1]) {
 		if options, ok := asObject(args[1]); ok {
-			if options.hasProperty(valStr(asciiString("cause"))) {
+			if options.hasProperty(valStr(strASCII(asciiString("cause")))) {
 				obj.defineOwnPropertyStr("cause", PropertyDescriptor{
 					Writable:     FLAG_TRUE,
 					Enumerable:   FLAG_FALSE,
@@ -154,7 +154,7 @@ func (r *Runtime) builtin_AggregateError(args []Value, proto *Object) *Object {
 
 	if len(args) > 2 && !isUndefinedValue(args[2]) {
 		if options, ok := asObject(args[2]); ok {
-			if options.hasProperty(valStr(asciiString("cause"))) {
+			if options.hasProperty(valStr(strASCII(asciiString("cause")))) {
 				obj.defineOwnPropertyStr("cause", PropertyDescriptor{
 					Writable:     FLAG_TRUE,
 					Enumerable:   FLAG_FALSE,
@@ -186,13 +186,13 @@ func (r *Runtime) error_isError(call FunctionCall) Value {
 
 func writeErrorString(sb *StringBuilder, obj *Object) String {
 	var nameStr, msgStr String
-	name := obj.self.getStr("name", nil)
+	name := obj.self.getStr("name", Value{})
 	if isEmptyValue(name) || isUndefinedValue(name) {
-		nameStr = asciiString("Error")
+		nameStr = strASCII(asciiString("Error"))
 	} else {
 		nameStr = name.toString()
 	}
-	msg := obj.self.getStr("message", nil)
+	msg := obj.self.getStr("message", Value{})
 	if isEmptyValue(msg) || isUndefinedValue(msg) {
 		msgStr = stringEmpty
 	} else {
@@ -205,15 +205,15 @@ func writeErrorString(sb *StringBuilder, obj *Object) String {
 		return nameStr
 	}
 	sb.WriteString(nameStr)
-	sb.WriteString(asciiString(": "))
+	sb.WriteString(strASCII(asciiString(": ")))
 	sb.WriteString(msgStr)
-	return nil
+	return String{}
 }
 
 func (r *Runtime) error_toString(call FunctionCall) Value {
 	var sb StringBuilder
 	val := writeErrorString(&sb, r.toObject(call.This))
-	if val != nil {
+	if !val.IsZero() {
 		return valStr(val)
 	}
 	return valStr(sb.String())

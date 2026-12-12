@@ -50,7 +50,7 @@ func (h *iteratorHelperObject) nextResult(_ Value) (Value, bool) {
 }
 
 func (h *iteratorHelperObject) next() Value {
-	value, valid := h.nextResult(nil)
+	value, valid := h.nextResult(Value{})
 	return h.val.runtime.createIterResultObject(value, !valid)
 }
 
@@ -107,7 +107,7 @@ func (r *Runtime) newIteratorHelper(underlying *iteratorRecord, step func() (Val
 func (r *Runtime) getIteratorDirect(obj *Object) *iteratorRecord {
 	var next func(FunctionCall) Value
 	var nextRes func(Value) (Value, bool)
-	if nextObj, ok := asObject(obj.self.getStr("next", nil)); ok {
+	if nextObj, ok := asObject(obj.self.getStr("next", Value{})); ok {
 		if call, ok := nextObj.self.assertCallable(); ok {
 			next = call
 			if nf, ok := nextObj.self.(*iteratorNextFunction); ok {
@@ -146,7 +146,7 @@ func (ir *iteratorRecord) stepValue() (Value, bool) {
 	}
 	res := r.toObject(ir.next(FunctionCall{This: valObj(ir.iterator)}))
 	if iteratorComplete(res) {
-		return nil, false
+		return Value{}, false
 	}
 	return iteratorValue(res), true
 }
@@ -243,7 +243,7 @@ func (r *Runtime) iteratorProto_map(call FunctionCall) Value {
 	return valObj(r.newIteratorHelper(iterated, func() (Value, bool) {
 		value, ok := iterated.stepValue()
 		if !ok {
-			return nil, false
+			return Value{}, false
 		}
 		mapped := iterated.callOrClose(mapper, value, intToValue(counter))
 		counter++
@@ -258,7 +258,7 @@ func (r *Runtime) iteratorProto_filter(call FunctionCall) Value {
 		for {
 			value, ok := iterated.stepValue()
 			if !ok {
-				return nil, false
+				return Value{}, false
 			}
 			selected := iterated.callOrClose(predicate, value, intToValue(counter))
 			counter++
@@ -276,7 +276,7 @@ func (r *Runtime) iteratorProto_take(call FunctionCall) Value {
 	return valObj(r.newIteratorHelper(iterated, func() (Value, bool) {
 		if remaining == 0 {
 			iterated.returnIter()
-			return nil, false
+			return Value{}, false
 		}
 		if !math.IsInf(remaining, 1) {
 			remaining--
@@ -295,7 +295,7 @@ func (r *Runtime) iteratorProto_drop(call FunctionCall) Value {
 				remaining--
 			}
 			if _, valid := iterated.stepValue(); !valid {
-				return nil, false
+				return Value{}, false
 			}
 		}
 		return iterated.stepValue()
@@ -311,7 +311,7 @@ func (r *Runtime) iteratorProto_flatMap(call FunctionCall) Value {
 			if inner == nil {
 				value, ok := iterated.stepValue()
 				if !ok {
-					return nil, false
+					return Value{}, false
 				}
 				mapped := iterated.callOrClose(mapper, value, intToValue(counter))
 				counter++
@@ -462,7 +462,7 @@ func (r *Runtime) wrapForValidIteratorProto_return(call FunctionCall) Value {
 	if obj, ok := asObject(call.This); ok {
 		if w, ok := obj.self.(*wrapForValidIteratorObject); ok {
 			iter := w.iterated.iterator
-			if method := toMethod(iter.self.getStr("return", nil)); method != nil {
+			if method := toMethod(iter.self.getStr("return", Value{})); method != nil {
 				return method(FunctionCall{This: valObj(iter)})
 			}
 			return r.createIterResultObject(_undefined, true)
@@ -498,7 +498,7 @@ func (r *Runtime) iterator_concat(call FunctionCall) Value {
 		if !ok {
 			panic(r.NewTypeError("%s is not an object", item.String()))
 		}
-		method := toMethod(obj.self.getSym(SymIterator, nil))
+		method := toMethod(obj.self.getSym(SymIterator, Value{}))
 		if method == nil {
 			panic(r.NewTypeError("object is not iterable"))
 		}
@@ -511,7 +511,7 @@ func (r *Runtime) iterator_concat(call FunctionCall) Value {
 		for {
 			if inner == nil {
 				if len(iterables) == 0 {
-					return nil, false
+					return Value{}, false
 				}
 				item := iterables[0]
 				iterables[0] = iterable{}
@@ -554,7 +554,7 @@ func (r *Runtime) getIteratorZipOptions(arg Value) (mode iteratorZipMode, paddin
 	if !ok {
 		panic(r.NewTypeError("Options must be an object"))
 	}
-	m := options.self.getStr("mode", nil)
+	m := options.self.getStr("mode", Value{})
 	if !isEmptyValue(m) && !isUndefinedValue(m) {
 		s, ok := asString(m)
 		if !ok {
@@ -571,7 +571,7 @@ func (r *Runtime) getIteratorZipOptions(arg Value) (mode iteratorZipMode, paddin
 		}
 	}
 	if mode == iteratorZipLongest {
-		if p := options.self.getStr("padding", nil); !isEmptyValue(p) && !isUndefinedValue(p) {
+		if p := options.self.getStr("padding", Value{}); !isEmptyValue(p) && !isUndefinedValue(p) {
 			if padding, ok = asObject(p); !ok {
 				panic(r.NewTypeError("Padding must be an object"))
 			}
@@ -585,7 +585,7 @@ func (r *Runtime) iteratorZip(iters []*iteratorRecord, mode iteratorZipMode, pad
 	// iters doubles as the list of open iterators: an iterator is set to nil once it is exhausted or has thrown.
 	h := r.newIteratorHelper(&iteratorRecord{}, func() (Value, bool) {
 		if len(iters) == 0 {
-			return nil, false
+			return Value{}, false
 		}
 		results := make([]Value, len(iters))
 		for i, iter := range iters {
@@ -606,7 +606,7 @@ func (r *Runtime) iteratorZip(iters []*iteratorRecord, mode iteratorZipMode, pad
 				switch mode {
 				case iteratorZipShortest:
 					closeIterators(iters, nil)
-					return nil, false
+					return Value{}, false
 				case iteratorZipStrict:
 					if i != 0 {
 						closeIterators(iters, r.NewTypeError("Iterators passed to zip() in strict mode have different lengths"))
@@ -624,7 +624,7 @@ func (r *Runtime) iteratorZip(iters []*iteratorRecord, mode iteratorZipMode, pad
 						}
 						iters[k] = nil
 					}
-					return nil, false
+					return Value{}, false
 				}
 				open := false
 				for _, iter := range iters {
@@ -634,7 +634,7 @@ func (r *Runtime) iteratorZip(iters []*iteratorRecord, mode iteratorZipMode, pad
 					}
 				}
 				if !open {
-					return nil, false
+					return Value{}, false
 				}
 				value = padding[i]
 			}
@@ -726,7 +726,7 @@ func (r *Runtime) iterator_zipKeyed(call FunctionCall) Value {
 		if paddingOption != nil {
 			if ex := tryFunc(func() {
 				for i, key := range keys {
-					padding[i] = nilSafe(paddingOption.get(key, nil))
+					padding[i] = nilSafe(paddingOption.get(key, Value{}))
 				}
 			}); ex != nil {
 				closeIterators(iters, ex)
@@ -798,11 +798,11 @@ func (r *Runtime) addIteratorHelpers(o *baseObject) {
 	o._putProp("every", valObj(r.newNativeFunc(r.iteratorProto_every, "every", 1)), true, false, true)
 	o._putProp("find", valObj(r.newNativeFunc(r.iteratorProto_find, "find", 1)), true, false, true)
 
-	o._put("constructor", r.iteratorProtoAccessor(valStr(asciiString("constructor")), func() Value {
+	o._put("constructor", r.iteratorProtoAccessor(valStr(strASCII(asciiString("constructor"))), func() Value {
 		return valObj(r.getIteratorCtor())
 	}, "constructor"))
 	o._putSym(SymToStringTag, r.iteratorProtoAccessor(valSym(SymToStringTag), func() Value {
-		return valStr(asciiString(classIterator))
+		return valStr(strASCII(asciiString(classIterator)))
 	}, "[Symbol.toStringTag]"))
 }
 
@@ -816,7 +816,7 @@ func (r *Runtime) createIteratorHelperProto(val *Object) objectImpl {
 		return nil
 	})), true, false, true)
 	o._putProp("return", valObj(r.newNativeFunc(r.iteratorHelperProto_return, "return", 0)), true, false, true)
-	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classIteratorHelper)), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classIteratorHelper))), false, false, true))
 
 	return o
 }

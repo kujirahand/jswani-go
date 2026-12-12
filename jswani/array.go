@@ -24,7 +24,7 @@ func (ai *arrayIterObject) nextResult(_ Value) (Value, bool) {
 	if ta, ok := ai.obj.self.(*typedArrayObject); ok {
 		ta.viewedArrayBuf.ensureNotDetached(true)
 	}
-	l := toLength(ai.obj.self.getStr("length", nil))
+	l := toLength(ai.obj.self.getStr("length", Value{}))
 	index := ai.nextIdx
 	if index >= l {
 		ai.obj = nil
@@ -35,7 +35,7 @@ func (ai *arrayIterObject) nextResult(_ Value) (Value, bool) {
 	if ai.kind == iterationKindKey {
 		return valInt(int64(idxVal)), true
 	}
-	elementValue := nilSafe(ai.obj.self.getIdx(idxVal, nil))
+	elementValue := nilSafe(ai.obj.self.getIdx(idxVal, Value{}))
 	var result Value
 	if ai.kind == iterationKindValue {
 		result = elementValue
@@ -46,7 +46,7 @@ func (ai *arrayIterObject) nextResult(_ Value) (Value, bool) {
 }
 
 func (ai *arrayIterObject) next() Value {
-	value, valid := ai.nextResult(nil)
+	value, valid := ai.nextResult(Value{})
 	return ai.val.runtime.createIterResultObject(value, !valid)
 }
 
@@ -108,7 +108,7 @@ func (a *arrayObject) _setLengthInt(l uint32, throw bool) bool {
 		} else {
 			ar := a.values[l:len(a.values)]
 			for i := range ar {
-				ar[i] = nil
+				ar[i] = Value{}
 			}
 			a.values = a.values[:l]
 		}
@@ -177,7 +177,7 @@ func (a *arrayObject) getOwnPropIdx(idx valueInt) Value {
 		if i < uint32(len(a.values)) {
 			return a.values[i]
 		}
-		return nil
+		return Value{}
 	}
 
 	return a.baseObject.getOwnPropStr(idx.string())
@@ -299,7 +299,7 @@ func (i *arrayPropIter) next() (propIterItem, iterNextFunc) {
 		prop := i.a.values[i.idx]
 		i.idx++
 		if !isEmptyValue(prop) {
-			return propIterItem{name: valStr(name), value: prop}, i.next
+			return propIterItem{name: valStr(strASCII(name)), value: prop}, i.next
 		}
 	}
 
@@ -322,7 +322,7 @@ func (a *arrayObject) stringKeys(all bool, accum []Value) []Value {
 					continue
 				}
 			}
-			accum = append(accum, valStr(asciiString(name)))
+			accum = append(accum, valStr(strASCII(asciiString(name))))
 		}
 	}
 	return a.baseObject.stringKeys(all, accum)
@@ -393,7 +393,7 @@ func (a *arrayObject) expand(idx uint32) bool {
 			// growslice copies the old elements once and zeroes
 			// only the newly exposed ones.
 			if tl-len(a.values) == 1 {
-				a.values = append(a.values, nil)
+				a.values = append(a.values, Value{})
 			} else {
 				a.values = append(a.values, make([]Value, tl-len(a.values))...)
 			}
@@ -495,7 +495,7 @@ func (a *arrayObject) _deleteIdxProp(idx uint32, throw bool) bool {
 				}
 				a.propValueCount--
 			}
-			a.values[idx] = nil
+			a.values[idx] = Value{}
 			a.objCount--
 		}
 	}
@@ -530,7 +530,7 @@ func (a *arrayObject) export(ctx *objectExportCtx) interface{} {
 		}
 	} else {
 		for i := uint32(0); i < a.length; i++ {
-			v := a.getIdx(valueInt(i), nil)
+			v := a.getIdx(valueInt(i), Value{})
 			if !isEmptyValue(v) {
 				arr[i] = exportValue(v, ctx)
 			}

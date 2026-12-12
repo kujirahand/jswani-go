@@ -31,17 +31,17 @@ func randomHash() uint64 {
 }
 
 var (
-	valueFalse    Value = valueBool(false)
-	valueTrue     Value = valueBool(true)
-	_null         Value = valueNull{}
-	_NaN          Value = valueFloat(math.NaN())
-	_positiveInf  Value = valueFloat(math.Inf(+1))
-	_negativeInf  Value = valueFloat(math.Inf(-1))
-	_positiveZero Value = valueInt(0)
+	valueFalse    Value = valBoolRaw(false)
+	valueTrue     Value = valBoolRaw(true)
+	_null         Value = valNullRaw()
+	_NaN          Value = valFloatRaw(math.NaN())
+	_positiveInf  Value = valFloatRaw(math.Inf(+1))
+	_negativeInf  Value = valFloatRaw(math.Inf(-1))
+	_positiveZero Value = valIntRaw(0)
 	negativeZero        = math.Float64frombits(0 | (1 << 63))
-	_negativeZero Value = valueFloat(negativeZero)
+	_negativeZero Value = valFloatRaw(negativeZero)
 	_epsilon            = valueFloat(2.2204460492503130808472633361816e-16)
-	_undefined    Value = valueUndefined{}
+	_undefined    Value = valUndefinedRaw()
 )
 
 var (
@@ -58,50 +58,11 @@ var (
 	reflectTypeError    = reflect.TypeOf((*error)(nil)).Elem()
 )
 
-const (
-	intCacheLow  = -256
-	intCacheSize = 1280 // caches intCacheLow..intCacheLow+intCacheSize-1 (-256..1023)
-)
+// Value is defined in value_repr.go (issue #37 stage 6: the tagged
+// two-word struct representation 2-E). The per-kind payload types and
+// their method implementations follow below; Value's own methods are
+// the dispatch layer in value_dispatch.go.
 
-var intCache [intCacheSize]Value
-
-// Value represents an ECMAScript value.
-//
-// Export returns a "plain" Go value which type depends on the type of the Value.
-//
-// For integer numbers it's int64.
-//
-// For any other numbers (including Infinities, NaN and negative zero) it's float64.
-//
-// For string it's a string. Note that unicode strings are converted into UTF-8 with invalid code points replaced with utf8.RuneError.
-//
-// For boolean it's bool.
-//
-// For null and undefined it's nil.
-//
-// For Object it depends on the Object type, see Object.Export() for more details.
-type Value interface {
-	ToInteger() int64
-	toString() String
-	string() unistring.String
-	ToString() Value
-	String() string
-	ToFloat() float64
-	ToNumber() Value
-	ToBoolean() bool
-	ToObject(*Runtime) *Object
-	SameAs(Value) bool
-	Equals(Value) bool
-	StrictEquals(Value) bool
-	Export() interface{}
-	ExportType() reflect.Type
-
-	baseObject(r *Runtime) *Object
-
-	kind() valueKind
-
-	hash(hasher *maphash.Hash) uint64
-}
 
 type valueContainer interface {
 	toValue(*Runtime) Value
@@ -190,7 +151,7 @@ func (i valueInt) ToInteger() int64 {
 }
 
 func (i valueInt) toString() String {
-	return asciiString(i.String())
+	return strASCII(asciiString(i.String()))
 }
 
 func (i valueInt) string() unistring.String {
@@ -198,7 +159,7 @@ func (i valueInt) string() unistring.String {
 }
 
 func (i valueInt) ToString() Value {
-	return i
+	return valIntRaw(int64(i))
 }
 
 func (i valueInt) String() string {
@@ -214,20 +175,17 @@ func (i valueInt) ToBoolean() bool {
 }
 
 func (i valueInt) ToObject(r *Runtime) *Object {
-	return r.newPrimitiveObject(i, r.getNumberPrototype(), classNumber)
+	return r.newPrimitiveObject(valIntRaw(int64(i)), r.getNumberPrototype(), classNumber)
 }
 
 func (i valueInt) ToNumber() Value {
-	return i
+	return valIntRaw(int64(i))
 }
 
-// SameAs is the leaf SameValue implementation for ints: the direct
-// comparison against other is the definition itself. Routing it through
-// identical() would box the receiver on this hot path (measured
-// +2.0M allocs/op in the ArrayOps benchmark); stage 6 of issue #37
-// rewrites it together with the representation.
+// SameAs is the leaf SameValue implementation for ints: true only for an
+// int value with the same int64 payload.
 func (i valueInt) SameAs(other Value) bool {
-	return i == other
+	return other.kind() == kindInt && int64(i) == asIntRaw(other)
 }
 
 func (i valueInt) Equals(other Value) bool {
@@ -243,7 +201,7 @@ func (i valueInt) Equals(other Value) bool {
 		return float64(i) == o
 	case kindASCII, kindUnicode, kindConcat, kindImported:
 		o, _ := asString(other)
-		return o.ToNumber().Equals(i)
+		return o.ToNumber().Equals(valIntRaw(int64(i)))
 	case kindBool:
 		return int64(i) == other.ToInteger()
 	case kindObject:
@@ -298,7 +256,7 @@ func (b valueBool) toString() String {
 }
 
 func (b valueBool) ToString() Value {
-	return b
+	return valBoolRaw(bool(b))
 }
 
 func (b valueBool) String() string {
@@ -324,14 +282,14 @@ func (b valueBool) ToBoolean() bool {
 }
 
 func (b valueBool) ToObject(r *Runtime) *Object {
-	return r.newPrimitiveObject(b, r.getBooleanPrototype(), "Boolean")
+	return r.newPrimitiveObject(valBoolRaw(bool(b)), r.getBooleanPrototype(), "Boolean")
 }
 
 func (b valueBool) ToNumber() Value {
 	if b {
-		return valueInt(1)
+		return valIntRaw(1)
 	}
-	return valueInt(0)
+	return valIntRaw(0)
 }
 
 func (b valueBool) SameAs(other Value) bool {
@@ -394,7 +352,7 @@ func (n valueNull) string() unistring.String {
 }
 
 func (n valueNull) ToString() Value {
-	return n
+	return valNullRaw()
 }
 
 func (n valueNull) String() string {
@@ -406,7 +364,7 @@ func (u valueUndefined) toString() String {
 }
 
 func (u valueUndefined) ToString() Value {
-	return u
+	return valUndefinedRaw()
 }
 
 func (u valueUndefined) String() string {
@@ -516,7 +474,7 @@ func (p *valueProperty) ToObject(*Runtime) *Object {
 }
 
 func (p *valueProperty) ToNumber() Value {
-	return nil
+	return Value{}
 }
 
 func (p *valueProperty) isWritable() bool {
@@ -597,7 +555,7 @@ func (f valueFloat) ToInteger() int64 {
 }
 
 func (f valueFloat) toString() String {
-	return asciiString(f.String())
+	return strASCII(asciiString(f.String()))
 }
 
 func (f valueFloat) string() unistring.String {
@@ -605,7 +563,7 @@ func (f valueFloat) string() unistring.String {
 }
 
 func (f valueFloat) ToString() Value {
-	return f
+	return valFloatRaw(float64(f))
 }
 
 func (f valueFloat) String() string {
@@ -621,11 +579,11 @@ func (f valueFloat) ToBoolean() bool {
 }
 
 func (f valueFloat) ToObject(r *Runtime) *Object {
-	return r.newPrimitiveObject(f, r.getNumberPrototype(), "Number")
+	return r.newPrimitiveObject(valFloatRaw(float64(f)), r.getNumberPrototype(), "Number")
 }
 
 func (f valueFloat) ToNumber() Value {
-	return f
+	return valFloatRaw(float64(f))
 }
 
 func (f valueFloat) SameAs(other Value) bool {
@@ -665,7 +623,7 @@ func (f valueFloat) Equals(other Value) bool {
 		return float64(f) == float64(o)
 	case kindBigInt:
 		o, _ := asBigInt(other)
-		if IsInfinity(f) || math.IsNaN(float64(f)) {
+		if IsInfinity(valFloatRaw(float64(f))) || math.IsNaN(float64(f)) {
 			return false
 		}
 		if f := big.NewFloat(float64(f)); f.IsInt() {
@@ -826,21 +784,21 @@ func (o *Object) hash(*maphash.Hash) uint64 {
 // Get an object's property by name.
 // This method will panic with an *Exception if a JavaScript exception is thrown in the process. Use Runtime.Try to catch these.
 func (o *Object) Get(name string) Value {
-	return o.self.getStr(unistring.NewFromString(name), nil)
+	return o.self.getStr(unistring.NewFromString(name), Value{})
 }
 
 // GetIdx returns an object's property by a numeric key. This is mostly useful if the object is an Array to avoid
 // converting the index into a string.
 // This method will panic with an *Exception if a JavaScript exception is thrown in the process. Use Runtime.Try to catch these.
 func (o *Object) GetIdx(idx int64) Value {
-	return o.self.getIdx(valueInt(idx), nil)
+	return o.self.getIdx(valueInt(idx), Value{})
 }
 
 // GetSymbol returns the value of a symbol property. Use one of the Sym* values for well-known
 // symbols (such as SymIterator, SymToStringTag, etc...).
 // This method will panic with an *Exception if a JavaScript exception is thrown in the process. Use Runtime.Try to catch these.
 func (o *Object) GetSymbol(sym *Symbol) Value {
-	return o.self.getSym(sym, nil)
+	return o.self.getSym(sym, Value{})
 }
 
 // Keys returns a list of Object's enumerable keys.
@@ -1008,7 +966,7 @@ func (o valueUnresolved) ToInteger() int64 {
 
 func (o valueUnresolved) toString() String {
 	o.throw()
-	return nil
+	return String{}
 }
 
 func (o valueUnresolved) string() unistring.String {
@@ -1018,7 +976,7 @@ func (o valueUnresolved) string() unistring.String {
 
 func (o valueUnresolved) ToString() Value {
 	o.throw()
-	return nil
+	return Value{}
 }
 
 func (o valueUnresolved) String() string {
@@ -1043,7 +1001,7 @@ func (o valueUnresolved) ToObject(*Runtime) *Object {
 
 func (o valueUnresolved) ToNumber() Value {
 	o.throw()
-	return nil
+	return Value{}
 }
 
 func (o valueUnresolved) SameAs(Value) bool {
@@ -1094,14 +1052,14 @@ func (s *Symbol) ToString() Value {
 }
 
 func (s *Symbol) String() string {
-	if s.desc != nil {
+	if !s.desc.IsZero() {
 		return s.desc.String()
 	}
 	return ""
 }
 
 func (s *Symbol) string() unistring.String {
-	if s.desc != nil {
+	if !s.desc.IsZero() {
 		return s.desc.string()
 	}
 	return ""
@@ -1194,17 +1152,17 @@ func NewSymbol(s string) *Symbol {
 
 func (s *Symbol) descriptiveString() String {
 	desc := s.desc
-	if desc == nil {
+	if desc.IsZero() {
 		desc = stringEmpty
 	}
-	return asciiString("Symbol(").Concat(desc).Concat(asciiString(")"))
+	return asciiString("Symbol(").Concat(desc).Concat(strASCII(asciiString(")")))
 }
 
 func funcName(prefix string, n Value) String {
 	var b StringBuilder
-	b.WriteString(asciiString(prefix))
+	b.WriteString(strASCII(asciiString(prefix)))
 	if sym, ok := asSymbol(n); ok {
-		if sym.desc != nil {
+		if !sym.desc.IsZero() {
 			b.WriteRune('[')
 			b.WriteString(sym.desc)
 			b.WriteRune(']')
@@ -1229,10 +1187,4 @@ func typeErrorResult(throw bool, args ...interface{}) {
 		panic(newTypeError(args...))
 	}
 
-}
-
-func init() {
-	for i := 0; i < intCacheSize; i++ {
-		intCache[i] = valueInt(i + intCacheLow)
-	}
 }

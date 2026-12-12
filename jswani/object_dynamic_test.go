@@ -53,7 +53,7 @@ func (t *testDynArray) Get(idx int) Value {
 	if idx >= 0 && idx < len(t.a) {
 		return t.a[idx]
 	}
-	return nil
+	return Value{}
 }
 
 func (t *testDynArray) expand(newLen int) {
@@ -91,7 +91,7 @@ func (t *testDynArray) SetLen(i int) bool {
 	if i < len(t.a) {
 		tail := t.a[i:len(t.a)]
 		for j := range tail {
-			tail[j] = nil
+			tail[j] = Value{}
 		}
 		t.a = t.a[:i]
 	}
@@ -385,7 +385,7 @@ func (t *testSharedDynArray) Get(idx int) Value {
 	if idx >= 0 && idx < len(t.a) {
 		return t.a[idx]
 	}
-	return nil
+	return Value{}
 }
 
 func (t *testSharedDynArray) expand(newLen int) {
@@ -427,7 +427,7 @@ func (t *testSharedDynArray) SetLen(i int) bool {
 	if i < len(t.a) {
 		tail := t.a[i:len(t.a)]
 		for j := range tail {
-			tail[j] = nil
+			tail[j] = Value{}
 		}
 		t.a = t.a[:i]
 	}

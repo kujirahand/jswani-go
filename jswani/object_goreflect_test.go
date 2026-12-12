@@ -27,7 +27,7 @@ func TestGoReflectGet(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if s, ok := v.(String); ok {
+	if s, ok := asString(v); ok {
 		if s.String() != "42" {
 			t.Fatalf("Unexpected string: %s", s)
 		}
@@ -238,7 +238,7 @@ func TestGoReflectMethod(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !v.StrictEquals(asciiString("test 123")) {
+	if !v.StrictEquals(valStr(strASCII(asciiString("test 123")))) {
 		t.Fatalf("Expected 'test 123', got %v", v)
 	}
 }
@@ -268,7 +268,7 @@ func TestGoReflectMethodPtr(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !v.StrictEquals(asciiString("42")) {
+	if !v.StrictEquals(valStr(strASCII(asciiString("42")))) {
 		t.Fatalf("Expected '42', got %v", v)
 	}
 }
@@ -582,7 +582,7 @@ func TestGoReflectCustomNaming(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !v.StrictEquals(newStringValue(o.A)) {
+		if !v.StrictEquals(valStr(newStringValue(o.A))) {
 			t.Fatalf("Expected %q, got %v", o.A, v)
 		}
 	})
@@ -918,7 +918,7 @@ func BenchmarkGoReflectGet(b *testing.B) {
 
 	b.StartTimer()
 	for i := 0; i < b.N; i++ {
-		v := vm.ToValue(child{parent: parent{Test: "Test", field: ""}}).(*Object)
+		v := mustObject(vm.ToValue(child{parent: parent{Test: "Test", field: ""}}))
 		v.Get("Test")
 	}
 }
@@ -1026,7 +1026,7 @@ func TestTagFieldNameMapperInvalidId(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res != valueFalse {
+	if !identical(res, valueFalse) {
 		t.Fatalf("Unexpected result: %v", res)
 	}
 }
@@ -1052,7 +1052,7 @@ func TestPrimitivePtr(t *testing.T) {
 	}
 
 	var ns *string
-	if v := vm.ToValue(ns); v != _null {
+	if v := vm.ToValue(ns); !identical(v, _null) {
 		t.Fatalf("value: %#v", v)
 	}
 }
@@ -1177,7 +1177,7 @@ func TestGoReflectSymbolEqualityQuirk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res != valueTrue {
+	if !identical(res, valueTrue) {
 		t.Fatal(res)
 	}
 }
@@ -1383,16 +1383,16 @@ func TestGoReflectToPrimitive(t *testing.T) {
 		t.Run("Bool", func(t *testing.T) {
 			vm.Set("b", b)
 			f("+b", intToValue(1), t)
-			f("`${b}`", asciiString("true"), t)
-			f("b.toString()", asciiString("true"), t)
+			f("`${b}`", valStr(strASCII(asciiString("true"))), t)
+			f("b.toString()", valStr(strASCII(asciiString("true"))), t)
 			f("b.valueOf()", valueTrue, t)
 		})
 
 		t.Run("*Bool", func(t *testing.T) {
 			vm.Set("b", &b)
 			f("+b", intToValue(1), t)
-			f("`${b}`", asciiString("true"), t)
-			f("b.toString()", asciiString("true"), t)
+			f("`${b}`", valStr(strASCII(asciiString("true"))), t)
+			f("b.toString()", valStr(strASCII(asciiString("true"))), t)
 			f("b.valueOf()", valueTrue, t)
 		})
 
@@ -1402,16 +1402,16 @@ func TestGoReflectToPrimitive(t *testing.T) {
 		t.Run("Int", func(t *testing.T) {
 			vm.Set("i", i)
 			f("+i", intToValue(1), t)
-			f("`${i}`", asciiString("1"), t)
-			f("i.toString()", asciiString("1"), t)
+			f("`${i}`", valStr(strASCII(asciiString("1"))), t)
+			f("i.toString()", valStr(strASCII(asciiString("1"))), t)
 			f("i.valueOf()", intToValue(1), t)
 		})
 
 		t.Run("*Int", func(t *testing.T) {
 			vm.Set("i", &i)
 			f("+i", intToValue(1), t)
-			f("`${i}`", asciiString("1"), t)
-			f("i.toString()", asciiString("1"), t)
+			f("`${i}`", valStr(strASCII(asciiString("1"))), t)
+			f("i.toString()", valStr(strASCII(asciiString("1"))), t)
 			f("i.valueOf()", intToValue(1), t)
 		})
 
@@ -1421,16 +1421,16 @@ func TestGoReflectToPrimitive(t *testing.T) {
 		t.Run("Uint", func(t *testing.T) {
 			vm.Set("ui", ui)
 			f("+ui", intToValue(1), t)
-			f("`${ui}`", asciiString("1"), t)
-			f("ui.toString()", asciiString("1"), t)
+			f("`${ui}`", valStr(strASCII(asciiString("1"))), t)
+			f("ui.toString()", valStr(strASCII(asciiString("1"))), t)
 			f("ui.valueOf()", intToValue(1), t)
 		})
 
 		t.Run("*Uint", func(t *testing.T) {
 			vm.Set("ui", &i)
 			f("+ui", intToValue(1), t)
-			f("`${ui}`", asciiString("1"), t)
-			f("ui.toString()", asciiString("1"), t)
+			f("`${ui}`", valStr(strASCII(asciiString("1"))), t)
+			f("ui.toString()", valStr(strASCII(asciiString("1"))), t)
 			f("ui.valueOf()", intToValue(1), t)
 		})
 
@@ -1440,16 +1440,16 @@ func TestGoReflectToPrimitive(t *testing.T) {
 		t.Run("Float", func(t *testing.T) {
 			vm.Set("fl", fl)
 			f("+fl", floatToValue(1.1), t)
-			f("`${fl}`", asciiString("1.1"), t)
-			f("fl.toString()", asciiString("1.1"), t)
+			f("`${fl}`", valStr(strASCII(asciiString("1.1"))), t)
+			f("fl.toString()", valStr(strASCII(asciiString("1.1"))), t)
 			f("fl.valueOf()", floatToValue(1.1), t)
 		})
 
 		t.Run("*Float", func(t *testing.T) {
 			vm.Set("fl", &fl)
 			f("+fl", floatToValue(1.1), t)
-			f("`${fl}`", asciiString("1.1"), t)
-			f("fl.toString()", asciiString("1.1"), t)
+			f("`${fl}`", valStr(strASCII(asciiString("1.1"))), t)
+			f("fl.toString()", valStr(strASCII(asciiString("1.1"))), t)
 			f("fl.valueOf()", floatToValue(1.1), t)
 		})
 
@@ -1457,7 +1457,7 @@ func TestGoReflectToPrimitive(t *testing.T) {
 		t.Run("FloatInf", func(t *testing.T) {
 			vm.Set("fl", fl)
 			f("+fl", _positiveInf, t)
-			f("fl.toString()", asciiString("Infinity"), t)
+			f("fl.toString()", valStr(strASCII(asciiString("Infinity"))), t)
 		})
 
 		type Empty struct{}
@@ -1466,8 +1466,8 @@ func TestGoReflectToPrimitive(t *testing.T) {
 		t.Run("Empty", func(t *testing.T) {
 			vm.Set("e", &e)
 			f("+e", _NaN, t)
-			f("`${e}`", asciiString("[object Object]"), t)
-			f("e.toString()", asciiString("[object Object]"), t)
+			f("`${e}`", valStr(strASCII(asciiString("[object Object]"))), t)
+			f("e.toString()", valStr(strASCII(asciiString("[object Object]"))), t)
 			f("e.valueOf()", vm.ToValue(&e), t)
 		})
 	})
@@ -1476,16 +1476,16 @@ func TestGoReflectToPrimitive(t *testing.T) {
 		var b testBoolS = true
 		t.Run("Bool", func(t *testing.T) {
 			vm.Set("b", b)
-			f("`${b}`", asciiString("B"), t)
-			f("b.toString()", asciiString("B"), t)
+			f("`${b}`", valStr(strASCII(asciiString("B"))), t)
+			f("b.toString()", valStr(strASCII(asciiString("B"))), t)
 			f("b.valueOf()", valueTrue, t)
 			f("+b", intToValue(1), t)
 		})
 
 		t.Run("*Bool", func(t *testing.T) {
 			vm.Set("b", &b)
-			f("`${b}`", asciiString("B"), t)
-			f("b.toString()", asciiString("B"), t)
+			f("`${b}`", valStr(strASCII(asciiString("B"))), t)
+			f("b.toString()", valStr(strASCII(asciiString("B"))), t)
 			f("b.valueOf()", valueTrue, t)
 			f("+b", intToValue(1), t)
 		})
@@ -1493,16 +1493,16 @@ func TestGoReflectToPrimitive(t *testing.T) {
 		var i testIntS = 1
 		t.Run("Int", func(t *testing.T) {
 			vm.Set("i", i)
-			f("`${i}`", asciiString("I"), t)
-			f("i.toString()", asciiString("I"), t)
+			f("`${i}`", valStr(strASCII(asciiString("I"))), t)
+			f("i.toString()", valStr(strASCII(asciiString("I"))), t)
 			f("i.valueOf()", intToValue(1), t)
 			f("+i", intToValue(1), t)
 		})
 
 		t.Run("*Int", func(t *testing.T) {
 			vm.Set("i", &i)
-			f("`${i}`", asciiString("I"), t)
-			f("i.toString()", asciiString("I"), t)
+			f("`${i}`", valStr(strASCII(asciiString("I"))), t)
+			f("i.toString()", valStr(strASCII(asciiString("I"))), t)
 			f("i.valueOf()", intToValue(1), t)
 			f("+i", intToValue(1), t)
 		})
@@ -1510,17 +1510,17 @@ func TestGoReflectToPrimitive(t *testing.T) {
 		var s testStringS
 		t.Run("String", func(t *testing.T) {
 			vm.Set("s", s)
-			f("`${s}`", asciiString("S"), t)
-			f("s.toString()", asciiString("S"), t)
-			f("s.valueOf()", asciiString("S"), t)
+			f("`${s}`", valStr(strASCII(asciiString("S"))), t)
+			f("s.toString()", valStr(strASCII(asciiString("S"))), t)
+			f("s.valueOf()", valStr(strASCII(asciiString("S"))), t)
 			f("+s", _NaN, t)
 		})
 
 		t.Run("*String", func(t *testing.T) {
 			vm.Set("s", &s)
-			f("`${s}`", asciiString("S"), t)
-			f("s.toString()", asciiString("S"), t)
-			f("s.valueOf()", asciiString("S"), t)
+			f("`${s}`", valStr(strASCII(asciiString("S"))), t)
+			f("s.toString()", valStr(strASCII(asciiString("S"))), t)
+			f("s.valueOf()", valStr(strASCII(asciiString("S"))), t)
 			f("+s", _NaN, t)
 		})
 	})
@@ -1552,7 +1552,7 @@ func TestGoReflectFuncWithRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res != valueTrue {
+	if !identical(res, valueTrue) {
 		t.Fatal(res)
 	}
 
@@ -1560,7 +1560,7 @@ func TestGoReflectFuncWithRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res != valueTrue {
+	if !identical(res, valueTrue) {
 		t.Fatal(res)
 	}
 }
@@ -1568,7 +1568,7 @@ func TestGoReflectFuncWithRuntime(t *testing.T) {
 func TestGoReflectFuncNil(t *testing.T) {
 	vm := New()
 	var f func()
-	if v := vm.ToValue(f); v != _null {
+	if v := vm.ToValue(f); !identical(v, _null) {
 		t.Fatal(v)
 	}
 }
@@ -1576,7 +1576,7 @@ func TestGoReflectFuncNil(t *testing.T) {
 func TestGoReflectDefaultToString(t *testing.T) {
 	var s testStringS
 	vm := New()
-	v := vm.ToValue(s).(*Object)
+	v := mustObject(vm.ToValue(s))
 	v.Delete("toString")
 	v.Delete("valueOf")
 	vm.Set("s", v)

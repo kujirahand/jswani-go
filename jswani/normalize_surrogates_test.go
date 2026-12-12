@@ -71,12 +71,12 @@ func BenchmarkNormalize(b *testing.B) {
 		name string
 		text String
 	}{
-		{"ASCII", asciiString("ASCII normalization control")},
+		{"ASCII", strASCII(asciiString("ASCII normalization control"))},
 		{"Unicode", StringFromUTF16(utf16.Encode([]rune(strings.Repeat("e\u0301", 16))))},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			r := New()
-			call := FunctionCall{This: tc.text, Arguments: []Value{asciiString("NFC")}}
+			call := FunctionCall{This: valStr(tc.text), Arguments: []Value{valStr(strASCII(asciiString("NFC")))}}
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {

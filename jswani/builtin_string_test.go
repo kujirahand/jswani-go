@@ -212,7 +212,7 @@ func TestValueStringBuilder(t *testing.T) {
 		str := newStringValue("a\U00010000b")
 		sb.WriteSubstring(str, 0, 1)
 		res := sb.String()
-		if res != asciiString("a") {
+		if !identical(valStr(res), valStr(strASCII(asciiString("a")))) {
 			t.Fatal(res)
 		}
 	})
@@ -223,7 +223,7 @@ func TestValueStringBuilder(t *testing.T) {
 		str := newStringValue("ab")
 		sb.WriteSubstring(str, 0, 1)
 		res := sb.String()
-		if res != asciiString("a") {
+		if !identical(valStr(res), valStr(strASCII(asciiString("a")))) {
 			t.Fatal(res)
 		}
 	})
@@ -234,7 +234,7 @@ func TestValueStringBuilder(t *testing.T) {
 		str := newStringValue("a\U00010000b")
 		sb.WriteSubstring(str, 1, 3)
 		res := sb.String()
-		if !res.SameAs(unicodeStringFromRunes([]rune{0x10000})) {
+		if !res.SameAs(valStr(strUnicode(unicodeStringFromRunes([]rune{0x10000})))) {
 			t.Fatal(res)
 		}
 	})
@@ -245,7 +245,7 @@ func TestValueStringBuilder(t *testing.T) {
 		str := newStringValue("a\U00010000b")
 		sb.WriteSubstring(str, 0, 2)
 		res := sb.String()
-		if !res.SameAs(unicodeStringFromRunes([]rune{'a', 0xD800})) {
+		if !res.SameAs(valStr(strUnicode(unicodeStringFromRunes([]rune{'a', 0xD800})))) {
 			t.Fatal(res)
 		}
 	})
@@ -256,7 +256,7 @@ func TestValueStringBuilder(t *testing.T) {
 		str := newStringValue("a\U00010000b")
 		sb.WriteSubstring(str, 2, 4)
 		res := sb.String()
-		if !res.SameAs(unicodeStringFromRunes([]rune{0xDC00, 'b'})) {
+		if !res.SameAs(valStr(strUnicode(unicodeStringFromRunes([]rune{0xDC00, 'b'})))) {
 			t.Fatal(res)
 		}
 	})
@@ -265,8 +265,8 @@ func TestValueStringBuilder(t *testing.T) {
 		t.Parallel()
 		var sb StringBuilder
 		sb.WriteString(newStringValue("юникод"))
-		sb.WriteSubstring(asciiString(" ascii"), 0, 6)
-		if res := sb.String(); !res.SameAs(newStringValue("юникод ascii")) {
+		sb.WriteSubstring(strASCII(asciiString(" ascii")), 0, 6)
+		if res := sb.String(); !res.SameAs(valStr(newStringValue("юникод ascii"))) {
 			t.Fatal(res)
 		}
 	})
@@ -274,10 +274,10 @@ func TestValueStringBuilder(t *testing.T) {
 	t.Run("concat_ASCII_importedASCII", func(t *testing.T) {
 		t.Parallel()
 		var sb StringBuilder
-		sb.WriteString(asciiString("ascii"))
-		sb.WriteString(&importedString{s: " imported_ascii1234567890"})
+		sb.WriteString(strASCII(asciiString("ascii")))
+		sb.WriteString(strImported(&importedString{s: " imported_ascii1234567890"}))
 		s := sb.String()
-		if res, ok := s.(asciiString); !ok || res != "ascii imported_ascii1234567890" {
+		if s.kind() != kindASCII || asASCIIPayload(s.Value) != "ascii imported_ascii1234567890" {
 			t.Fatal(s)
 		}
 	})
@@ -285,10 +285,10 @@ func TestValueStringBuilder(t *testing.T) {
 	t.Run("concat_ASCII_importedUnicode", func(t *testing.T) {
 		t.Parallel()
 		var sb StringBuilder
-		sb.WriteString(asciiString("ascii"))
-		sb.WriteString(&importedString{s: " imported_юникод"})
+		sb.WriteString(strASCII(asciiString("ascii")))
+		sb.WriteString(strImported(&importedString{s: " imported_юникод"}))
 		s := sb.String()
-		if res, ok := s.(unicodeString); !ok || !res.SameAs(newStringValue("ascii imported_юникод")) {
+		if s.kind() != kindUnicode || !s.SameAs(valStr(newStringValue("ascii imported_юникод"))) {
 			t.Fatal(s)
 		}
 	})

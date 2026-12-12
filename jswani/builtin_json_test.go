@@ -94,7 +94,7 @@ func TestJSONStringifyIndentAfterEmpty(t *testing.T) {
 }
 
 func TestQuoteMalformedSurrogatePair(t *testing.T) {
-	testScript(`JSON.stringify("\uD800")`, asciiString(`"\ud800"`), t)
+	testScript(`JSON.stringify("\uD800")`, valStr(strASCII(asciiString(`"\ud800"`))), t)
 }
 
 func TestEOFWrapping(t *testing.T) {
@@ -145,10 +145,10 @@ func BenchmarkJSONStringify(b *testing.B) {
 	}
 
 	o := createObj(3)
-	json := vm.Get("JSON").(*Object)
+	json := mustObject(vm.Get("JSON"))
 	stringify, _ := AssertFunction(json.Get("stringify"))
 	b.StartTimer()
 	for i := 0; i < b.N; i++ {
-		stringify(nil, o)
+		stringify(Value{}, valObj(o))
 	}
 }

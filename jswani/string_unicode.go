@@ -196,7 +196,7 @@ func (b *unicodeStringBuilder) writeString(s String) {
 
 func (b *unicodeStringBuilder) String() String {
 	if b.unicode {
-		return unicodeString(b.buf)
+		return strUnicode(unicodeString(b.buf))
 	}
 	if len(b.buf) < 2 {
 		return stringEmpty
@@ -205,7 +205,7 @@ func (b *unicodeStringBuilder) String() String {
 	for _, c := range b.buf[1:] {
 		buf = append(buf, byte(c))
 	}
-	return asciiString(buf)
+	return strASCII(asciiString(buf))
 }
 
 func (b *unicodeStringBuilder) WriteRune(r rune) {
@@ -305,7 +305,7 @@ func (b *StringBuilder) WriteRune(r rune) {
 
 func (b *StringBuilder) String() String {
 	if b.ascii() {
-		return asciiString(b.asciiBuilder.String())
+		return strASCII(asciiString(b.asciiBuilder.String()))
 	}
 	return b.unicodeBuilder.String()
 }
@@ -403,11 +403,11 @@ func (s unicodeString) ToInteger() int64 {
 }
 
 func (s unicodeString) toString() String {
-	return s
+	return strUnicode(s)
 }
 
 func (s unicodeString) ToString() Value {
-	return valStr(s)
+	return valStr(strUnicode(s))
 }
 
 func (s unicodeString) ToFloat() float64 {
@@ -430,7 +430,7 @@ func (s unicodeString) ToNumber() Value {
 }
 
 func (s unicodeString) ToObject(r *Runtime) *Object {
-	return r._newString(s, r.getStringPrototype())
+	return r._newString(strUnicode(s), r.getStringPrototype())
 }
 
 func (s unicodeString) equals(other unicodeString) bool {
@@ -494,16 +494,17 @@ func (s unicodeString) StrictEquals(other Value) bool {
 	// Stage 3 (issue #37) residual: see string_ascii.go StrictEquals.
 	// This switch is the string type's own representation dispatch and
 	// uses concrete internals the stage-1 accessors do not expose.
-	switch o := other.(type) {
-	case unicodeString:
-		return s.equals(o)
-	case *importedString:
+	switch other.kind() {
+	case kindUnicode:
+		return s.equals(asUnicodePayload(other))
+	case kindImported:
+		o := asImportedPtr(other)
 		o.ensureScanned()
 		if o.u != nil {
 			return s.equals(o.u)
 		}
-	case *concatString:
-		return s.StrictEquals(valStr(o.flatten()))
+	case kindConcat:
+		return s.StrictEquals(valStr(asConcatPtr(other).flatten()))
 	}
 
 	return false
@@ -511,7 +512,7 @@ func (s unicodeString) StrictEquals(other Value) bool {
 
 func (s unicodeString) baseObject(r *Runtime) *Object {
 	ss := r.getStringSingleton()
-	ss.value = s
+	ss.value = strUnicode(s)
 	ss.setLength()
 	return ss.val
 }
@@ -544,11 +545,12 @@ func (s unicodeString) loneSurrogateIndex() int {
 }
 
 func (s unicodeString) Concat(other String) String {
-	switch o := other.(type) {
-	case asciiString:
+	switch other.kind() {
+	case kindASCII:
+		o := asASCIIPayload(other.Value)
 		totalLen := s.Length() + len(o)
 		if totalLen > concatThreshold {
-			return &concatString{left: s, right: o, length: totalLen}
+			return strConcat(&concatString{left: strUnicode(s), right: strASCII(o), length: totalLen})
 		}
 		b := make([]uint16, len(s)+len(o))
 		copy(b, s)
@@ -556,31 +558,33 @@ func (s unicodeString) Concat(other String) String {
 		for i := 0; i < len(o); i++ {
 			b1[i] = uint16(o[i])
 		}
-		return unicodeString(b)
-	case unicodeString:
+		return strUnicode(unicodeString(b))
+	case kindUnicode:
+		o := asUnicodePayload(other.Value)
 		totalLen := s.Length() + o.Length()
 		if totalLen > concatThreshold {
-			return &concatString{left: s, right: o, length: totalLen}
+			return strConcat(&concatString{left: strUnicode(s), right: strUnicode(o), length: totalLen})
 		}
 		b := make(unicodeString, len(s)+len(o)-1)
 		copy(b, s)
 		copy(b[len(s):], o[1:])
-		return b
-	case *importedString:
+		return strUnicode(b)
+	case kindImported:
+		o := asImportedPtr(other.Value)
 		o.ensureScanned()
 		if o.u != nil {
 			totalLen := s.Length() + o.u.Length()
 			if totalLen > concatThreshold {
-				return &concatString{left: s, right: o.u, length: totalLen}
+				return strConcat(&concatString{left: strUnicode(s), right: strUnicode(o.u), length: totalLen})
 			}
 			b := make(unicodeString, len(s)+len(o.u)-1)
 			copy(b, s)
 			copy(b[len(s):], o.u[1:])
-			return b
+			return strUnicode(b)
 		}
 		totalLen := s.Length() + len(o.s)
 		if totalLen > concatThreshold {
-			return &concatString{left: s, right: asciiString(o.s), length: totalLen}
+			return strConcat(&concatString{left: strUnicode(s), right: strASCII(asciiString(o.s)), length: totalLen})
 		}
 		b := make([]uint16, len(s)+len(o.s))
 		copy(b, s)
@@ -588,9 +592,10 @@ func (s unicodeString) Concat(other String) String {
 		for i := 0; i < len(o.s); i++ {
 			b1[i] = uint16(o.s[i])
 		}
-		return unicodeString(b)
-	case *concatString:
-		return &concatString{left: s, right: o, length: s.Length() + o.length}
+		return strUnicode(unicodeString(b))
+	case kindConcat:
+		o := asConcatPtr(other.Value)
+		return strConcat(&concatString{left: strUnicode(s), right: strConcat(o), length: s.Length() + o.length})
 	default:
 		panic(unknownStringTypeErr(valStr(other)))
 	}
@@ -603,14 +608,14 @@ func (s unicodeString) Substring(start, end int) String {
 			b := make(unicodeString, end-start+1)
 			b[0] = unistring.BOM
 			copy(b[1:], ss)
-			return b
+			return strUnicode(b)
 		}
 	}
 	as := make([]byte, end-start)
 	for i, c := range ss {
 		as[i] = byte(c)
 	}
-	return asciiString(as)
+	return strASCII(asciiString(as))
 }
 
 func (s unicodeString) String() string {

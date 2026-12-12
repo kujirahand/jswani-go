@@ -3,19 +3,19 @@ package jswani
 import "github.com/kujirahand/jswani-go/unistring"
 
 var (
-	SymAsyncIterator      = newSymbol(asciiString("Symbol.asyncIterator"))
-	SymHasInstance        = newSymbol(asciiString("Symbol.hasInstance"))
-	SymIsConcatSpreadable = newSymbol(asciiString("Symbol.isConcatSpreadable"))
-	SymIterator           = newSymbol(asciiString("Symbol.iterator"))
-	SymMatch              = newSymbol(asciiString("Symbol.match"))
-	SymMatchAll           = newSymbol(asciiString("Symbol.matchAll"))
-	SymReplace            = newSymbol(asciiString("Symbol.replace"))
-	SymSearch             = newSymbol(asciiString("Symbol.search"))
-	SymSpecies            = newSymbol(asciiString("Symbol.species"))
-	SymSplit              = newSymbol(asciiString("Symbol.split"))
-	SymToPrimitive        = newSymbol(asciiString("Symbol.toPrimitive"))
-	SymToStringTag        = newSymbol(asciiString("Symbol.toStringTag"))
-	SymUnscopables        = newSymbol(asciiString("Symbol.unscopables"))
+	SymAsyncIterator      = newSymbol(strASCII(asciiString("Symbol.asyncIterator")))
+	SymHasInstance        = newSymbol(strASCII(asciiString("Symbol.hasInstance")))
+	SymIsConcatSpreadable = newSymbol(strASCII(asciiString("Symbol.isConcatSpreadable")))
+	SymIterator           = newSymbol(strASCII(asciiString("Symbol.iterator")))
+	SymMatch              = newSymbol(strASCII(asciiString("Symbol.match")))
+	SymMatchAll           = newSymbol(strASCII(asciiString("Symbol.matchAll")))
+	SymReplace            = newSymbol(strASCII(asciiString("Symbol.replace")))
+	SymSearch             = newSymbol(strASCII(asciiString("Symbol.search")))
+	SymSpecies            = newSymbol(strASCII(asciiString("Symbol.species")))
+	SymSplit              = newSymbol(strASCII(asciiString("Symbol.split")))
+	SymToPrimitive        = newSymbol(strASCII(asciiString("Symbol.toPrimitive")))
+	SymToStringTag        = newSymbol(strASCII(asciiString("Symbol.toStringTag")))
+	SymUnscopables        = newSymbol(strASCII(asciiString("Symbol.unscopables")))
 )
 
 func (r *Runtime) builtin_symbol(call FunctionCall) Value {
@@ -77,7 +77,7 @@ func (r *Runtime) symbol_for(call FunctionCall) Value {
 // isRegisteredSymbol reports whether s is in the GlobalSymbolRegistry, i.e. was created by Symbol.for().
 func (r *Runtime) isRegisteredSymbol(s *Symbol) bool {
 	// Symbol.for() uses the key as the description
-	return s.desc != nil && r.symbolRegistry[s.desc.string()] == s
+	return !s.desc.IsZero() && r.symbolRegistry[s.desc.string()] == s
 }
 
 func (r *Runtime) symbol_keyfor(call FunctionCall) Value {
@@ -156,7 +156,7 @@ func (r *Runtime) createSymbol(val *Object) objectImpl {
 		SymToStringTag,
 		SymUnscopables,
 	} {
-		n := s.desc.(asciiString)
+		n := asASCIIPayload(s.desc.Value)
 		n = n[len("Symbol."):]
 		o._putProp(unistring.String(n), valSym(s), false, false, false)
 	}

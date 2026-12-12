@@ -170,7 +170,7 @@ type generatorObject struct {
 }
 
 func (f *nativeFuncObject) source() String {
-	return newStringValue(fmt.Sprintf("function %s() { [native code] }", nilSafe(f.getStr("name", nil)).toString()))
+	return newStringValue(fmt.Sprintf("function %s() { [native code] }", nilSafe(f.getStr("name", Value{})).toString()))
 }
 
 func (f *nativeFuncObject) export(*objectExportCtx) interface{} {
@@ -191,7 +191,7 @@ func (f *funcObject) _addProto(n unistring.String) Value {
 			return f.addPrototype()
 		}
 	}
-	return nil
+	return Value{}
 }
 
 func (f *funcObject) hasAndGetStr(name unistring.String, receiver Value) (Value, bool) {
@@ -249,7 +249,7 @@ func (f *funcObject) hasOwnPropertyStr(name unistring.String) bool {
 func (f *funcObject) stringKeys(all bool, accum []Value) []Value {
 	if all {
 		if _, exists := f.ownGet("prototype"); !exists {
-			accum = append(accum, valStr(asciiString("prototype")))
+			accum = append(accum, valStr(strASCII(asciiString("prototype"))))
 		}
 	}
 	return f.baseFuncObject.stringKeys(all, accum)
@@ -346,7 +346,7 @@ func (f *classFuncObject) _initFields(instance *Object) {
 		vm.prg = f.initFields
 		vm.stash = f.stash
 		vm.privEnv = f.privEnv
-		vm.newTarget = nil
+		vm.newTarget = Value{}
 		// enterFunc derives the stack base from vm.args, which otherwise still
 		// holds the argument count of whichever function is executing 'new'.
 		vm.args = 0
@@ -407,11 +407,11 @@ func (f *classFuncObject) assertConstructor() func(args []Value, newTarget *Obje
 }
 
 func (f *baseJsFuncObject) Call(call FunctionCall) Value {
-	return f.call(call, nil)
+	return f.call(call, Value{})
 }
 
 func (f *arrowFuncObject) Call(call FunctionCall) Value {
-	return f._call(call.Arguments, f.newTarget, nil)
+	return f._call(call.Arguments, f.newTarget, Value{})
 }
 
 func (f *baseJsFuncObject) __call(args []Value, newTarget, this Value) (Value, *Exception) {
@@ -453,7 +453,7 @@ func (f *baseJsFuncObject) __call(args []Value, newTarget, this Value) (Value, *
 	for {
 		ex := vm.runTryInner()
 		if ex != nil {
-			return nil, ex
+			return Value{}, ex
 		}
 		if vm.halted() {
 			break
@@ -539,7 +539,7 @@ func (f *arrowFuncObject) vmCall(vm *vm, n int) {
 	vm.stash = f.stash
 	vm.privEnv = f.privEnv
 	vm.pc = 0
-	vm.stack[vm.sp-n-1], vm.stack[vm.sp-n-2] = nil, vm.stack[vm.sp-n-1]
+	vm.stack[vm.sp-n-1], vm.stack[vm.sp-n-2] = Value{}, vm.stack[vm.sp-n-1]
 	vm.newTarget = f.newTarget
 }
 
@@ -559,7 +559,7 @@ func (f *baseFuncObject) init(name unistring.String, length Value) {
 
 func hasInstance(val *Object, v Value) bool {
 	if v, ok := asObject(v); ok {
-		o := val.self.getStr("prototype", nil)
+		o := val.self.getStr("prototype", Value{})
 		if o1, ok := asObject(o); ok {
 			for {
 				v = v.self.proto()
@@ -882,7 +882,7 @@ func (g *generator) step() (res Value, resultType resultType, ex *Exception) {
 				}
 
 				// All finally blocks have exited without result
-				res, g.returning = g.returning, nil
+				res, g.returning = g.returning, Value{}
 				ex = vm.restoreStacks(g.iterStackLen, g.refStackLen)
 				if ex != nil {
 					return
@@ -904,10 +904,10 @@ func (g *generator) step() (res Value, resultType resultType, ex *Exception) {
 		resultType = ym.resultType
 		g.ctx = execCtx{}
 		vm.pc = -vm.pc + 1
-		if res != yieldEmpty {
+		if asYieldPtr(res) != yieldEmpty {
 			res = vm.pop()
 		} else {
-			res = nil
+			res = Value{}
 		}
 		vm.suspend(&g.ctx, g.tryStackLen, g.iterStackLen, g.refStackLen)
 		vm.sp = vm.sb - 1
@@ -953,7 +953,7 @@ func (g *generator) nextThrow(v interface{}) (Value, resultType, *Exception) {
 
 	ex := g.vm.handleThrow(v)
 	if ex != nil {
-		return nil, resultNormal, ex
+		return Value{}, resultNormal, ex
 	}
 
 	res, resType, ex := g.step()
@@ -979,7 +979,7 @@ func (g *generator) resumeReturn(v Value) (Value, resultType, *Exception) {
 		vm.popCtx()
 
 		if ex != nil {
-			return nil, resultNormal, ex
+			return Value{}, resultNormal, ex
 		}
 		return v, resultNormal, nil
 	}
@@ -1153,7 +1153,7 @@ func (g *generatorObject) nextResult(v Value) (Value, bool) {
 		}
 	}
 	if g.state != genStateSuspendedYieldRes {
-		v = nil
+		v = Value{}
 	}
 	g.state = genStateExecuting
 	return g.stepResult(g.gen.next(v))
@@ -1175,7 +1175,7 @@ func (g *generatorObject) next(v Value) Value {
 		}
 	}
 	if g.state != genStateSuspendedYieldRes {
-		v = nil
+		v = Value{}
 	}
 	g.state = genStateExecuting
 	return g.step(g.gen.next(v))
@@ -1191,7 +1191,7 @@ func (g *generatorObject) throw(v Value) Value {
 	}
 	if d := g.delegated; d != nil {
 		res, done := g.tryCallDelegated(func() (Value, bool) {
-			method := toMethod(g.delegated.iterator.self.getStr("throw", nil))
+			method := toMethod(g.delegated.iterator.self.getStr("throw", Value{}))
 			if method != nil {
 				return g.callDelegated(method, v)
 			}
@@ -1203,7 +1203,7 @@ func (g *generatorObject) throw(v Value) Value {
 			return res
 		}
 		if g.state != genStateSuspendedYieldRes {
-			res = nil
+			res = Value{}
 		}
 		g.state = genStateExecuting
 		return g.step(g.gen.next(res))
@@ -1224,7 +1224,7 @@ func (g *generatorObject) _return(v Value) Value {
 
 	if d := g.delegated; d != nil {
 		res, done := g.tryCallDelegated(func() (Value, bool) {
-			method := toMethod(g.delegated.iterator.self.getStr("return", nil))
+			method := toMethod(g.delegated.iterator.self.getStr("return", Value{}))
 			if method != nil {
 				return g.callDelegated(method, v)
 			}

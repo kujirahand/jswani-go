@@ -12,11 +12,11 @@ func TestStage4GoMapReflectHugeValueIntKey(t *testing.T) {
 	r := New()
 	const key = int64(1)<<53 + 1 // odd, not representable as float64
 	m := map[int64]string{key: "hit"}
-	o, ok := r.ToValue(m).(*Object)
+	o, ok := asObject(r.ToValue(m))
 	if !ok {
 		t.Fatalf("expected *Object for Go map, got %T", r.ToValue(m))
 	}
-	got := o.self.getIdx(valueInt(key), nil)
+	got := o.self.getIdx(valueInt(key), Value{})
 	if isEmptyValue(got) || got.String() != "hit" {
 		t.Fatalf("huge valueInt key lookup = %v, want \"hit\"", got)
 	}

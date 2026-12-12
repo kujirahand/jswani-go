@@ -343,7 +343,7 @@ type objEnvRef struct {
 func (r *objEnvRef) get() Value {
 	// GetBindingValue(N, S): HasProperty first, then Get, fused into a single lookup where
 	// unobservable. The binding could have been deleted by a Symbol.unscopables getter.
-	v, exists := r.base.self.hasAndGetStr(r.name, nil)
+	v, exists := r.base.self.hasAndGetStr(r.name, Value{})
 	if !exists {
 		if r.strict {
 			panic(r.base.runtime.newReferenceError(r.name))
@@ -493,13 +493,10 @@ type instruction interface {
 }
 
 func intToValue(i int64) Value {
-	if idx := i - intCacheLow; idx >= 0 && idx < intCacheSize {
-		return intCache[idx]
-	}
 	if i >= -maxInt && i <= maxInt {
-		return valueInt(i)
+		return valIntRaw(i)
 	}
-	return valueFloat(i)
+	return valFloatRaw(float64(i))
 }
 
 func floatToInt(f float64) (result int64, ok bool) {
@@ -532,7 +529,7 @@ func floatToValue(f float64) (result Value) {
 	case math.IsInf(f, -1):
 		return _negativeInf
 	}
-	return valueFloat(f)
+	return valFloatRaw(f)
 }
 
 func toNumeric(value Value) Value {
@@ -575,8 +572,8 @@ func (s *valueStack) expand(idx int) {
 
 func stashObjHas(obj *Object, name unistring.String) bool {
 	if obj.self.hasPropertyStr(name) {
-		if unscopables, ok := asObject(obj.self.getSym(SymUnscopables, nil)); ok {
-			if b := unscopables.self.getStr(name, nil); !isEmptyValue(b) {
+		if unscopables, ok := asObject(obj.self.getSym(SymUnscopables, Value{})); ok {
+			if b := unscopables.self.getStr(name, Value{}); !isEmptyValue(b) {
 				return !b.ToBoolean()
 			}
 		}
@@ -616,7 +613,7 @@ func (s *stash) getByName(name unistring.String, strict bool) (v Value, exists b
 	if s.obj != nil {
 		if stashObjHas(s.obj, name) {
 			// GetBindingValue(N, S): the binding could have been deleted by a Symbol.unscopables getter
-			if v, exists := s.obj.self.hasAndGetStr(name, nil); exists {
+			if v, exists := s.obj.self.hasAndGetStr(name, Value{}); exists {
 				return v, true
 			}
 			if strict {
@@ -624,7 +621,7 @@ func (s *stash) getByName(name unistring.String, strict bool) (v Value, exists b
 			}
 			return _undefined, true
 		}
-		return nil, false
+		return Value{}, false
 	}
 	if idx, exists := s.names[name]; exists {
 		v := s.values[idx&^maskTyp]
@@ -641,7 +638,7 @@ func (s *stash) getByName(name unistring.String, strict bool) (v Value, exists b
 		}
 		return v, true
 	}
-	return nil, false
+	return Value{}, false
 }
 
 func (s *stash) getRefByName(name unistring.String, strict bool) ref {
@@ -712,7 +709,7 @@ func (s *stash) createLexBinding(name unistring.String, isConst bool) {
 			idx |= maskConst | maskStrict
 		}
 		s.names[name] = idx
-		s.values = append(s.values, nil)
+		s.values = append(s.values, Value{})
 	}
 }
 
@@ -840,7 +837,7 @@ func getFuncName(stack []Value, sb int) unistring.String {
 			if _, isProxy := f.self.(*proxyObject); isProxy {
 				return "proxy"
 			}
-			return nilSafe(f.self.getStr("name", nil)).string()
+			return nilSafe(f.self.getStr("name", Value{})).string()
 		}
 	}
 	return ""
@@ -1164,12 +1161,12 @@ func (vm *vm) toCallee(v Value) *Object {
 	if obj, ok := asObject(v); ok {
 		return obj
 	}
-	switch unresolved := v.(type) {
-	case valueUnresolved:
-		unresolved.throw()
+	if v.kind() == kindUnresolved {
+		if isMemberUnresolved(v) {
+			panic(vm.r.NewTypeError("Object has no member '%s'", asUnresolvedPtr(v).ref))
+		}
+		asUnresolvedPtr(v).throw()
 		panic("Unreachable")
-	case memberUnresolved:
-		panic(vm.r.NewTypeError("Object has no member '%s'", unresolved.ref))
 	}
 	panic(vm.r.NewTypeError("Value is not an object: %s", v.toString()))
 }
@@ -1197,7 +1194,7 @@ type _loadNil struct{}
 var loadNil _loadNil
 
 func (_loadNil) exec(vm *vm) {
-	vm.push(nil)
+	vm.push(Value{})
 	vm.pc++
 }
 
@@ -1581,13 +1578,12 @@ func addValues(left, right Value) Value {
 
 	var ret Value
 
-	// Deliberately NOT asString: it flattens *concatString (toString), which
-	// defeats the lazy-concat representation and allocates on every string
-	// addition (measured: StringConcat +111k allocs/op in stage 5a). The raw
-	// assertion keeps the String value unflattened; stage 6 needs an
-	// accessor that returns the raw String for this site.
-	leftString, isLeftString := left.(String)
-	rightString, isRightString := right.(String)
+	// asString is a kind check plus a wrap in the stage-6 representation:
+	// it does not flatten *concatString, so the lazy-concat representation
+	// is preserved (the pre-flip raw assertion existed because the old
+	// asString flattened; measured StringConcat +111k allocs/op in stage 5a).
+	leftString, isLeftString := asString(left)
+	rightString, isRightString := asString(right)
 
 	if isLeftString || isRightString {
 		if !isLeftString {
@@ -2144,14 +2140,14 @@ func (_neg) exec(vm *vm) {
 		if n == 0 {
 			result = _negativeZero
 		} else {
-			result = valueInt(-n)
+			result = valIntRaw(-n)
 		}
 	} else {
 		f := operand.ToFloat()
 		if !math.IsNaN(f) {
 			f = -f
 		}
-		result = valueFloat(f)
+		result = valFloatRaw(f)
 	}
 
 	vm.stack[vm.sp-1] = result
@@ -2179,7 +2175,7 @@ func (_inc) exec(vm *vm) {
 	} else if n, ok := asInt(v); ok {
 		v = intToValue(n + 1)
 	} else {
-		v = valueFloat(v.ToFloat() + 1)
+		v = valFloatRaw(v.ToFloat() + 1)
 	}
 
 	vm.stack[vm.sp-1] = v
@@ -2198,7 +2194,7 @@ func (_dec) exec(vm *vm) {
 	} else if n, ok := asInt(v); ok {
 		v = intToValue(n - 1)
 	} else {
-		v = valueFloat(v.ToFloat() - 1)
+		v = valFloatRaw(v.ToFloat() - 1)
 	}
 
 	vm.stack[vm.sp-1] = v
@@ -3264,15 +3260,15 @@ type propIC struct {
 // out of range, empty or holds an accessor (or a property that has to go through the slow path).
 func icDataValue(b *baseObject, slot int) (Value, bool) {
 	if slot >= len(b.slots) {
-		return nil, false
+		return Value{}, false
 	}
 	p := b.slots[slot]
 	if isEmptyValue(p) {
-		return nil, false
+		return Value{}, false
 	}
 	if prop, ok := asProp(p); ok {
 		if prop.accessor || prop.getterFunc != nil || isEmptyValue(prop.value) {
-			return nil, false
+			return Value{}, false
 		}
 		return prop.value, true
 	}
@@ -3284,26 +3280,26 @@ func icDataValue(b *baseObject, slot int) (Value, bool) {
 func (ic *propIC) load(v Value) (res Value, ok bool) {
 	e := ic.cache.Load()
 	if e == nil {
-		return nil, false
+		return Value{}, false
 	}
 	o, isObj := asObject(v)
 	if !isObj {
-		return nil, false
+		return Value{}, false
 	}
 	b, isBase := o.self.(*baseObject)
 	if !isBase || b.values != nil || b.shape != e.shape {
-		return nil, false
+		return Value{}, false
 	}
 	for i := 0; i < e.depth; i++ {
 		p := b.prototype
 		if p == nil {
-			return nil, false
+			return Value{}, false
 		}
 		// A link in dictionary mode has shape == nil and values != nil, so the values check is essential;
 		// a nil shape with values == nil is the legitimate empty shape.
 		b, isBase = p.self.(*baseObject)
 		if !isBase || b.values != nil || b.shape != e.protos[i] {
-			return nil, false
+			return Value{}, false
 		}
 	}
 	return icDataValue(b, e.slot)
@@ -3439,7 +3435,7 @@ func (g *getPropRecvCallee) exec(vm *vm) {
 	n := g.name
 	prop := obj.self.getStr(n, recv)
 	if isEmptyValue(prop) {
-		prop = memberUnresolved{valueUnresolved{r: vm.r, ref: n}}
+		prop = mkMemberUnresolvedValue(memberUnresolved{valueUnresolved{r: vm.r, ref: n}})
 	}
 	g.record(v)
 
@@ -3472,7 +3468,7 @@ func (g *getPropCallee) exec(vm *vm) {
 	}
 	prop := obj.self.getStr(n, v)
 	if isEmptyValue(prop) {
-		prop = memberUnresolved{valueUnresolved{r: vm.r, ref: n}}
+		prop = mkMemberUnresolvedValue(memberUnresolved{valueUnresolved{r: vm.r, ref: n}})
 	}
 	g.record(v)
 	vm.push(prop)
@@ -3553,7 +3549,7 @@ func (_getElemCallee) exec(vm *vm) {
 	propName := toPropertyKey(vm.stack[vm.sp-1])
 	prop := obj.get(propName, v)
 	if isEmptyValue(prop) {
-		prop = memberUnresolved{valueUnresolved{r: vm.r, ref: propName.string()}}
+		prop = mkMemberUnresolvedValue(memberUnresolved{valueUnresolved{r: vm.r, ref: propName.string()}})
 	}
 	vm.stack[vm.sp-1] = prop
 
@@ -3576,7 +3572,7 @@ func (_getElemRecvCallee) exec(vm *vm) {
 	propName := toPropertyKey(vm.stack[vm.sp-1])
 	prop := obj.get(propName, recv)
 	if isEmptyValue(prop) {
-		prop = memberUnresolved{valueUnresolved{r: vm.r, ref: propName.string()}}
+		prop = mkMemberUnresolvedValue(memberUnresolved{valueUnresolved{r: vm.r, ref: propName.string()}})
 	}
 	vm.stack[vm.sp-2] = prop
 	vm.sp--
@@ -3639,7 +3635,7 @@ type _pushArrayItem struct{}
 var pushArrayItem _pushArrayItem
 
 func (_pushArrayItem) exec(vm *vm) {
-	arr := vm.stack[vm.sp-2].(*Object).self.(*arrayObject) // panicking assertion kept: the slot is compiler-guaranteed to hold the array being built, and the panic is the invariant check (stage 5a)
+	arr := mustObject(vm.stack[vm.sp-2]).self.(*arrayObject) // panicking check kept: the slot is compiler-guaranteed to hold the array being built, and the panic is the invariant check (stage 5a)
 	if arr.length < math.MaxUint32 {
 		arr.length++
 	} else {
@@ -3660,7 +3656,7 @@ type _pushArraySpread struct{}
 var pushArraySpread _pushArraySpread
 
 func (_pushArraySpread) exec(vm *vm) {
-	arr := vm.stack[vm.sp-2].(*Object).self.(*arrayObject) // panicking assertion kept: the slot is compiler-guaranteed to hold the array being built, and the panic is the invariant check (stage 5a)
+	arr := mustObject(vm.stack[vm.sp-2]).self.(*arrayObject) // panicking check kept: the slot is compiler-guaranteed to hold the array being built, and the panic is the invariant check (stage 5a)
 	vm.r.getIterator(vm.stack[vm.sp-1], nil).iterate(func(val Value) {
 		if arr.length < math.MaxUint32 {
 			arr.length++
@@ -4374,10 +4370,10 @@ func (_initValueP) exec(vm *vm) {
 // Proxy 'has' trap is correctly consulted when the global object is a Proxy), then Get.
 // Returns nil if the binding does not exist.
 func (vm *vm) getGlobalBinding(name unistring.String) Value {
-	if v, exists := vm.r.globalObject.self.hasAndGetStr(name, nil); exists {
+	if v, exists := vm.r.globalObject.self.hasAndGetStr(name, Value{}); exists {
 		return v
 	}
-	return nil
+	return Value{}
 }
 
 // loadDynamic loads a dynamically resolved variable. Its stash scan implements the strict
@@ -4424,7 +4420,7 @@ func (n loadDynamicRef) exec(vm *vm) {
 	if isEmptyValue(val) {
 		val = vm.getGlobalBinding(name)
 		if isEmptyValue(val) {
-			val = valueUnresolved{r: vm.r, ref: name}
+			val = mkUnresolvedValue(valueUnresolved{r: vm.r, ref: name})
 		}
 	}
 	vm.push(val)
@@ -4447,7 +4443,7 @@ func (n loadDynamicCallee) exec(vm *vm) {
 	if isEmptyValue(val) {
 		val = vm.getGlobalBinding(name)
 		if isEmptyValue(val) {
-			val = valueUnresolved{r: vm.r, ref: name}
+			val = mkUnresolvedValue(valueUnresolved{r: vm.r, ref: name})
 		}
 	}
 	if callee != nil {
@@ -4472,7 +4468,7 @@ func (vm *vm) callEval(n int, strict bool) {
 	if vm.r.toObject(vm.stack[vm.sp-n-1]) == vm.r.global.Eval {
 		if n > 0 {
 			srcVal := vm.stack[vm.sp-n]
-			if src, ok := srcVal.(String); ok { // not asString: keep the raw String (asString flattens concat strings)
+			if src, ok := asString(srcVal); ok { // asString does not flatten concat strings in the stage-6 representation
 				ret := vm.r.eval(src, true, strict)
 				vm.stack[vm.sp-n-2] = ret
 			} else {
@@ -4531,7 +4527,7 @@ func (_boxThis) exec(vm *vm) {
 	vm.pc++
 }
 
-var variadicMarker Value = valSym(newSymbol(asciiString("[variadic marker]")))
+var variadicMarker Value = valSym(newSymbol(strASCII(asciiString("[variadic marker]"))))
 
 type _startVariadic struct{}
 
@@ -4593,7 +4589,7 @@ func (vm *vm) clearStack() {
 	}
 	stackTail := vm.stack[sp:]
 	for i := range stackTail {
-		stackTail[i] = nil
+		stackTail[i] = Value{}
 	}
 	vm.stack = vm.stack[:sp]
 }
@@ -4616,7 +4612,7 @@ func (e *enterBlock) exec(vm *vm) {
 	vm.stack.expand(vm.sp + ss - 1)
 	vv := vm.stack[vm.sp : vm.sp+ss]
 	for i := range vv {
-		vv[i] = nil
+		vv[i] = Value{}
 	}
 	vm.sp += ss
 	vm.pc++
@@ -4640,7 +4636,7 @@ func (e *enterCatchBlock) exec(vm *vm) {
 	vm.stack.expand(vm.sp + ss - 1)
 	vv := vm.stack[vm.sp : vm.sp+ss]
 	for i := range vv {
-		vv[i] = nil
+		vv[i] = Value{}
 	}
 	vm.sp += ss
 	vm.pc++
@@ -4736,7 +4732,7 @@ func (e *enterFunc) exec(vm *vm) {
 	}
 	vv := vm.stack[sp+ea : sp+ss]
 	for i := range vv {
-		vv[i] = nil
+		vv[i] = Value{}
 	}
 	vm.sp = sp + ss
 	vm.pc++
@@ -4829,7 +4825,7 @@ func (e *enterFuncBody) exec(vm *vm) {
 		vm.stack.expand(nsp - 1)
 		vv := vm.stack[sp:nsp]
 		for i := range vv {
-			vv[i] = nil
+			vv[i] = Value{}
 		}
 	}
 	vm.sp = nsp
@@ -4876,7 +4872,7 @@ func (e *enterFuncStashless) exec(vm *vm) {
 		}
 		vv = vm.stack[sp+d : ss]
 		for i := range vv {
-			vv[i] = nil
+			vv[i] = Value{}
 		}
 		vm.args = int(e.args)
 		vm.sp = ss
@@ -4886,7 +4882,7 @@ func (e *enterFuncStashless) exec(vm *vm) {
 			vm.stack.expand(ss)
 			vv := vm.stack[sp:ss]
 			for i := range vv {
-				vv[i] = nil
+				vv[i] = Value{}
 			}
 			vm.sp = ss
 		}
@@ -5079,7 +5075,7 @@ func getHomeObject(v Value) *Object {
 		case *asyncGeneratorMethodFuncObject:
 			return fn.homeObject
 		case *classFuncObject:
-			return o.runtime.toObject(fn.getStr("prototype", nil))
+			return o.runtime.toObject(fn.getStr("prototype", Value{}))
 		case *arrowFuncObject:
 			return getHomeObject(valObj(fn.funcObj))
 		case *asyncArrowFuncObject:
@@ -5376,11 +5372,11 @@ func (j jdefP) exec(vm *vm) {
 type jopt int32
 
 func (j jopt) exec(vm *vm) {
-	switch vm.stack[vm.sp-1] {
-	case _null:
+	switch v := vm.stack[vm.sp-1]; {
+	case isNullValue(v):
 		vm.stack[vm.sp-1] = _undefined
 		fallthrough
-	case _undefined:
+	case isUndefinedValue(v):
 		vm.pc += int(j)
 	default:
 		vm.pc++
@@ -5391,7 +5387,7 @@ type joptc int32
 
 func (j joptc) exec(vm *vm) {
 	v := vm.stack[vm.sp-1]
-	_, isMember := v.(memberUnresolved)
+	isMember := isMemberUnresolved(v)
 	if isNullishValue(v) || isMember {
 		vm.sp--
 		vm.stack[vm.sp-1] = _undefined
@@ -5416,7 +5412,7 @@ type joptdelc int32
 
 func (j joptdelc) exec(vm *vm) {
 	v := vm.stack[vm.sp-1]
-	_, isMember := v.(memberUnresolved)
+	isMember := isMemberUnresolved(v)
 	if isNullishValue(v) || isMember {
 		vm.sp--
 		vm.stack[vm.sp-1] = valueTrue
@@ -5441,7 +5437,7 @@ type joptdelcP int32
 
 func (j joptdelcP) exec(vm *vm) {
 	v := vm.stack[vm.sp-1]
-	_, isMember := v.(memberUnresolved)
+	isMember := isMemberUnresolved(v)
 	if isNullishValue(v) || isMember {
 		vm.sp -= 2
 		vm.pc += int(j)
@@ -5453,11 +5449,10 @@ func (j joptdelcP) exec(vm *vm) {
 type jcoalesc int32
 
 func (j jcoalesc) exec(vm *vm) {
-	switch vm.stack[vm.sp-1] {
-	case _undefined, _null:
+	if isNullishValue(vm.stack[vm.sp-1]) {
 		vm.sp--
 		vm.pc++
-	default:
+	} else {
 		vm.pc += int(j)
 	}
 }
@@ -5466,10 +5461,9 @@ type jcoalescP int32
 
 func (j jcoalescP) exec(vm *vm) {
 	vm.sp--
-	switch vm.stack[vm.sp] {
-	case _undefined, _null:
+	if isNullishValue(vm.stack[vm.sp]) {
 		vm.pc++
-	default:
+	} else {
 		vm.pc += int(j)
 	}
 }
@@ -5503,8 +5497,8 @@ func toPrimitive(v Value) Value {
 
 func cmp(px, py Value) Value {
 	var ret bool
-	xs, isPxString := px.(String) // not asString: keep the raw String (asString flattens concat strings)
-	ys, isPyString := py.(String)
+	xs, isPxString := asString(px) // asString does not flatten concat strings in the stage-6 representation
+	ys, isPyString := asString(py)
 
 	if isPxString && isPyString {
 		ret = xs.CompareTo(ys) < 0
@@ -6032,12 +6026,12 @@ func (_loadDynamicImport) exec(vm *vm) {
 			return valObj(pcap.promise)
 		}
 		if vm.r.importModuleDynamically == nil {
-			pcap.reject(valStr(asciiString("dynamic modules not enabled in the host program")))
+			pcap.reject(valStr(strASCII(asciiString("dynamic modules not enabled in the host program"))))
 		} else {
 			pcapInput := vm.r.newPromiseCapability(vm.r.getPromise())
 			onFullfill := vm.r.ToValue(func(call FunctionCall) Value {
 				pcap.resolve(call.Argument(0))
-				return nil
+				return Value{}
 			})
 			rejectionClosure := vm.r.ToValue(func(call FunctionCall) Value {
 				v := call.Argument(0)
@@ -6046,7 +6040,7 @@ func (_loadDynamicImport) exec(vm *vm) {
 				}
 
 				pcap.reject(v)
-				return nil
+				return Value{}
 			})
 			vm.r.performPromiseThen(pcapInput.promise.Export().(*Promise), onFullfill, rejectionClosure, nil)
 			vm.r.importModuleDynamically(t, valStr(specifierStr), pcapInput)
@@ -6063,7 +6057,7 @@ var typeof _typeof
 func (_typeof) exec(vm *vm) {
 	var r Value
 	v := vm.stack[vm.sp-1]
-	if _, ok := v.(memberUnresolved); ok {
+	if isMemberUnresolved(v) {
 		// memberUnresolved shares kindUnresolved with valueUnresolved but is
 		// not a typeof operand; the original type switch fell to default.
 		panic(newTypeError("Compiler bug: unknown type: %T", v))
@@ -6111,14 +6105,14 @@ func (formalArgs createArgsMapped) exec(vm *vm) {
 		c = vm.args
 	}
 	for ; i < c; i++ {
-		args._put(unistring.String(strconv.Itoa(i)), &mappedProperty{
+		args._put(unistring.String(strconv.Itoa(i)), mkMappedProperty(&mappedProperty{
 			valueProperty: valueProperty{
 				writable:     true,
 				configurable: true,
 				enumerable:   true,
 			},
 			v: &vm.stash.values[i],
-		})
+		}))
 	}
 
 	for _, v := range vm.stash.extraArgs {
@@ -6282,7 +6276,7 @@ func (_asyncIterNext) exec(vm *vm) {
 	vm.stack[vm.sp] = iter.next(FunctionCall{This: valObj(iter.iterator)})
 	vm.sp++
 	// await
-	vm.stack[vm.sp] = await
+	vm.stack[vm.sp] = mkYield(await)
 	vm.sp++
 	vm.pc = -vm.pc
 }
@@ -6306,12 +6300,12 @@ type asyncIterClose int32
 
 func (jmp asyncIterClose) exec(vm *vm) {
 	iter := vm.iterStack[len(vm.iterStack)-1].aiter
-	if ret := toMethod(iter.iterator.self.getStr("return", nil)); ret != nil {
+	if ret := toMethod(iter.iterator.self.getStr("return", Value{})); ret != nil {
 		vm.stack.expand(vm.sp + 1)
 		vm.stack[vm.sp] = ret(FunctionCall{This: valObj(iter.iterator)})
 		vm.sp++
 		// await
-		vm.stack[vm.sp] = await
+		vm.stack[vm.sp] = mkYield(await)
 		vm.sp++
 		vm.pc = -vm.pc
 	} else {
@@ -6484,26 +6478,27 @@ func (n concatStrings) exec(vm *vm) {
 	length := 0
 	allAscii := true
 	for i, s := range strs {
-		switch s := s.(type) {
-		case asciiString:
-			length += s.Length()
-		case unicodeString:
-			length += s.Length()
+		switch s.kind() {
+		case kindASCII:
+			length += asASCIIPayload(s).Length()
+		case kindUnicode:
+			length += asUnicodePayload(s).Length()
 			allAscii = false
-		case *importedString:
-			s.ensureScanned()
-			if s.u != nil {
-				strs[i] = valStr(s.u)
-				length += s.u.Length()
+		case kindImported:
+			p := asImportedPtr(s)
+			p.ensureScanned()
+			if p.u != nil {
+				strs[i] = valStr(strUnicode(p.u))
+				length += p.u.Length()
 				allAscii = false
 			} else {
-				strs[i] = valStr(asciiString(s.s))
-				length += len(s.s)
+				strs[i] = valStr(strASCII(asciiString(p.s)))
+				length += len(p.s)
 			}
-		case *concatString:
-			flat := s.flatten()
+		case kindConcat:
+			flat := asConcatPtr(s).flatten()
 			strs[i] = valStr(flat)
-			if _, ok := flat.(asciiString); ok {
+			if flat.kind() == kindASCII {
 				length += flat.Length()
 			} else {
 				length += flat.Length()
@@ -6519,14 +6514,14 @@ func (n concatStrings) exec(vm *vm) {
 		var buf strings.Builder
 		buf.Grow(toStringLen(length))
 		for _, s := range strs {
-			buf.WriteString(string(s.(asciiString)))
+			buf.WriteString(string(asASCIIPayload(s)))
 		}
-		vm.stack[vm.sp-1] = valStr(asciiString(buf.String()))
+		vm.stack[vm.sp-1] = valStr(strASCII(asciiString(buf.String())))
 	} else {
 		var buf unicodeStringBuilder
 		buf.Grow(length)
 		for _, s := range strs {
-			buf.writeString(s.(String))
+			buf.writeString(stringFromValue(s))
 		}
 		vm.stack[vm.sp-1] = valStr(buf.String())
 	}
@@ -6682,7 +6677,7 @@ func (c *newDerivedClass) exec(vm *vm) {
 			vm.throw(vm.r.NewTypeError("Class extends value is not a constructor or null"))
 			return
 		} else {
-			v := sc.self.getStr("prototype", nil)
+			v := sc.self.getStr("prototype", Value{})
 			if !isNullValue(v) {
 				if o, ok := asObject(v); ok {
 					protoParent = o
@@ -6983,7 +6978,7 @@ type getPrivatePropIdCallee privateId
 func (g *getPrivatePropIdCallee) exec(vm *vm) {
 	prop := vm.getPrivateProp(vm.stack[vm.sp-1], g.name, g.typ, g.idx, g.isMethod)
 	if isEmptyValue(prop) {
-		prop = memberUnresolved{valueUnresolved{r: vm.r, ref: (*privateId)(g).string()}}
+		prop = mkMemberUnresolvedValue(memberUnresolved{valueUnresolved{r: vm.r, ref: (*privateId)(g).string()}})
 	}
 	vm.push(prop)
 
@@ -7020,7 +7015,7 @@ type getPrivatePropResCallee getPrivatePropRes
 func (g *getPrivatePropResCallee) exec(vm *vm) {
 	prop := (*getPrivatePropRes)(g)._get(vm.stack[vm.sp-1], vm)
 	if isEmptyValue(prop) {
-		prop = memberUnresolved{valueUnresolved{r: vm.r, ref: (*resolvedPrivateName)(g).string()}}
+		prop = mkMemberUnresolvedValue(memberUnresolved{valueUnresolved{r: vm.r, ref: (*resolvedPrivateName)(g).string()}})
 	}
 	vm.push(prop)
 
@@ -7067,6 +7062,24 @@ func (vm *vm) exceptionFromValue(x interface{}) *Exception {
 	case Value:
 		ex = &Exception{
 			val: x1,
+		}
+		// Mirror the *Object case above: a Value holding an error object
+		// carries the stack captured when the error was created. (Before
+		// the flip, error values reached the *Object case because Value
+		// was an interface; module evaluation relies on this when it
+		// reconstitutes an exception from a promise result on an idle vm,
+		// where captureStack can no longer see the throwing frames.)
+		if o, ok := asObject(x1); ok {
+			if er, ok := o.self.(*errorObject); ok {
+				ex.stack = er.stack
+			}
+		}
+	case *Symbol:
+		// *Symbol implemented the Value interface before the flip and was
+		// caught by case Value (the tc39 harness throws its ignorable
+		// marker symbol this way).
+		ex = &Exception{
+			val: valSym(x1),
 		}
 	case *Exception:
 		ex = x1
@@ -7210,7 +7223,7 @@ func (r *getPrivateRefId) exec(vm *vm) {
 
 func (y *yieldMarker) exec(vm *vm) {
 	vm.pc = -vm.pc // this will terminate the run loop
-	vm.push(y)     // marker so the caller knows it's a yield, not a return
+	vm.push(mkYield(y)) // marker so the caller knows it's a yield, not a return
 }
 
 func (y *yieldMarker) String() string {

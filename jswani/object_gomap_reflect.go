@@ -38,7 +38,7 @@ func (o *objectGoMapReflect) strToKey(name string, throw bool) reflect.Value {
 
 func (o *objectGoMapReflect) _getKey(key reflect.Value) Value {
 	if !key.IsValid() {
-		return nil
+		return Value{}
 	}
 	if v := o.fieldsValue.MapIndex(key); v.IsValid() {
 		rv := v
@@ -48,7 +48,7 @@ func (o *objectGoMapReflect) _getKey(key reflect.Value) Value {
 		return o.val.runtime.toValue(v.Interface(), rv)
 	}
 
-	return nil
+	return Value{}
 }
 
 func (o *objectGoMapReflect) _get(n Value) Value {
@@ -81,7 +81,7 @@ func (o *objectGoMapReflect) getStr(name unistring.String, receiver Value) Value
 // pins this. These pass-through sites stay implicit until stage 6.
 
 func (o *objectGoMapReflect) getIdx(idx valueInt, receiver Value) Value {
-	if v := o._get(idx); !isEmptyValue(v) {
+	if v := o._get(valIntRaw(int64(idx))); !isEmptyValue(v) {
 		return v
 	}
 	return o.objectGoReflect.getIdx(idx, receiver)
@@ -99,7 +99,7 @@ func (o *objectGoMapReflect) getOwnPropStr(name unistring.String) Value {
 }
 
 func (o *objectGoMapReflect) getOwnPropIdx(idx valueInt) Value {
-	if v := o._get(idx); !isEmptyValue(v) {
+	if v := o._get(valIntRaw(int64(idx))); !isEmptyValue(v) {
 		return valProp(&valueProperty{
 			value:      v,
 			writable:   true,
@@ -166,7 +166,7 @@ func (o *objectGoMapReflect) setOwnStr(name unistring.String, val Value, throw b
 }
 
 func (o *objectGoMapReflect) setOwnIdx(idx valueInt, val Value, throw bool) bool {
-	key := o.toKey(idx, false)
+	key := o.toKey(valIntRaw(int64(idx)), false)
 	if !key.IsValid() || !o.fieldsValue.MapIndex(key).IsValid() {
 		if proto := o.prototype; proto != nil {
 			// we know it's foreign because prototype loops are not allowed
@@ -180,7 +180,7 @@ func (o *objectGoMapReflect) setOwnIdx(idx valueInt, val Value, throw bool) bool
 			return false
 		} else {
 			if throw && !key.IsValid() {
-				o.toKey(idx, true)
+				o.toKey(valIntRaw(int64(idx)), true)
 				return false
 			}
 		}
@@ -210,7 +210,7 @@ func (o *objectGoMapReflect) defineOwnPropertyIdx(idx valueInt, descr PropertyDe
 		return false
 	}
 
-	return o._put(o.toKey(idx, throw), descr.Value, throw)
+	return o._put(o.toKey(valIntRaw(int64(idx)), throw), descr.Value, throw)
 }
 
 func (o *objectGoMapReflect) hasOwnPropertyStr(name unistring.String) bool {
@@ -222,7 +222,7 @@ func (o *objectGoMapReflect) hasOwnPropertyStr(name unistring.String) bool {
 }
 
 func (o *objectGoMapReflect) hasOwnPropertyIdx(idx valueInt) bool {
-	key := o.toKey(idx, false)
+	key := o.toKey(valIntRaw(int64(idx)), false)
 	if key.IsValid() && o.fieldsValue.MapIndex(key).IsValid() {
 		return true
 	}
@@ -239,7 +239,7 @@ func (o *objectGoMapReflect) deleteStr(name unistring.String, throw bool) bool {
 }
 
 func (o *objectGoMapReflect) deleteIdx(idx valueInt, throw bool) bool {
-	key := o.toKey(idx, throw)
+	key := o.toKey(valIntRaw(int64(idx)), throw)
 	if !key.IsValid() {
 		return false
 	}
@@ -304,7 +304,7 @@ func (*objectGoMapReflect) keyToString(key reflect.Value) String {
 		reflect.Uint64,
 		reflect.Float32,
 		reflect.Float64:
-		return asciiString(str)
+		return strASCII(asciiString(str))
 	default:
 		return newStringValue(str)
 	}

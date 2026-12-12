@@ -28,9 +28,9 @@ func TestVM1(t *testing.T) {
 			&bindGlobal{vars: []unistring.String{"v"}},
 			newObject,
 			setGlobal("v"),
-			loadVal{asciiString("test")},
-			loadVal{valueInt(3)},
-			loadVal{valueInt(2)},
+			loadVal{valStr(strASCII(asciiString("test")))},
+			loadVal{valIntRaw(3)},
+			loadVal{valIntRaw(2)},
 			add,
 			setElem,
 			pop,
@@ -42,8 +42,8 @@ func TestVM1(t *testing.T) {
 
 	rv := vm.pop()
 
-	if obj, ok := rv.(*Object); ok {
-		if v := obj.self.getStr("test", nil).ToInteger(); v != 5 {
+	if obj, ok := asObject(rv); ok {
+		if v := obj.self.getStr("test", Value{}).ToInteger(); v != 5 {
 			t.Fatalf("Unexpected property value: %v", v)
 		}
 	} else {
@@ -78,7 +78,7 @@ func TestResolveMixedStack1(t *testing.T) {
 	test(40);
 	`
 
-	testScript(SCRIPT, valueInt(42), t)
+	testScript(SCRIPT, valIntRaw(42), t)
 }
 
 func TestNewArrayFromIterClosed(t *testing.T) {
@@ -159,8 +159,8 @@ func BenchmarkVm1(b *testing.B) {
 
 	vm.prg = &Program{
 		code: []instruction{
-			loadVal{valueInt(2)},
-			loadVal{valueInt(3)},
+			loadVal{valIntRaw(2)},
+			loadVal{valIntRaw(3)},
 			add,
 		},
 	}
@@ -202,7 +202,7 @@ fib(35);
 
 	vm := r.vm
 
-	var expectedResult Value = valueInt(9227465)
+	var expectedResult Value = valIntRaw(9227465)
 
 	b.StartTimer()
 
@@ -239,11 +239,11 @@ func BenchmarkEmptyLoop(b *testing.B) {
 
 func BenchmarkVMAdd(b *testing.B) {
 	vm := &vm{}
-	vm.stack = append(vm.stack, nil, nil)
+	vm.stack = append(vm.stack, Value{}, Value{})
 	vm.sp = len(vm.stack)
 
-	var v1 Value = valueInt(3)
-	var v2 Value = valueInt(5)
+	var v1 Value = valIntRaw(3)
+	var v2 Value = valIntRaw(5)
 
 	for i := 0; i < b.N; i++ {
 		vm.stack[0] = v1
@@ -268,7 +268,7 @@ func BenchmarkFuncCall(b *testing.B) {
 	if f, ok := AssertFunction(vm.Get("f")); ok {
 		b.StartTimer()
 		for i := 0; i < b.N; i++ {
-			f(nil, nil, intToValue(1), intToValue(2), intToValue(3), intToValue(4), intToValue(5), intToValue(6))
+			f(Value{}, Value{}, intToValue(1), intToValue(2), intToValue(3), intToValue(4), intToValue(5), intToValue(6))
 		}
 	} else {
 		b.Fatal("f is not a function")
@@ -278,7 +278,7 @@ func BenchmarkFuncCall(b *testing.B) {
 func BenchmarkAssertInt(b *testing.B) {
 	v := intToValue(42)
 	for i := 0; i < b.N; i++ {
-		if i, ok := v.(valueInt); !ok || int64(i) != 42 {
+		if i, ok := asInt(v); !ok || i != 42 {
 			b.Fatal()
 		}
 	}
@@ -288,7 +288,7 @@ func BenchmarkLoadVal(b *testing.B) {
 	var ins instruction
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		ins = loadVal{valueInt(1)}
+		ins = loadVal{valIntRaw(1)}
 		_ = ins
 	}
 }

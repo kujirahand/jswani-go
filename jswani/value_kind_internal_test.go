@@ -22,22 +22,22 @@ func TestValueKindOf(t *testing.T) {
 		v    Value
 		want valueKind
 	}{
-		{"nil", nil, kindEmpty},
+		{"nil", Value{}, kindEmpty},
 		{"undefined", _undefined, kindUndefined},
-		{"valueUndefined", valueUndefined{}, kindUndefined},
+		{"valueUndefined", valUndefinedRaw(), kindUndefined},
 		{"null", _null, kindNull},
 		{"bool", valueTrue, kindBool},
-		{"int", valueInt(1), kindInt},
-		{"float", valueFloat(1.5), kindFloat},
-		{"object", obj, kindObject},
-		{"symbol", sym, kindSymbol},
-		{"bigint", bi, kindBigInt},
-		{"ascii", asciiString("a"), kindASCII},
-		{"unicode", unicodeString{0x3042}, kindUnicode},
-		{"concat", &concatString{}, kindConcat},
-		{"imported", &importedString{}, kindImported},
-		{"property", prop, kindProperty},
-		{"unresolved", valueUnresolved{}, kindUnresolved},
+		{"int", valIntRaw(1), kindInt},
+		{"float", valFloatRaw(1.5), kindFloat},
+		{"object", valObj(obj), kindObject},
+		{"symbol", valSym(sym), kindSymbol},
+		{"bigint", valBig(bi), kindBigInt},
+		{"ascii", valStr(strASCII(asciiString("a"))), kindASCII},
+		{"unicode", valStr(strUnicode(unicodeString{0x3042})), kindUnicode},
+		{"concat", valStr(strConcat(&concatString{})), kindConcat},
+		{"imported", valStr(strImported(&importedString{})), kindImported},
+		{"property", valProp(prop), kindProperty},
+		{"unresolved", mkUnresolvedValue(valueUnresolved{}), kindUnresolved},
 	}
 	for _, c := range cases {
 		if got := kindOf(c.v); got != c.want {
@@ -69,47 +69,47 @@ func TestValueKindConstructorsRoundTrip(t *testing.T) {
 	if !isNegZeroValue(valFloat(math.Copysign(0, -1))) {
 		t.Error("valFloat(-0) must stay -0")
 	}
-	if valBool(true) != valueTrue || valBool(false) != valueFalse {
+	if !identical(valBool(true), valueTrue) || !identical(valBool(false), valueFalse) {
 		t.Error("valBool must return the shared singletons")
 	}
-	if kindOf(valStr(asciiString("x"))) != kindASCII {
+	if kindOf(valStr(strASCII(asciiString("x")))) != kindASCII {
 		t.Error("valStr(ascii)")
 	}
-	if valObj(obj) != Value(obj) || kindOf(valObj(obj)) != kindObject {
+	if !identical(valObj(obj), mkObject(obj)) || kindOf(valObj(obj)) != kindObject {
 		t.Error("valObj")
 	}
-	// A typed nil *Object keeps its meaning: non-nil interface, kindObject.
-	if v := valObj(nil); v == nil || kindOf(v) != kindObject {
+	// A typed nil *Object keeps its meaning: non-zero Value, kindObject.
+	if v := valObj(nil); v.IsZero() || kindOf(v) != kindObject {
 		t.Error("valObj(nil) must remain a typed nil")
 	}
-	if valSym(sym) != Value(sym) || kindOf(valSym(sym)) != kindSymbol {
+	if !identical(valSym(sym), mkSymbol(sym)) || kindOf(valSym(sym)) != kindSymbol {
 		t.Error("valSym")
 	}
 	if kindOf(valBig(bi)) != kindBigInt {
 		t.Error("valBig")
 	}
-	if valProp(prop) != Value(prop) || kindOf(valProp(prop)) != kindProperty {
+	if !identical(valProp(prop), mkProperty(prop)) || kindOf(valProp(prop)) != kindProperty {
 		t.Error("valProp")
 	}
 }
 
 func TestValueKindPredicates(t *testing.T) {
-	if !isEmptyValue(nil) || isEmptyValue(_undefined) {
+	if !isEmptyValue(Value{}) || isEmptyValue(_undefined) {
 		t.Error("isEmptyValue")
 	}
-	if !isUndefinedValue(_undefined) || isUndefinedValue(_null) || isUndefinedValue(nil) {
+	if !isUndefinedValue(_undefined) || isUndefinedValue(_null) || isUndefinedValue(Value{}) {
 		t.Error("isUndefinedValue")
 	}
-	if !isNullValue(_null) || isNullValue(_undefined) || isNullValue(nil) {
+	if !isNullValue(_null) || isNullValue(_undefined) || isNullValue(Value{}) {
 		t.Error("isNullValue")
 	}
-	if !isNullishValue(_null) || !isNullishValue(_undefined) || isNullishValue(valueInt(0)) || isNullishValue(nil) {
+	if !isNullishValue(_null) || !isNullishValue(_undefined) || isNullishValue(valIntRaw(0)) || isNullishValue(Value{}) {
 		t.Error("isNullishValue")
 	}
-	if !isNegZeroValue(valueFloat(math.Copysign(0, -1))) {
+	if !isNegZeroValue(valFloatRaw(math.Copysign(0, -1))) {
 		t.Error("-0 must be negative zero")
 	}
-	if isNegZeroValue(valueFloat(0)) || isNegZeroValue(valueInt(0)) || isNegZeroValue(nil) || isNegZeroValue(valueFloat(-1)) {
+	if isNegZeroValue(valFloatRaw(0)) || isNegZeroValue(valIntRaw(0)) || isNegZeroValue(Value{}) || isNegZeroValue(valFloatRaw(-1)) {
 		t.Error("only -0 is negative zero")
 	}
 }
@@ -119,36 +119,36 @@ func TestValueKindAccessors(t *testing.T) {
 	obj := r.NewObject()
 	prop := &valueProperty{}
 
-	if o, ok := asObject(obj); !ok || o != obj {
+	if o, ok := asObject(valObj(obj)); !ok || o != obj {
 		t.Error("asObject(obj)")
 	}
-	if _, ok := asObject(valueInt(1)); ok {
+	if _, ok := asObject(valIntRaw(1)); ok {
 		t.Error("asObject(int)")
 	}
-	if _, ok := asObject(nil); ok {
+	if _, ok := asObject(Value{}); ok {
 		t.Error("asObject(nil)")
 	}
-	if i, ok := asInt(valueInt(7)); !ok || i != 7 {
+	if i, ok := asInt(valIntRaw(7)); !ok || i != 7 {
 		t.Error("asInt(int)")
 	}
-	if _, ok := asInt(valueFloat(7.5)); ok {
+	if _, ok := asInt(valFloatRaw(7.5)); ok {
 		t.Error("asInt(float)")
 	}
-	if f, ok := asFloat(valueFloat(7.5)); !ok || f != 7.5 {
+	if f, ok := asFloat(valFloatRaw(7.5)); !ok || f != 7.5 {
 		t.Error("asFloat(float)")
 	}
-	if _, ok := asFloat(valueInt(7)); ok {
+	if _, ok := asFloat(valIntRaw(7)); ok {
 		t.Error("asFloat(int)")
 	}
-	for _, s := range []Value{asciiString("a"), unicodeString{0x3042}, &concatString{}, &importedString{}} {
+	for _, s := range []Value{valStr(strASCII(asciiString("a"))), valStr(strUnicode(unicodeString{0x3042})), valStr(strConcat(&concatString{})), valStr(strImported(&importedString{}))} {
 		if _, ok := asString(s); !ok {
 			t.Errorf("asString(%T) should succeed", s)
 		}
 	}
-	if s, ok := asString(asciiString("hi")); !ok || s.String() != "hi" {
+	if s, ok := asString(valStr(strASCII(asciiString("hi")))); !ok || s.String() != "hi" {
 		t.Error("asString(ascii) content")
 	}
-	for _, s := range []Value{(*concatString)(nil), (*importedString)(nil)} {
+	for _, s := range []Value{valStr(strConcat((*concatString)(nil))), valStr(strImported((*importedString)(nil)))} {
 		func() {
 			defer func() {
 				if p := recover(); p != nil {
@@ -160,16 +160,16 @@ func TestValueKindAccessors(t *testing.T) {
 			}
 		}()
 	}
-	if _, ok := asString(valueInt(1)); ok {
+	if _, ok := asString(valIntRaw(1)); ok {
 		t.Error("asString(int)")
 	}
-	if _, ok := asString(nil); ok {
+	if _, ok := asString(Value{}); ok {
 		t.Error("asString(nil)")
 	}
-	if p, ok := asProp(prop); !ok || p != prop {
+	if p, ok := asProp(valProp(prop)); !ok || p != prop {
 		t.Error("asProp(prop)")
 	}
-	if _, ok := asProp(obj); ok {
+	if _, ok := asProp(valObj(obj)); ok {
 		t.Error("asProp(obj)")
 	}
 }
@@ -177,11 +177,11 @@ func TestValueKindAccessors(t *testing.T) {
 func TestValueKindIdentical(t *testing.T) {
 	r := New()
 	o1, o2 := r.NewObject(), r.NewObject()
-	negZero := valueFloat(math.Copysign(0, -1))
-	// Built directly via valueFloat (bypassing floatToValue's NaN
+	negZero := math.Copysign(0, -1)
+	// Built directly via valFloatRaw (bypassing floatToValue's NaN
 	// normalization) so the two NaNs differ only in payload.
-	nan1 := valueFloat(math.Float64frombits(0x7ff8000000000001))
-	nan2 := valueFloat(math.Float64frombits(0x7ff8000000000002))
+	nan1 := math.Float64frombits(0x7ff8000000000001)
+	nan2 := math.Float64frombits(0x7ff8000000000002)
 
 	type tc struct {
 		name string
@@ -189,26 +189,26 @@ func TestValueKindIdentical(t *testing.T) {
 		want bool
 	}
 	cases := []tc{
-		{"nil nil", nil, nil, true},
-		{"nil vs value", nil, _undefined, false},
-		{"value vs nil", valueInt(0), nil, false},
-		{"same object", o1, o1, true},
-		{"different objects", o1, o2, false},
-		{"NaN NaN", nan1, nan1, true},
-		{"NaN different payload is not bit-identical", nan1, nan2, false},
-		{"-0 vs +0", negZero, valueFloat(0), false},
-		{"-0 -0", negZero, negZero, true},
-		{"int int", valueInt(3), valueInt(3), true},
-		{"int diff", valueInt(3), valueInt(4), false},
-		{"int vs float", valueInt(3), valueFloat(3), false},
+		{"nil nil", Value{}, Value{}, true},
+		{"nil vs value", Value{}, _undefined, false},
+		{"value vs nil", valIntRaw(0), Value{}, false},
+		{"same object", valObj(o1), valObj(o1), true},
+		{"different objects", valObj(o1), valObj(o2), false},
+		{"NaN NaN", valFloatRaw(nan1), valFloatRaw(nan1), true},
+		{"NaN different payload is not bit-identical", valFloatRaw(nan1), valFloatRaw(nan2), false},
+		{"-0 vs +0", valFloatRaw(negZero), valFloatRaw(0), false},
+		{"-0 -0", valFloatRaw(negZero), valFloatRaw(negZero), true},
+		{"int int", valIntRaw(3), valIntRaw(3), true},
+		{"int diff", valIntRaw(3), valIntRaw(4), false},
+		{"int vs float", valIntRaw(3), valFloatRaw(3), false},
 		{"undefined undefined", _undefined, _undefined, true},
 		{"undefined null", _undefined, _null, false},
 		{"bool", valueTrue, valueFalse, false},
-		{"ascii same content", asciiString("abc"), asciiString("abc"), true},
-		{"ascii diff content", asciiString("abc"), asciiString("abd"), false},
-		{"unicode diff content", unicodeString{0x3042}, unicodeString{0x3044}, false},
-		{"unicode diff length", unicodeString{0x3042}, unicodeString{0x3042, 0x3044}, false},
-		{"unicode vs ascii", unicodeString{0x61}, asciiString("a"), false},
+		{"ascii same content", valStr(strASCII(asciiString("abc"))), valStr(strASCII(asciiString("abc"))), true},
+		{"ascii diff content", valStr(strASCII(asciiString("abc"))), valStr(strASCII(asciiString("abd"))), false},
+		{"unicode diff content", valStr(strUnicode(unicodeString{0x3042})), valStr(strUnicode(unicodeString{0x3044})), false},
+		{"unicode diff length", valStr(strUnicode(unicodeString{0x3042})), valStr(strUnicode(unicodeString{0x3042, 0x3044})), false},
+		{"unicode vs ascii", valStr(strUnicode(unicodeString{0x61})), valStr(strASCII(asciiString("a"))), false},
 	}
 	sym := NewSymbol("s")
 	bi1 := (*valueBigInt)(big.NewInt(1))
@@ -219,24 +219,24 @@ func TestValueKindIdentical(t *testing.T) {
 	uni := unicodeString{0x3042, 0x3044}
 	uniCopy := unicodeString{0x3042, 0x3044}
 	cases = append(cases,
-		tc{"same symbol", sym, sym, true},
-		tc{"different symbols", sym, NewSymbol("s"), false},
+		tc{"same symbol", valSym(sym), valSym(sym), true},
+		tc{"different symbols", valSym(sym), valSym(NewSymbol("s")), false},
 		tc{"null null", _null, _null, true},
-		tc{"bigint same pointer", bi1, bi1, true},
-		tc{"bigint equal value different pointer", bi1, bi2, false},
-		tc{"property same pointer", prop, prop, true},
-		tc{"concat same pointer", cc1, cc1, true},
-		tc{"concat different instance", cc1, cc2, false},
-		tc{"imported same pointer", imp, imp, true},
-		tc{"unresolved equal", valueUnresolved{}, valueUnresolved{}, true},
+		tc{"bigint same pointer", valBig(bi1), valBig(bi1), true},
+		tc{"bigint equal value different pointer", valBig(bi1), valBig(bi2), false},
+		tc{"property same pointer", valProp(prop), valProp(prop), true},
+		tc{"concat same pointer", valStr(strConcat(cc1)), valStr(strConcat(cc1)), true},
+		tc{"concat different instance", valStr(strConcat(cc1)), valStr(strConcat(cc2)), false},
+		tc{"imported same pointer", valStr(strImported(imp)), valStr(strImported(imp)), true},
+		tc{"unresolved equal", mkUnresolvedValue(valueUnresolved{}), mkUnresolvedValue(valueUnresolved{}), true},
 		tc{"bool true true", valueTrue, valueTrue, true},
-		tc{"+0 +0", valueFloat(0), valueFloat(0), true},
-		tc{"typed nil object pair", (*Object)(nil), (*Object)(nil), true},
-		tc{"typed nil object vs nil", (*Object)(nil), nil, false},
-		tc{"typed nil symbol pair", (*Symbol)(nil), (*Symbol)(nil), true},
-		tc{"empty unicode pair", unicodeString{}, unicodeString{}, true},
-		tc{"unicode same backing", uni, uni, true},
-		tc{"unicode same content different allocation", uni, uniCopy, false},
+		tc{"+0 +0", valFloatRaw(0), valFloatRaw(0), true},
+		tc{"typed nil object pair", valObj((*Object)(nil)), valObj((*Object)(nil)), true},
+		tc{"typed nil object vs nil", valObj((*Object)(nil)), Value{}, false},
+		tc{"typed nil symbol pair", valSym((*Symbol)(nil)), valSym((*Symbol)(nil)), true},
+		tc{"empty unicode pair", valStr(strUnicode(unicodeString{})), valStr(strUnicode(unicodeString{})), true},
+		tc{"unicode same backing", valStr(strUnicode(uni)), valStr(strUnicode(uni)), true},
+		tc{"unicode same content different allocation", valStr(strUnicode(uni)), valStr(strUnicode(uniCopy)), false},
 	)
 	for _, c := range cases {
 		func() {
@@ -262,21 +262,21 @@ func TestValueKindIdentical(t *testing.T) {
 // a mutant dropping kindFloat from IsNumber survived the whole
 // suite including Test262 before this test existed.
 func TestPublicValuePredicates(t *testing.T) {
-	if !IsNumber(valueInt(1)) || !IsNumber(valueFloat(1.5)) {
+	if !IsNumber(valIntRaw(1)) || !IsNumber(valFloatRaw(1.5)) {
 		t.Error("IsNumber must accept int and float")
 	}
-	for _, v := range []Value{_undefined, _null, valueTrue, asciiString("1"), NewSymbol("s"), (*valueBigInt)(big.NewInt(1))} {
+	for _, v := range []Value{_undefined, _null, valueTrue, valStr(strASCII(asciiString("1"))), valSym(NewSymbol("s")), valBig((*valueBigInt)(big.NewInt(1)))} {
 		if IsNumber(v) {
 			t.Errorf("IsNumber(%T) = true, want false", v)
 		}
 	}
-	if !IsString(asciiString("a")) || !IsString(unicodeString{0x3042}) {
+	if !IsString(valStr(strASCII(asciiString("a")))) || !IsString(valStr(strUnicode(unicodeString{0x3042}))) {
 		t.Error("IsString must accept ascii and unicode strings")
 	}
-	if IsString(valueInt(1)) || IsString(_null) {
+	if IsString(valIntRaw(1)) || IsString(_null) {
 		t.Error("IsString must reject non-strings")
 	}
-	if !IsBigInt((*valueBigInt)(big.NewInt(1))) || IsBigInt(valueInt(1)) {
+	if !IsBigInt(valBig((*valueBigInt)(big.NewInt(1)))) || IsBigInt(valIntRaw(1)) {
 		t.Error("IsBigInt must accept only *valueBigInt")
 	}
 }
@@ -292,7 +292,7 @@ func TestPublicValuePredicates(t *testing.T) {
 // not apply, because isNullValue/isUndefinedValue are interface ==
 // comparisons against the sentinels and already reject *yieldMarker.
 func TestToPropertyKeyYieldMarker(t *testing.T) {
-	var ym Value = &yieldMarker{}
+	ym := mkYield(&yieldMarker{})
 	if isNullValue(ym) || isUndefinedValue(ym) {
 		t.Error("the sentinel predicates must reject *yieldMarker")
 	}
