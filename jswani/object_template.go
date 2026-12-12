@@ -130,7 +130,7 @@ func (o *templatedObject) getOwnPropStr(p unistring.String) Value {
 		o.ownSet(p, v)
 		return v
 	}
-	return nil
+	return Value{}
 }
 
 func (o *templatedObject) materialiseSymbols() {
@@ -144,7 +144,7 @@ func (o *templatedObject) materialiseSymbols() {
 
 func (o *templatedObject) getOwnPropSym(s *Symbol) Value {
 	if o.symValues == nil && o.tmpl.symProps[s] == nil {
-		return nil
+		return Value{}
 	}
 	o.materialiseSymbols()
 	return o.baseObject.getOwnPropSym(s)
@@ -206,7 +206,7 @@ func (o *templatedObject) hasNoIdxProps() bool {
 func (o *templatedObject) setForeignIdx(name valueInt, val, receiver Value, throw bool) (bool, bool) {
 	if toIdx(name) != math.MaxUint32 && o.hasNoIdxProps() {
 		o.materialiseProto() // _setForeignIdx reads o.prototype directly
-		return o._setForeignIdx(name, nil, val, receiver, throw)
+		return o._setForeignIdx(name, Value{}, val, receiver, throw)
 	}
 	return o.setForeignStr(name.string(), val, receiver, throw)
 }
@@ -283,7 +283,7 @@ func (o *templatedObject) deleteStr(name unistring.String, throw bool) bool {
 		o.materialisePropNames()
 		o._delete(name)
 		if _, exists := o.tmpl.props[name]; exists {
-			o.ownSet(name, nil) // white hole
+			o.ownSet(name, Value{}) // white hole
 		}
 	}
 	return true
@@ -353,7 +353,7 @@ func (r *Runtime) newTemplatedFuncObject(tmpl *objectTemplate, obj *Object, f fu
 }
 
 func (f *templatedFuncObject) source() String {
-	return newStringValue(fmt.Sprintf("function %s() { [native code] }", nilSafe(f.getStr("name", nil)).toString()))
+	return newStringValue(fmt.Sprintf("function %s() { [native code] }", nilSafe(f.getStr("name", Value{})).toString()))
 }
 
 func (f *templatedFuncObject) export(*objectExportCtx) interface{} {

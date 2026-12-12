@@ -26,7 +26,7 @@ func TestEvaluateUnlinkedSourceModule(t *testing.T) {
 			if rt.GetModuleInstance(m) != nil {
 				t.Fatal("failed instantiation registered a module instance")
 			}
-			if got := rt.Get("executed"); got != nil && !IsUndefined(got) {
+			if got := rt.Get("executed"); !got.IsZero() && !IsUndefined(got) {
 				t.Fatal("unlinked body executed")
 			}
 			if again := m.Evaluate(rt); again != p {

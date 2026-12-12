@@ -9,15 +9,15 @@ func (r *Runtime) functionCtor(args []Value, proto *Object, async, generator boo
 	var sb StringBuilder
 	if async {
 		if generator {
-			sb.WriteString(asciiString("(async function* anonymous("))
+			sb.WriteString(strASCII(asciiString("(async function* anonymous(")))
 		} else {
-			sb.WriteString(asciiString("(async function anonymous("))
+			sb.WriteString(strASCII(asciiString("(async function anonymous(")))
 		}
 	} else {
 		if generator {
-			sb.WriteString(asciiString("(function* anonymous("))
+			sb.WriteString(strASCII(asciiString("(function* anonymous(")))
 		} else {
-			sb.WriteString(asciiString("(function anonymous("))
+			sb.WriteString(strASCII(asciiString("(function anonymous(")))
 		}
 	}
 	if len(args) > 1 {
@@ -29,11 +29,11 @@ func (r *Runtime) functionCtor(args []Value, proto *Object, async, generator boo
 			}
 		}
 	}
-	sb.WriteString(asciiString("\n) {\n"))
+	sb.WriteString(strASCII(asciiString("\n) {\n")))
 	if len(args) > 0 {
 		sb.WriteString(args[len(args)-1].toString())
 	}
-	sb.WriteString(asciiString("\n})"))
+	sb.WriteString(strASCII(asciiString("\n})")))
 
 	ret := r.toObject(r.eval(sb.String(), false, false))
 	ret.self.setProto(proto, true)
@@ -59,7 +59,7 @@ func (r *Runtime) functionproto_toString(call FunctionCall) Value {
 		return valStr(f.source())
 	case *proxyObject:
 		if _, ok := f.target.self.(funcObjectImpl); ok {
-			return valStr(asciiString("function () { [native code] }"))
+			return valStr(strASCII(asciiString("function () { [native code] }")))
 		}
 	}
 	panic(r.NewTypeError("Function.prototype.toString requires that 'this' be a Function"))
@@ -80,10 +80,10 @@ func (r *Runtime) createListFromArrayLike(a Value) []Value {
 	if arr := r.checkStdArrayObj(o); arr != nil {
 		return arr.values
 	}
-	l := toLength(o.self.getStr("length", nil))
+	l := toLength(o.self.getStr("length", Value{}))
 	res := make([]Value, 0, l)
 	for k := int64(0); k < l; k++ {
-		res = append(res, nilSafe(o.self.getIdx(valueInt(k), nil)))
+		res = append(res, nilSafe(o.self.getIdx(valueInt(k), Value{})))
 	}
 	return res
 }
@@ -162,7 +162,7 @@ func (r *Runtime) functionproto_bind(call FunctionCall) Value {
 	var l = _positiveZero
 	if obj.self.hasOwnPropertyStr("length") {
 		var li int64
-		lenProp := nilSafe(obj.self.getStr("length", nil))
+		lenProp := nilSafe(obj.self.getStr("length", Value{}))
 		switch kindOf(lenProp) {
 		case kindInt:
 			li = lenProp.ToInteger()
@@ -191,7 +191,7 @@ func (r *Runtime) functionproto_bind(call FunctionCall) Value {
 		l = intToValue(li)
 	}
 lenNotInt:
-	name := obj.self.getStr("name", nil)
+	name := obj.self.getStr("name", Value{})
 	nameStr := stringBound_
 	if s, ok := asString(name); ok {
 		nameStr = nameStr.Concat(s)
@@ -292,7 +292,7 @@ func (r *Runtime) createAsyncFunctionProto(val *Object) objectImpl {
 
 	o._putProp("constructor", valObj(r.getAsyncFunction()), true, false, true)
 
-	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classAsyncFunction)), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classAsyncFunction))), false, false, true))
 
 	return o
 }
@@ -356,7 +356,7 @@ func (r *Runtime) createGeneratorFunctionProto(val *Object) objectImpl {
 
 	o._putProp("constructor", valObj(r.getGeneratorFunction()), false, false, true)
 	o._putProp("prototype", valObj(r.getGeneratorPrototype()), false, false, true)
-	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classGeneratorFunction)), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classGeneratorFunction))), false, false, true))
 
 	return o
 }
@@ -401,7 +401,7 @@ func (r *Runtime) createGeneratorProto(val *Object) objectImpl {
 	o._putProp("return", valObj(r.newNativeFunc(r.builtin_genproto_return, "return", 1)), true, false, true)
 	o._putProp("throw", valObj(r.newNativeFunc(r.builtin_genproto_throw, "throw", 1)), true, false, true)
 
-	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classGenerator)), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classGenerator))), false, false, true))
 
 	return o
 }

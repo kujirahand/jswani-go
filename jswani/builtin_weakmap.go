@@ -236,7 +236,7 @@ func (r *Runtime) builtin_newWeakMap(args []Value, newTarget *Object) *Object {
 	wmo.init()
 	if len(args) > 0 {
 		if arg := args[0]; !isEmptyValue(arg) && !isUndefinedValue(arg) && !isNullValue(arg) {
-			adder := wmo.getStr("set", nil)
+			adder := wmo.getStr("set", Value{})
 			adderFn := toMethod(adder)
 			if adderFn == nil {
 				panic(r.NewTypeError("WeakMap.set in missing"))
@@ -247,15 +247,15 @@ func (r *Runtime) builtin_newWeakMap(args []Value, newTarget *Object) *Object {
 			if identical(adder, valObj(r.global.weakMapAdder)) {
 				iter.iterate(func(item Value) {
 					itemObj := r.toObject(item)
-					k := itemObj.self.getIdx(i0, nil)
-					v := nilSafe(itemObj.self.getIdx(i1, nil))
+					k := itemObj.self.getIdx(i0, Value{})
+					v := nilSafe(itemObj.self.getIdx(i1, Value{}))
 					wmo.m.set(r.weakMapKeyRefs(k), v)
 				})
 			} else {
 				iter.iterate(func(item Value) {
 					itemObj := r.toObject(item)
-					k := itemObj.self.getIdx(i0, nil)
-					v := itemObj.self.getIdx(i1, nil)
+					k := itemObj.self.getIdx(i0, Value{})
+					v := itemObj.self.getIdx(i1, Value{})
 					adderFn(FunctionCall{This: valObj(o), Arguments: []Value{k, v}})
 				})
 			}
@@ -276,7 +276,7 @@ func (r *Runtime) createWeakMapProto(val *Object) objectImpl {
 	o._putProp("getOrInsert", valObj(r.newNativeFunc(r.weakMapProto_getOrInsert, "getOrInsert", 2)), true, false, true)
 	o._putProp("getOrInsertComputed", valObj(r.newNativeFunc(r.weakMapProto_getOrInsertComputed, "getOrInsertComputed", 2)), true, false, true)
 
-	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classWeakMap)), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classWeakMap))), false, false, true))
 
 	return o
 }

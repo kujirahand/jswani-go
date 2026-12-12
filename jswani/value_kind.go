@@ -2,14 +2,13 @@ package jswani
 
 import "math"
 
-// valueKind is the dynamic kind of a Value. It is the abstraction layer for the
-// value-representation migration (issue #37, stage 1): while Value is still an
-// interface, kinds are reported by the kind() method of each implementation.
+// valueKind is the dynamic kind of a Value (issue #37). Value.kind() lives in
+// value_repr.go together with the representation.
 type valueKind uint8
 
 const (
-	// kindEmpty is the zero kind. It is reserved as the sentinel corresponding to
-	// the current nil Value.
+	// kindEmpty is the zero kind: the zero Value (a missing property, an array
+	// hole, "not found").
 	kindEmpty valueKind = iota
 	kindUndefined
 	kindNull
@@ -42,15 +41,11 @@ func (*importedString) kind() valueKind { return kindImported }
 func (*valueProperty) kind() valueKind  { return kindProperty }
 func (valueUnresolved) kind() valueKind { return kindUnresolved }
 
-// kindOf returns the kind of v; a nil Value is kindEmpty.
-func kindOf(v Value) valueKind {
-	if v == nil {
-		return kindEmpty
-	}
-	return v.kind()
-}
+// kindOf returns the kind of v; the zero Value is kindEmpty.
+func kindOf(v Value) valueKind { return v.kind() }
 
-// Constructors. While Value is an interface they reuse the existing normalization.
+// Constructors. valInt and valFloat apply the engine's number normalization
+// (intToValue / floatToValue); the raw constructors in value_repr.go do not.
 
 func valInt(i int64) Value     { return intToValue(i) }
 func valFloat(f float64) Value { return floatToValue(f) }
@@ -62,166 +57,191 @@ func valBool(b bool) Value {
 	return valueFalse
 }
 
-func valStr(s String) Value          { return s }
-func valObj(o *Object) Value         { return o }
-func valSym(s *Symbol) Value         { return s }
-func valBig(b *valueBigInt) Value    { return b }
-func valProp(p *valueProperty) Value { return p }
+func valStr(s String) Value          { return s.Value }
+func valObj(o *Object) Value         { return mkObject(o) }
+func valSym(s *Symbol) Value         { return mkSymbol(s) }
+func valBig(b *valueBigInt) Value    { return mkBigInt(b) }
+func valProp(p *valueProperty) Value { return mkProperty(p) }
 
 // Predicates.
 
-func isEmptyValue(v Value) bool     { return v == nil }
-func isUndefinedValue(v Value) bool { return IsUndefined(v) }
-func isNullValue(v Value) bool      { return IsNull(v) }
-func isNullishValue(v Value) bool   { return IsUndefined(v) || IsNull(v) }
-
-// isNegZeroValue reports whether v is a valueFloat holding -0.
-func isNegZeroValue(v Value) bool {
-	f, ok := v.(valueFloat)
-	return ok && math.Float64bits(float64(f)) == math.Float64bits(math.Copysign(0, -1))
+func isEmptyValue(v Value) bool     { return v.p == nil && v.bits == 0 }
+func isUndefinedValue(v Value) bool { return v.p == anchorOf(kindUndefined) }
+func isNullValue(v Value) bool      { return v.p == anchorOf(kindNull) }
+func isNullishValue(v Value) bool {
+	return isUndefinedValue(v) || isNullValue(v)
 }
 
-// isFloatZeroValue reports whether v is a valueFloat holding +0 or -0. It is
+// isNegZeroValue reports whether v is a float holding -0.
+func isNegZeroValue(v Value) bool {
+	return v.kind() == kindFloat && v.bits == math.Float64bits(math.Copysign(0, -1))
+}
+
+// isFloatZeroValue reports whether v is a float holding +0 or -0. It is
 // exactly what comparing a Value against the _negativeZero sentinel means today
-// (an IEEE comparison after the dynamic-type check), and is deliberately NOT isNegZeroValue: unnormalized
-// valueFloat(+0) values can be produced (e.g. by _inc/_dec on non-int operands
+// (an IEEE comparison after the kind check), and is deliberately NOT isNegZeroValue: unnormalized
+// float +0 values can be produced (e.g. by _inc/_dec on non-int operands
 // and by parseFloat), and the key-normalization call sites rely on catching
 // both signs so that +0 and -0 hash and compare as the same Map/Set key.
 func isFloatZeroValue(v Value) bool {
-	f, ok := v.(valueFloat)
-	return ok && f == 0
+	return v.kind() == kindFloat && math.Float64frombits(v.bits) == 0
 }
 
 // Accessors.
 
 func asObject(v Value) (*Object, bool) {
-	o, ok := v.(*Object)
-	return o, ok
+	if v.kind() != kindObject {
+		return nil, false
+	}
+	return asObjectPtr(v), true
 }
 
 func asInt(v Value) (int64, bool) {
-	i, ok := v.(valueInt)
-	return int64(i), ok
+	if v.p != anchorOf(kindInt) {
+		return 0, false
+	}
+	return int64(v.bits), true
 }
 
 func asFloat(v Value) (float64, bool) {
-	f, ok := v.(valueFloat)
-	return float64(f), ok
+	if v.p != anchorOf(kindFloat) {
+		return 0, false
+	}
+	return math.Float64frombits(v.bits), true
 }
 
-// asString succeeds for any of the four string representations.
+// asString succeeds for any of the four string representations. It is a kind
+// check plus a wrap: it never flattens or re-wraps the payload.
 func asString(v Value) (String, bool) {
-	switch s := v.(type) {
-	case asciiString, unicodeString:
-		return v.toString(), true
-	case *concatString:
-		if s == nil {
-			return nil, false
+	switch v.kind() {
+	case kindASCII, kindUnicode:
+		return String{v}, true
+	case kindConcat, kindImported:
+		if v.p == nil {
+			return String{}, false
 		}
-		return v.toString(), true
-	case *importedString:
-		if s == nil {
-			return nil, false
-		}
-		return v.toString(), true
+		return String{v}, true
 	}
-	return nil, false
+	return String{}, false
 }
 
 func asProp(v Value) (*valueProperty, bool) {
-	p, ok := v.(*valueProperty)
-	return p, ok
+	if v.kind() != kindProperty {
+		return nil, false
+	}
+	return asPropertyPtr(v), true
 }
 
-// asMappedProperty succeeds only for a *mappedProperty. mappedProperty embeds
-// valueProperty, so its kind is kindProperty and kindOf cannot tell it apart
-// from a plain valueProperty; the dynamic type assertion is still required.
+// asMappedProperty succeeds only for a *mappedProperty (kindProperty with the
+// mapped flag).
 func asMappedProperty(v Value) (*mappedProperty, bool) {
-	p, ok := v.(*mappedProperty)
-	return p, ok
+	if !isMappedProperty(v) {
+		return nil, false
+	}
+	return asMappedPropertyPtr(v), true
 }
 
-// asYieldMarker succeeds only for a *yieldMarker. yieldMarker embeds valueNull,
-// so its kind is kindNull and kindOf cannot tell it apart from a plain null;
-// the dynamic type assertion is still required.
+// asYieldMarker succeeds only for a *yieldMarker. A yieldMarker has kind null,
+// so kindOf cannot tell it apart from a plain null.
 func asYieldMarker(v Value) (*yieldMarker, bool) {
-	m, ok := v.(*yieldMarker)
-	return m, ok
+	m := asYieldPtr(v)
+	return m, m != nil
 }
 
 // asBigInt succeeds only for a BigInt value.
 func asBigInt(v Value) (*valueBigInt, bool) {
-	b, ok := v.(*valueBigInt)
-	return b, ok
+	if v.kind() != kindBigInt {
+		return nil, false
+	}
+	return asBigIntPtr(v), true
 }
 
 // asSymbol succeeds only for a Symbol value.
 func asSymbol(v Value) (*Symbol, bool) {
-	s, ok := v.(*Symbol)
-	return s, ok
+	if v.kind() != kindSymbol {
+		return nil, false
+	}
+	return asSymbolPtr(v), true
 }
 
 // asBool succeeds only for a Boolean value and returns its Go bool.
 func asBool(v Value) (bool, bool) {
-	b, ok := v.(valueBool)
-	return bool(b), ok
+	if v.p != anchorOf(kindBool) {
+		return false, false
+	}
+	return v.bits != 0, true
 }
 
-// identical reports representation identity: true only for values that would be
-// bit-identical in the target representation (the tagged struct). It never panics
-// (a plain interface == would for unicodeString, which is a slice).
+// identical reports representation identity: true only for values that are
+// bit-identical in the tagged struct (with the ASCII string exception below).
+// It never panics.
 //
 // Identity per kind:
 //   - Object, Symbol, BigInt, Property, Concat, Imported: pointer identity
 //     (a typed nil pointer is identical to another typed nil of the same kind,
-//     but not to a nil Value).
+//     but not to the zero Value).
 //   - Float: bit identity. NaN is normalized to a single bit pattern, so
 //     ordinary NaNs are identical; -0 and +0 are not.
-//   - Int, Bool, Unresolved: value identity.
+//   - Int, Bool: value identity.
 //   - Undefined, Null: identical by kind alone.
+//   - Unresolved: same referent (r, ref) and same variant.
 //   - Unicode: same data pointer and same length (both empty is identical).
-//   - ASCII: exception — compared by content, because Go strings do not expose
-//     their data pointer without unsafe. This is an approximation for now; in
-//     stage 6 it becomes strict (pointer, length) identity.
+//   - ASCII: same (pointer, length), falling back to a content comparison when
+//     the pointers differ (equal-content strings are identical).
 func identical(a, b Value) bool {
-	if a == nil || b == nil {
-		return a == nil && b == nil
-	}
 	ka := a.kind()
 	if ka != b.kind() {
 		return false
 	}
 	switch ka {
-	case kindUndefined, kindNull:
+	case kindEmpty, kindUndefined, kindNull:
 		return true
-	case kindBool:
-		return a.(valueBool) == b.(valueBool)
-	case kindInt:
-		return a.(valueInt) == b.(valueInt)
-	case kindFloat:
-		// Pure bit comparison. The engine normalizes NaN to the single _NaN in
-		// floatToValue, so ordinary NaNs are bit-identical to each other; a NaN
-		// with a different payload is not bit-identical and is not treated as such.
-		return math.Float64bits(float64(a.(valueFloat))) == math.Float64bits(float64(b.(valueFloat)))
-	case kindObject:
-		return a.(*Object) == b.(*Object)
-	case kindSymbol:
-		return a.(*Symbol) == b.(*Symbol)
-	case kindBigInt:
-		return a.(*valueBigInt) == b.(*valueBigInt)
-	case kindProperty:
-		return a.(*valueProperty) == b.(*valueProperty)
-	case kindConcat:
-		return a.(*concatString) == b.(*concatString)
-	case kindImported:
-		return a.(*importedString) == b.(*importedString)
+	case kindBool, kindInt, kindFloat:
+		return a.bits == b.bits
 	case kindASCII:
-		return a.(asciiString) == b.(asciiString)
-	case kindUnicode:
-		x, y := a.(unicodeString), b.(unicodeString)
-		return len(x) == len(y) && (len(x) == 0 || &x[0] == &y[0])
+		if a.bits != b.bits {
+			return false
+		}
+		return a.p == b.p || asASCIIPayload(a) == asASCIIPayload(b)
 	case kindUnresolved:
-		return a.(valueUnresolved) == b.(valueUnresolved)
+		if a.bits != b.bits {
+			return false
+		}
+		return a.p == b.p || *asUnresolvedPtr(a) == *asUnresolvedPtr(b)
 	}
-	return false
+	// Object, Symbol, BigInt, Property, Concat, Imported, Unicode: same
+	// pointer word (and for Unicode the same length).
+	return a.p == b.p && a.bits == b.bits
+}
+
+// IsZero reports whether v is the zero Value (the pre-flip nil Value: a
+// missing property, an array hole, "not found").
+func (v Value) IsZero() bool { return v.p == nil && v.bits == 0 }
+
+// AsObject returns the *Object held by v, if any.
+func (v Value) AsObject() (*Object, bool) { return asObject(v) }
+
+// AsString returns the String held by v, if any.
+func (v Value) AsString() (String, bool) { return asString(v) }
+
+// Val returns o as a Value.
+func (o *Object) Val() Value { return mkObject(o) }
+
+// mustObject returns v's *Object or panics. It mirrors the pre-flip type
+// assertion `v.(*Object)`, whose panic was the failure behaviour at a few
+// call sites where the assertion itself is the check (stage 3 residuals).
+func mustObject(v Value) *Object {
+	if o, ok := asObject(v); ok {
+		return o
+	}
+	panic("interface conversion: jswani.Value is not an Object")
+}
+
+// mustBigInt returns v's *valueBigInt or panics, mirroring the pre-flip
+// type assertion (see mustObject).
+func mustBigInt(v Value) *valueBigInt {
+	if b, ok := asBigInt(v); ok {
+		return b
+	}
+	panic("interface conversion: jswani.Value is not a BigInt")
 }

@@ -56,14 +56,14 @@ func (s *SourceTextModuleInstance) ExecuteModule(rt *Runtime, res, rej func(inte
 		if err != nil {
 			panic(err)
 		}
-		return nil
+		return Value{}
 	}), rt.ToValue(func(call FunctionCall) Value {
 		v := call.Argument(0)
 		err := rej(rt.vm.exceptionFromValue(v))
 		if err != nil {
 			panic(err)
 		}
-		return nil
+		return Value{}
 	}), nil)
 	return nil, nil
 }
@@ -71,7 +71,7 @@ func (s *SourceTextModuleInstance) ExecuteModule(rt *Runtime, res, rej func(inte
 func (s *SourceTextModuleInstance) GetBindingValue(name string) Value {
 	getter, ok := s.exportGetters[name]
 	if !ok { // let's not panic in case somebody asks for a binding that isn't exported
-		return nil
+		return Value{}
 	}
 	return getter()
 }

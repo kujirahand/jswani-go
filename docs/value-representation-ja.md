@@ -435,3 +435,18 @@ PR を1本入れる。
 - 各ベンチマークで確保がどれだけ減るか（段階6で実測する）
 - 公開 API での新しいメソッドの名前（`IsZero`、`AsObject`、`Val` など）
 - 段階7で `fusedTmpVal` を単純化するかどうか
+
+## 10. 段階6の結果: 反転（実施済み）
+
+#37 に記録したとおり、1つの原子的な PR で実施した。反転は独立にグリーンなステップへ分割できない。すべての途中状態で両方の表現が同時に必要になるためである。段階0〜5で全呼び出し箇所が抽象 API の背後に移されていたので、反転そのものはその API の背後にある定義の差し替えと、旧 interface を直接参照していた箇所（テストを含む）の機械的な翻訳で構成される。
+
+変更内容:
+
+- `Value` は §3 の 2-E 構造体になった: `{unsafe.Pointer, uint64}`（16バイト、比較不可）。`value_repr.go` が構造体、§3 の kind エンコーディング（スカラー種は `kindAnchor` 内を指し、文字列は `len<<8 | kind` を詰め、mapped/member の変種は kind バイトより上のフラグビット）、そして表現のための `unsafe` 使用はこのファイルだけに局所化した。`jswani_reprcheck` ビルドタグと checkptr（`-race` 経由）の両方が通る。
+- `String` は `Value` を埋め込んだ構造体になった。文字列ペイロードへはディスパッチ層（`value_dispatch.go`、`string_dispatch.go`）が `kind()` で切り替えて到達する。
+- 公開 API は §8 のとおり: `Value.IsZero()`、`Value.AsObject()`、`Value.AsString()`、`(*Object).Val()` を追加した。判断 D1（非互換の受け入れ）と D2（2-E）は2026-12-12にメンテナが決定した。
+- 旧 interface の振る舞いが Go 側から観測できた箇所の互換シム: `Runtime.ToValue` はゼロ値の `Value` を `null` に写し（旧 nil interface の振る舞い）、`String` と `*Symbol` を直接受け付ける（どちらも旧 `Value` interface を満たしていた）。Go コンテナ内に格納された `Value`/`String` は reflect のエクスポート経路で Go オブジェクトとしてラップせずそのまま返し、その中の typed-nil の `*Object` は `null` になる。ゼロ値の `Value.String()` は `"<nil>"` を返す（nil interface の旧 `fmt` 出力に一致）。`exceptionFromValue` は `Value` が運ぶエラーオブジェクトから捕捉済みスタックを再び引き継ぎ（モジュール評価はアイドルな vm 上で promise の結果から例外を再構成する）、投げられた `*Symbol` を受け付ける（tc39 ハーネスのマーカー）。
+
+結果（詳細は docs/benchmarks-ja.md）: 合計時間 2761.35 → 2374.33 ms/op（-14.0%）、合計 allocs 14,360,601 → 3,844,207 ops（-73.2%）。悪化したベンチマークはない。Test262 は PASS 39,243 / FAIL 0 を維持。全テスト、`-race`（checkptr）、`-tags jswani_reprcheck` が合格。ミューテーションテスト: 表現層の mutant 8件（文字列長の詰め込み、identical()、undefined アンカー、int ペイロード、kind() のアンカーデコード、ゼロ値の String()、mapped プロパティのフラグ、yield マーカーのアンカー除外）はすべて既存テストで検出された。
+
+残件: 段階7（後片付け。例: `fusedTmpVal` の単純化と本書の移行ノート）と、D1 の API 変更への asagao-browser 側の追従（62ファイル・数百か所と実測済み）。

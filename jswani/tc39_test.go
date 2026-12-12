@@ -328,7 +328,7 @@ func parseTC39File(name string) (*tc39Meta, string, error) {
 }
 
 func (*tc39TestCtx) detachArrayBuffer(call FunctionCall) Value {
-	if obj, ok := call.Argument(0).(*Object); ok {
+	if obj, ok := asObject(call.Argument(0)); ok {
 		if buf, ok := obj.self.(*arrayBufferObject); ok {
 			buf.detach()
 			return _undefined
@@ -475,7 +475,7 @@ func (ctx *tc39TestCtx) runTC39Test(name, src string, meta *tc39Meta, t testing.
 	if err != nil {
 		if meta.Negative.Type == "" {
 			if err, ok := err.(*Exception); ok {
-				if err.Value() == ignorableTestError {
+				if identical(err.Value(), valSym(ignorableTestError)) {
 					t.Skip("Test threw IgnorableTestError")
 				}
 			}
@@ -493,9 +493,9 @@ func (ctx *tc39TestCtx) runTC39Test(name, src string, meta *tc39Meta, t testing.
 
 			switch err := err.(type) {
 			case *Exception:
-				if o, ok := err.Value().(*Object); ok {
-					if c := o.Get("constructor"); c != nil {
-						if c, ok := c.(*Object); ok {
+				if o, ok := asObject(err.Value()); ok {
+					if c := o.Get("constructor"); !c.IsZero() {
+						if c, ok := asObject(c); ok {
 							errType = c.Get("name").String()
 						} else {
 							t.Fatalf("%s: error constructor is not an object (%v)", name, o)
@@ -673,11 +673,11 @@ func (ctx *tc39TestCtx) runTC39Module(name, src string, includes []string, vm *R
 	} else if promise.state == PromiseStatePending {
 		vm.performPromiseThen(promise, vm.ToValue(func(_ FunctionCall) Value {
 			close(asyncError)
-			return nil
+			return Value{}
 		}), vm.ToValue(func(call FunctionCall) Value {
 			asyncError <- vm.vm.exceptionFromValue(call.Argument(0))
 			close(asyncError)
-			return nil
+			return Value{}
 		}), nil)
 	} else {
 		// TODO ?!?!

@@ -53,7 +53,7 @@ var sentinelAllowed = map[string]int{"runtime.go": 2}
 
 // sentinelAllowedLines holds the exact trimmed lines allowed per file.
 var sentinelAllowedLines = map[string][]string{
-	"runtime.go": {"return v == _undefined", "return v == _null"},
+	"runtime.go": {"return isUndefinedValue(v)", "return isNullValue(v)"},
 }
 
 // sentinelSiteOK reports whether a sentinel hit is one of the pinned sites.
@@ -62,15 +62,16 @@ func sentinelSiteOK(file, line string) bool {
 }
 
 // markerAllowed lists the pointer comparisons against yieldEmpty that are
-// deliberately kept: yieldMarker embeds valueNull, so identical() (which is
-// kind based for null) would treat every null value as yieldEmpty. Both sites
-// compare against a *yieldMarker / instruction, not a plain Value. The
+// deliberately kept: a yieldMarker Value is a null-kind Value carrying the
+// *yieldMarker pointer, so identical() (which is kind based for null) would
+// treat every null value as yieldEmpty. Both sites therefore extract the
+// *yieldMarker with asYieldPtr and compare pointers, not plain Values. The
 // allowance is an exact-line pin (see markerSiteOK).
 var markerAllowed = map[string]int{"func.go": 1, "vm.go": 1}
 
 // markerAllowedLines holds the exact trimmed lines allowed per file.
 var markerAllowedLines = map[string][]string{
-	"func.go": {"if res != yieldEmpty {"},
+	"func.go": {"if asYieldPtr(res) != yieldEmpty {"},
 	"vm.go":   {"if y == yieldEmpty {"},
 }
 

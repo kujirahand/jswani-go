@@ -991,7 +991,7 @@ func (r *Runtime) builtin_thrower(call FunctionCall) Value {
 		strict = fn.strict
 	}
 	r.typeErrorResult(strict, "'caller', 'callee', and 'arguments' properties may not be accessed on strict mode functions or the arguments objects for calls to them")
-	return nil
+	return Value{}
 }
 
 func (r *Runtime) eval(srcVal String, direct, strict bool) Value {
@@ -1027,7 +1027,7 @@ func (r *Runtime) eval(srcVal String, direct, strict bool) Value {
 	vm.result = _undefined
 	vm.push(funcObj)
 	vm.sb = vm.sp
-	vm.push(nil) // this
+	vm.push(Value{}) // this
 	ex := vm.runTry()
 	retval := vm.result
 	vm.popCtx()
@@ -1510,7 +1510,7 @@ func (r *Runtime) RunScript(name, src string) (Value, error) {
 	p, err := r.compile(name, src, false, true, nil)
 
 	if err != nil {
-		return nil, err
+		return Value{}, err
 	}
 
 	return r.RunProgram(p)
@@ -1563,12 +1563,12 @@ func (r *Runtime) RunProgram(p *Program) (result Value, err error) {
 		vm.pushCtx()
 		vm.stash = &r.global.stash
 		vm.privEnv = nil
-		vm.newTarget = nil
+		vm.newTarget = Value{}
 		vm.args = 0
 		sp := vm.sp
 		vm.stack.expand(sp + 1)
 		vm.stack[sp] = _undefined // 'callee'
-		vm.stack[sp+1] = nil      // 'this'
+		vm.stack[sp+1] = Value{}      // 'this'
 		vm.sb = sp + 1
 		vm.sp = sp + 2
 	} else {
@@ -1930,15 +1930,26 @@ func (r *Runtime) toValue(i interface{}, origValue reflect.Value) Value {
 	case valueContainer:
 		return i.toValue(r)
 	case Value:
+		if i.IsZero() {
+			// A zero Value is the post-flip equivalent of a nil Value
+			// interface, which the case nil above maps to null.
+			return _null
+		}
 		return i
+	case String:
+		return valStr(i)
+	case *Symbol:
+		// *Symbol implemented the Value interface before the flip and was
+		// caught by case Value; keep ToValue/Set accepting it directly.
+		return valSym(i)
 	case string:
 		if len(i) <= 16 {
 			if u := unistring.Scan(i); u != nil {
-				return valStr(&importedString{s: i, u: u, scanned: true})
+				return valStr(strImported(&importedString{s: i, u: u, scanned: true}))
 			}
-			return valStr(asciiString(i))
+			return valStr(strASCII(asciiString(i)))
 		}
-		return valStr(&importedString{s: i})
+		return valStr(strImported(&importedString{s: i}))
 	case bool:
 		if i {
 			return valueTrue
@@ -2347,7 +2358,7 @@ func (r *Runtime) toReflectValue(v Value, dst reflect.Value, ctx *objectExportCt
 					if field.Anonymous {
 						v = valObj(o)
 					} else {
-						v = o.self.getStr(unistring.NewFromString(name), nil)
+						v = o.self.getStr(unistring.NewFromString(name), Value{})
 					}
 
 					if !isEmptyValue(v) {
@@ -2420,7 +2431,7 @@ func (r *Runtime) wrapJSFunc(fn Callable, typ reflect.Type) func(args []reflect.
 			if numOut > 0 && typ.Out(numOut-1) == reflectTypeError {
 				if ex, ok := err.(*Exception); ok {
 					if exo, ok := asObject(ex.val); ok {
-						if v := exo.self.getStr("value", nil); !isEmptyValue(v) {
+						if v := exo.self.getStr("value", Value{}); !isEmptyValue(v) {
 							if v.ExportType().AssignableTo(reflectTypeError) {
 								err = v.Export().(error)
 							}
@@ -2555,7 +2566,7 @@ func (r *Runtime) Get(name string) Value {
 	if v, exists := r.global.stash.getByName(n, false); exists {
 		return v
 	} else {
-		return r.globalObject.self.getStr(n, nil)
+		return r.globalObject.self.getStr(n, Value{})
 	}
 }
 
@@ -2662,12 +2673,12 @@ func (r *Runtime) runWrapped(f func()) (err error) {
 // IsUndefined returns true if the supplied Value is undefined. Note, it checks against the real undefined, not
 // against the global object's 'undefined' property.
 func IsUndefined(v Value) bool {
-	return v == _undefined
+	return isUndefinedValue(v)
 }
 
 // IsNull returns true if the supplied Value is null.
 func IsNull(v Value) bool {
-	return v == _null
+	return isNullValue(v)
 }
 
 // IsNaN returns true if the supplied value is NaN.
@@ -2766,9 +2777,9 @@ func (r *Runtime) toObject(v Value, args ...interface{}) *Object {
 }
 
 func (r *Runtime) speciesConstructor(o, defaultConstructor *Object) func(args []Value, newTarget *Object) *Object {
-	c := o.self.getStr("constructor", nil)
+	c := o.self.getStr("constructor", Value{})
 	if !isEmptyValue(c) && !isUndefinedValue(c) {
-		c = r.toObject(c).self.getSym(SymSpecies, nil)
+		c = r.toObject(c).self.getSym(SymSpecies, Value{})
 	}
 	if isEmptyValue(c) || isUndefinedValue(c) || isNullValue(c) {
 		c = valObj(defaultConstructor)
@@ -2777,9 +2788,9 @@ func (r *Runtime) speciesConstructor(o, defaultConstructor *Object) func(args []
 }
 
 func (r *Runtime) speciesConstructorObj(o, defaultConstructor *Object) *Object {
-	c := o.self.getStr("constructor", nil)
+	c := o.self.getStr("constructor", Value{})
 	if !isEmptyValue(c) && !isUndefinedValue(c) {
-		c = r.toObject(c).self.getSym(SymSpecies, nil)
+		c = r.toObject(c).self.getSym(SymSpecies, Value{})
 	}
 	if isEmptyValue(c) || isUndefinedValue(c) || isNullValue(c) {
 		return defaultConstructor
@@ -2898,7 +2909,7 @@ func (r *Runtime) wrapIterSeq2(nextFunc reflect.Value) (func(Value) (Value, bool
 func (r *Runtime) newGoIter(next func(Value) (Value, bool), stop func()) *Object {
 	iterObj := r.NewObject()
 	iterObj.self.setOwnStr("next", valObj(r.newIteratorNextFunc(func(functionCall FunctionCall) Value {
-		value, valid := next(nil)
+		value, valid := next(Value{})
 		return r.createIterResultObject(value, !valid)
 	}, 0, func(*Object) func(Value) (Value, bool) {
 		return next
@@ -2989,7 +3000,7 @@ func (r *Runtime) createAsyncFromSyncIterator(syncIter *iteratorRecord) *iterato
 	// IteratorClose with a throw completion: any errors from return() are ignored.
 	closeSync := func() {
 		_ = r.vm.try(func() {
-			if method := toMethod(syncObj.self.getStr("return", nil)); method != nil {
+			if method := toMethod(syncObj.self.getStr("return", Value{})); method != nil {
 				method(FunctionCall{This: valObj(syncObj)})
 			}
 		})
@@ -3035,7 +3046,7 @@ func (r *Runtime) createAsyncFromSyncIterator(syncIter *iteratorRecord) *iterato
 	ret := func(call FunctionCall) Value {
 		pcap := r.newPromiseCapability(r.getPromise())
 		pcap.try(func() {
-			if method := toMethod(syncObj.self.getStr("return", nil)); method != nil {
+			if method := toMethod(syncObj.self.getStr("return", Value{})); method != nil {
 				continuation(toIterResult(method(FunctionCall{This: valObj(syncObj), Arguments: syncArgs(call)})), pcap, false)
 			} else {
 				pcap.resolve(r.createIterResultObject(call.Argument(0), true))
@@ -3046,13 +3057,13 @@ func (r *Runtime) createAsyncFromSyncIterator(syncIter *iteratorRecord) *iterato
 	throw := func(call FunctionCall) Value {
 		pcap := r.newPromiseCapability(r.getPromise())
 		pcap.try(func() {
-			if method := toMethod(syncObj.self.getStr("throw", nil)); method != nil {
+			if method := toMethod(syncObj.self.getStr("throw", Value{})); method != nil {
 				continuation(toIterResult(method(FunctionCall{This: valObj(syncObj), Arguments: syncArgs(call)})), pcap, true)
 				return
 			}
 			// The caller is not going to close the sync iterator, so do it here. An error from return() takes
 			// precedence over the TypeError.
-			if method := toMethod(syncObj.self.getStr("return", nil)); method != nil {
+			if method := toMethod(syncObj.self.getStr("return", Value{})); method != nil {
 				toIterResult(method(FunctionCall{This: valObj(syncObj)}))
 			}
 			panic(r.NewTypeError("The iterator does not provide a 'throw' method"))
@@ -3067,11 +3078,11 @@ func (r *Runtime) createAsyncFromSyncIterator(syncIter *iteratorRecord) *iterato
 }
 
 func iteratorComplete(iterResult *Object) bool {
-	return nilSafe(iterResult.self.getStr("done", nil)).ToBoolean()
+	return nilSafe(iterResult.self.getStr("done", Value{})).ToBoolean()
 }
 
 func iteratorValue(iterResult *Object) Value {
-	return nilSafe(iterResult.self.getStr("value", nil))
+	return nilSafe(iterResult.self.getStr("value", Value{}))
 }
 
 func (ir *iteratorRecord) iterate(step func(Value)) {
@@ -3102,7 +3113,7 @@ func (ir *iteratorRecord) step() (value Value, ex *Exception) {
 		var valid bool
 		value, valid = ir.stepValue()
 		if !valid {
-			value = nil
+			value = Value{}
 			ir.close()
 		}
 	})
@@ -3113,7 +3124,7 @@ func (ir *iteratorRecord) returnIter() {
 	if ir.iterator == nil {
 		return
 	}
-	retMethod := toMethod(ir.iterator.self.getStr("return", nil))
+	retMethod := toMethod(ir.iterator.self.getStr("return", Value{}))
 	if retMethod != nil {
 		ir.iterator.runtime.toObject(retMethod(FunctionCall{This: valObj(ir.iterator)}))
 	}
@@ -3221,7 +3232,7 @@ func isArray(object *Object) bool {
 
 func isRegexp(v Value) bool {
 	if o, ok := asObject(v); ok {
-		matcher := o.self.getSym(SymMatch, nil)
+		matcher := o.self.getSym(SymMatch, Value{})
 		if !isEmptyValue(matcher) && !isUndefinedValue(matcher) {
 			return matcher.ToBoolean()
 		}
@@ -3302,7 +3313,7 @@ func (r *Runtime) callJobCallback(job *jobCallback, this Value, args ...Value) V
 
 func (r *Runtime) invoke(v Value, p unistring.String, args ...Value) Value {
 	o := v.ToObject(r)
-	return r.toCallable(o.self.getStr(p, nil))(FunctionCall{This: v, Arguments: args})
+	return r.toCallable(o.self.getStr(p, Value{}))(FunctionCall{This: v, Arguments: args})
 }
 
 func (r *Runtime) iterableToList(iterable Value, method func(FunctionCall) Value) []Value {
@@ -3561,7 +3572,7 @@ func (r *Runtime) getPrototypeFromCtor(newTarget, defCtor, defProto *Object) *Ob
 	if newTarget == defCtor {
 		return defProto
 	}
-	proto := newTarget.self.getStr("prototype", nil)
+	proto := newTarget.self.getStr("prototype", Value{})
 	if obj, ok := asObject(proto); ok {
 		return obj
 	}

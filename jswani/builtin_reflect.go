@@ -124,7 +124,7 @@ func (r *Runtime) createReflect(val *Object) objectImpl {
 	o._putProp("set", valObj(r.newNativeFunc(r.builtin_reflect_set, "set", 3)), true, false, true)
 	o._putProp("setPrototypeOf", valObj(r.newNativeFunc(r.builtin_reflect_setPrototypeOf, "setPrototypeOf", 2)), true, false, true)
 
-	o._putSym(SymToStringTag, valueProp(valStr(asciiString("Reflect")), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString("Reflect"))), false, false, true))
 
 	return o
 }

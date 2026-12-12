@@ -172,21 +172,21 @@ func TestRegexpReplaceGlobal(t *testing.T) {
 	"QBZPbage\ny_cynprubyqre".replace(/^\s*|\s*$/g, '')
 	`
 
-	testScript(SCRIPT, asciiString("QBZPbage\ny_cynprubyqre"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("QBZPbage\ny_cynprubyqre"))), t)
 }
 
 func TestRegexpNumCaptures(t *testing.T) {
 	const SCRIPT = `
 	"Fubpxjnir Synfu 9.0  e115".replace(/([a-zA-Z]|\s)+/, '')
 	`
-	testScript(SCRIPT, asciiString("9.0  e115"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("9.0  e115"))), t)
 }
 
 func TestRegexpNumCaptures1(t *testing.T) {
 	const SCRIPT = `
 	"Fubpxjnir Sy\tfu 9.0  e115".replace(/^.*\s+(\S+\s+\S+$)/, '')
 	`
-	testScript(SCRIPT, asciiString(""), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString(""))), t)
 }
 
 func TestRegexpSInClass(t *testing.T) {
@@ -206,7 +206,7 @@ func TestRegexpDashAfterClassEscape(t *testing.T) {
 	toCamelCase("Foo bar-baz_qux");
 	`
 
-	testScript(SCRIPT, asciiString("fooBarBazQux"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("fooBarBazQux"))), t)
 }
 
 func TestRegexpDashNextToClassEscape(t *testing.T) {
@@ -251,7 +251,7 @@ func TestRegexpSplitWithBackRef(t *testing.T) {
 	"a++b+-c".split(/([+-])\1/).join(" $$ ")
 	`
 
-	testScript(SCRIPT, asciiString("a $$ + $$ b+-c"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("a $$ + $$ b+-c"))), t)
 }
 
 func TestEscapeNonASCII(t *testing.T) {
@@ -363,22 +363,22 @@ func TestConvertRegexpToUtf16(t *testing.T) {
 }
 
 func TestEscapeInvalidUtf16(t *testing.T) {
-	if s := escapeInvalidUtf16(asciiString("test")); s != "test" {
+	if s := escapeInvalidUtf16(strASCII(asciiString("test"))); s != "test" {
 		t.Fatal(s)
 	}
 	if s := escapeInvalidUtf16(newStringValue("test\U00010000")); s != "test\U00010000" {
 		t.Fatal(s)
 	}
-	if s := escapeInvalidUtf16(unicodeStringFromRunes([]rune{'t', 0xD800})); s != "t\\ud800" {
+	if s := escapeInvalidUtf16(strUnicode(unicodeStringFromRunes([]rune{'t', 0xD800}))); s != "t\\ud800" {
 		t.Fatal(s)
 	}
-	if s := escapeInvalidUtf16(unicodeStringFromRunes([]rune{'t', 0xD800, 'p'})); s != "t\\ud800p" {
+	if s := escapeInvalidUtf16(strUnicode(unicodeStringFromRunes([]rune{'t', 0xD800, 'p'}))); s != "t\\ud800p" {
 		t.Fatal(s)
 	}
-	if s := escapeInvalidUtf16(unicodeStringFromRunes([]rune{0xD800, 'p'})); s != "\\ud800p" {
+	if s := escapeInvalidUtf16(strUnicode(unicodeStringFromRunes([]rune{0xD800, 'p'}))); s != "\\ud800p" {
 		t.Fatal(s)
 	}
-	if s := escapeInvalidUtf16(unicodeStringFromRunes([]rune{'t', '\\', 0xD800, 'p'})); s != `t\\\ud800p` {
+	if s := escapeInvalidUtf16(strUnicode(unicodeStringFromRunes([]rune{'t', '\\', 0xD800, 'p'}))); s != `t\\\ud800p` {
 		t.Fatal(s)
 	}
 }
@@ -444,14 +444,14 @@ func TestRegexpToString(t *testing.T) {
 	source: 'foo',
     flags: 'bar'});
 	`
-	testScript(SCRIPT, asciiString("/foo/bar"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("/foo/bar"))), t)
 }
 
 func TestRegexpEscapeSource(t *testing.T) {
 	const SCRIPT = `
 	/href="(.+?)(\/.*\/\S+?)\/"/.source;
 	`
-	testScript(SCRIPT, asciiString(`href="(.+?)(\/.*\/\S+?)\/"`), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString(`href="(.+?)(\/.*\/\S+?)\/"`))), t)
 }
 
 func TestRegexpConsecutiveMatchCache(t *testing.T) {
@@ -1229,7 +1229,7 @@ func BenchmarkRegexpSingleExec(b *testing.B) {
 		b.ResetTimer()
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
-			_, err := exec(r, arg)
+			_, err := exec(valObj(r), arg)
 			if err != nil {
 				b.Fatal(err)
 			}

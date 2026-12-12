@@ -52,9 +52,11 @@ func (r *Runtime) builtinJSON_decodeToken(d *json.Decoder, tok json.Token) (Valu
 	case json.Delim:
 		switch tok {
 		case '{':
-			return r.builtinJSON_decodeObject(d)
+			o, err := r.builtinJSON_decodeObject(d)
+			return valObj(o), err
 		case '[':
-			return r.builtinJSON_decodeArray(d)
+			o, err := r.builtinJSON_decodeArray(d)
+			return valObj(o), err
 		}
 	case nil:
 		return _null, nil
@@ -68,13 +70,13 @@ func (r *Runtime) builtinJSON_decodeToken(d *json.Decoder, tok json.Token) (Valu
 		}
 		return valueFalse, nil
 	}
-	return nil, fmt.Errorf("Unexpected token (%T): %v", tok, tok)
+	return Value{}, fmt.Errorf("Unexpected token (%T): %v", tok, tok)
 }
 
 func (r *Runtime) builtinJSON_decodeValue(d *json.Decoder) (Value, error) {
 	tok, err := d.Token()
 	if err != nil {
-		return nil, err
+		return Value{}, err
 	}
 	return r.builtinJSON_decodeToken(d, tok)
 }
@@ -138,18 +140,18 @@ func (r *Runtime) builtinJSON_decodeArray(d *json.Decoder) (*Object, error) {
 }
 
 func (r *Runtime) builtinJSON_reviveWalk(reviver func(FunctionCall) Value, holder *Object, name Value) Value {
-	value := nilSafe(holder.get(name, nil))
+	value := nilSafe(holder.get(name, Value{}))
 
 	if object, ok := asObject(value); ok {
 		if isArray(object) {
-			length := toLength(object.self.getStr("length", nil))
+			length := toLength(object.self.getStr("length", Value{}))
 			for index := int64(0); index < length; index++ {
 				name := asciiString(strconv.FormatInt(index, 10))
-				value := r.builtinJSON_reviveWalk(reviver, object, valStr(name))
+				value := r.builtinJSON_reviveWalk(reviver, object, valStr(strASCII(name)))
 				if isUndefinedValue(value) {
-					object.delete(valStr(name), false)
+					object.delete(valStr(strASCII(name)), false)
 				} else {
-					createDataProperty(object, valStr(name), value)
+					createDataProperty(object, valStr(strASCII(name)), value)
 				}
 			}
 		} else {
@@ -188,13 +190,13 @@ func (r *Runtime) builtinJSON_stringify(call FunctionCall) Value {
 	replacer, _ := asObject(call.Argument(1))
 	if replacer != nil {
 		if isArray(replacer) {
-			length := toLength(replacer.self.getStr("length", nil))
+			length := toLength(replacer.self.getStr("length", Value{}))
 			seen := map[string]bool{}
 			propertyList := make([]Value, length)
 			length = 0
 			for index := range propertyList {
 				var name string
-				value := replacer.self.getIdx(valueInt(int64(index)), nil)
+				value := replacer.self.getIdx(valueInt(int64(index)), Value{})
 				switch kindOf(value) {
 				case kindFloat, kindInt, kindASCII, kindUnicode, kindConcat, kindImported:
 					name = value.String()
@@ -263,11 +265,11 @@ func (r *Runtime) builtinJSON_stringify(call FunctionCall) Value {
 
 	if ctx.do(call.Argument(0)) {
 		if ctx.allAscii {
-			return valStr(asciiString(ctx.buf.String()))
+			return valStr(strASCII(asciiString(ctx.buf.String())))
 		} else {
-			return valStr(&importedString{
+			return valStr(strImported(&importedString{
 				s: ctx.buf.String(),
-			})
+			}))
 		}
 	}
 	return _undefined
@@ -280,7 +282,7 @@ func (ctx *_builtinJSON_stringifyContext) do(v Value) bool {
 }
 
 func (ctx *_builtinJSON_stringifyContext) str(key Value, holder *Object) bool {
-	value := nilSafe(holder.get(key, nil))
+	value := nilSafe(holder.get(key, Value{}))
 
 	switch kindOf(value) {
 	case kindObject, kindBigInt:
@@ -343,36 +345,37 @@ func (ctx *_builtinJSON_stringifyContext) str(key Value, holder *Object) bool {
 		}
 	}
 
-	// Stage 3 (issue #37) residual: this switch deliberately keeps the type
-	// switch form. The kindOf + asString form measured +75,009 allocs/op on
-	// the JSON benchmark: asString returns a String interface value through a
-	// non-inlined function boundary, which boxes every string value on the
-	// heap, while the type switch keeps it stack-local. Revisit at stage 6,
-	// when String becomes a struct sharing the Value representation.
-	switch value1 := value.(type) {
-	case valueBool:
-		if value1 {
+	// Stage 6 (issue #37): the stage-3 residual type switch is now a kind
+	// switch. With String a struct sharing the Value representation, the
+	// kindOf + asString form no longer boxes (the +75,009 allocs/op measured
+	// at stage 3 came from returning a String interface across a function
+	// boundary).
+	switch value.kind() {
+	case kindBool:
+		if asBoolRaw(value) {
 			ctx.buf.WriteString("true")
 		} else {
 			ctx.buf.WriteString("false")
 		}
-	case String:
-		ctx.quote(value1)
-	case valueInt:
+	case kindASCII, kindUnicode, kindConcat, kindImported:
+		s, _ := asString(value)
+		ctx.quote(s)
+	case kindInt:
 		ctx.buf.WriteString(value.String())
-	case valueFloat:
-		if !math.IsNaN(float64(value1)) && !math.IsInf(float64(value1), 0) {
+	case kindFloat:
+		if f := asFloatRaw(value); !math.IsNaN(f) && !math.IsInf(f, 0) {
 			ctx.buf.WriteString(value.String())
 		} else {
 			ctx.buf.WriteString("null")
 		}
-	case valueNull:
+	case kindNull:
 		ctx.buf.WriteString("null")
-	case *valueBigInt:
+	case kindBigInt:
 		ctx.r.typeErrorResult(true, "Do not know how to serialize a BigInt")
-	case *Object:
+	case kindObject:
+		value1 := asObjectPtr(value)
 		if value1.self.className() == classRawJSON {
-			ctx.buf.WriteString(value1.self.getStr("rawJSON", nil).String())
+			ctx.buf.WriteString(value1.self.getStr("rawJSON", Value{}).String())
 			return true
 		}
 		for _, object := range ctx.stack {
@@ -403,7 +406,7 @@ func (ctx *_builtinJSON_stringifyContext) ja(array *Object) {
 		stepback = ctx.indent
 		ctx.indent += ctx.gap
 	}
-	length := toLength(array.self.getStr("length", nil))
+	length := toLength(array.self.getStr("length", Value{}))
 	if length == 0 {
 		ctx.indent = stepback
 		ctx.buf.WriteString("[]")
@@ -421,7 +424,7 @@ func (ctx *_builtinJSON_stringifyContext) ja(array *Object) {
 	}
 
 	for i := int64(0); i < length; i++ {
-		if !ctx.str(valStr(asciiString(strconv.FormatInt(i, 10))), array) {
+		if !ctx.str(valStr(strASCII(asciiString(strconv.FormatInt(i, 10)))), array) {
 			ctx.buf.WriteString("null")
 		}
 		if i < length-1 {
@@ -595,7 +598,7 @@ func (r *Runtime) getJSON() *Object {
 		JSON._putProp("stringify", valObj(r.newNativeFunc(r.builtinJSON_stringify, "stringify", 3)), true, false, true)
 		JSON._putProp("rawJSON", valObj(r.newNativeFunc(r.builtinJSON_rawJSON, "rawJSON", 1)), true, false, true)
 		JSON._putProp("isRawJSON", valObj(r.newNativeFunc(r.builtinJSON_isRawJSON, "isRawJSON", 1)), true, false, true)
-		JSON._putSym(SymToStringTag, valueProp(valStr(asciiString(classJSON)), false, false, true))
+		JSON._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classJSON))), false, false, true))
 	}
 	return ret
 }

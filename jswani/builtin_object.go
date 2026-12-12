@@ -116,10 +116,10 @@ func (r *Runtime) toValueProp(v Value) *valueProperty {
 		return nil
 	}
 	obj := r.toObject(v)
-	getter := obj.self.getStr("get", nil)
-	setter := obj.self.getStr("set", nil)
-	writable := obj.self.getStr("writable", nil)
-	value := obj.self.getStr("value", nil)
+	getter := obj.self.getStr("get", Value{})
+	setter := obj.self.getStr("set", Value{})
+	writable := obj.self.getStr("writable", Value{})
+	value := obj.self.getStr("value", Value{})
 	if (!isEmptyValue(getter) || !isEmptyValue(setter)) && (!isEmptyValue(value) || !isEmptyValue(writable)) {
 		r.typeErrorResult(true, "Invalid property descriptor. Cannot both specify accessors and a value or writable attribute")
 	}
@@ -128,10 +128,10 @@ func (r *Runtime) toValueProp(v Value) *valueProperty {
 	if !isEmptyValue(writable) && writable.ToBoolean() {
 		ret.writable = true
 	}
-	if e := obj.self.getStr("enumerable", nil); !isEmptyValue(e) && e.ToBoolean() {
+	if e := obj.self.getStr("enumerable", Value{}); !isEmptyValue(e) && e.ToBoolean() {
 		ret.enumerable = true
 	}
-	if c := obj.self.getStr("configurable", nil); !isEmptyValue(c) && c.ToBoolean() {
+	if c := obj.self.getStr("configurable", Value{}); !isEmptyValue(c) && c.ToBoolean() {
 		ret.configurable = true
 	}
 	ret.value = value
@@ -166,20 +166,20 @@ func (r *Runtime) toPropertyDescriptor(v Value) (ret PropertyDescriptor) {
 		// Save the original descriptor for reference
 		ret.jsDescriptor = o
 
-		ret.Value = descr.getStr("value", nil)
+		ret.Value = descr.getStr("value", Value{})
 
-		if p := descr.getStr("writable", nil); !isEmptyValue(p) {
+		if p := descr.getStr("writable", Value{}); !isEmptyValue(p) {
 			ret.Writable = ToFlag(p.ToBoolean())
 		}
-		if p := descr.getStr("enumerable", nil); !isEmptyValue(p) {
+		if p := descr.getStr("enumerable", Value{}); !isEmptyValue(p) {
 			ret.Enumerable = ToFlag(p.ToBoolean())
 		}
-		if p := descr.getStr("configurable", nil); !isEmptyValue(p) {
+		if p := descr.getStr("configurable", Value{}); !isEmptyValue(p) {
 			ret.Configurable = ToFlag(p.ToBoolean())
 		}
 
-		ret.Getter = descr.getStr("get", nil)
-		ret.Setter = descr.getStr("set", nil)
+		ret.Getter = descr.getStr("get", Value{})
+		ret.Setter = descr.getStr("set", Value{})
 
 		if !isEmptyValue(ret.Getter) && !isUndefinedValue(ret.Getter) {
 			if _, ok := r.toObject(ret.Getter).self.assertCallable(); !ok {
@@ -467,7 +467,7 @@ func (r *Runtime) objectproto_toString(call FunctionCall) Value {
 		} else {
 			clsName = obj.self.className()
 		}
-		if tag := obj.self.getSym(SymToStringTag, nil); !isEmptyValue(tag) {
+		if tag := obj.self.getSym(SymToStringTag, Value{}); !isEmptyValue(tag) {
 			if str, ok := asString(tag); ok {
 				clsName = str.String()
 			}
@@ -626,8 +626,8 @@ func (r *Runtime) object_fromEntries(call FunctionCall) Value {
 		i1 := valueInt(1)
 
 		itemObj := r.toObject(nextValue)
-		k := nilSafe(itemObj.self.getIdx(i0, nil))
-		v := nilSafe(itemObj.self.getIdx(i1, nil))
+		k := nilSafe(itemObj.self.getIdx(i0, Value{}))
+		v := nilSafe(itemObj.self.getIdx(i1, Value{}))
 		key := toPropertyKey(k)
 
 		createDataPropertyOrThrow(result, key, v)
@@ -697,7 +697,7 @@ func createObjectTemplate() *objectTemplate {
 	}
 
 	t.putStr("length", func(r *Runtime) Value { return valueProp(intToValue(1), false, false, true) })
-	t.putStr("name", func(r *Runtime) Value { return valueProp(valStr(asciiString("Object")), false, false, true) })
+	t.putStr("name", func(r *Runtime) Value { return valueProp(valStr(strASCII(asciiString("Object"))), false, false, true) })
 
 	t.putStr("prototype", func(r *Runtime) Value { return valueProp(valObj(r.global.ObjectPrototype), false, false, false) })
 

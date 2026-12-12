@@ -487,7 +487,7 @@ func createMathTemplate() *objectTemplate {
 		return valueProp(valFloat(float64(valueFloat(math.Sqrt2))), false, false, false)
 	})
 
-	t.putSym(SymToStringTag, func(r *Runtime) Value { return valueProp(valStr(asciiString(classMath)), false, false, true) })
+	t.putSym(SymToStringTag, func(r *Runtime) Value { return valueProp(valStr(strASCII(asciiString(classMath))), false, false, true) })
 
 	t.putStr("abs", func(r *Runtime) Value { return r.methodProp(r.math_abs, "abs", 1) })
 	t.putStr("acos", func(r *Runtime) Value { return r.methodProp(r.math_acos, "acos", 1) })

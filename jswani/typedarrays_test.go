@@ -23,8 +23,8 @@ func TestUint16ArrayObject(t *testing.T) {
 		buf.data[3] = 0xFE
 	}
 	a := vm.newUint16ArrayObject(buf, 1, 1, nil)
-	v := a.getIdx(valueInt(0), nil)
-	if v != valueInt(0xCAFE) {
+	v := a.getIdx(valueInt(0), Value{})
+	if !identical(v, valIntRaw(0xCAFE)) {
 		t.Fatalf("v: %v", v)
 	}
 }
@@ -1006,11 +1006,11 @@ func TestBase64HexWithoutUint8Array(t *testing.T) {
 var uint8ArrayBenchSizes = []int{16, 1 << 10, 64 << 10, 1 << 20}
 
 func hexInput(decodedLen int) String {
-	return asciiString(strings.Repeat("a7", decodedLen))
+	return strASCII(asciiString(strings.Repeat("a7", decodedLen)))
 }
 
 func base64Input(decodedLen int) String {
-	return asciiString(stdbase64.StdEncoding.EncodeToString([]byte(strings.Repeat("a", decodedLen))))
+	return strASCII(asciiString(stdbase64.StdEncoding.EncodeToString([]byte(strings.Repeat("a", decodedLen)))))
 }
 
 func TestTypedArrayExportEmptyViewAtBufferEnd(t *testing.T) {
@@ -1106,7 +1106,7 @@ func BenchmarkUint8ArrayTo(b *testing.B) {
 			for _, size := range uint8ArrayBenchSizes {
 				b.Run(fmt.Sprintf("size=%d", size), func(b *testing.B) {
 					call := FunctionCall{
-						This: r.newTypedArrayWithData(bytes.Repeat([]byte{0xa7}, size), r.getUint8Array(), r.newUint8ArrayObject, nil).val,
+						This: valObj(r.newTypedArrayWithData(bytes.Repeat([]byte{0xa7}, size), r.getUint8Array(), r.newUint8ArrayObject, nil).val),
 					}
 					b.ReportAllocs()
 					b.SetBytes(int64(size))
@@ -1135,7 +1135,7 @@ func BenchmarkUint8ArrayFrom(b *testing.B) {
 				b.Run(fmt.Sprintf("size=%d", size), func(b *testing.B) {
 					in := decoder.input(size)
 					call := FunctionCall{
-						Arguments: []Value{in},
+						Arguments: []Value{valStr(in)},
 					}
 					b.ReportAllocs()
 					b.SetBytes(int64(size))
@@ -1165,11 +1165,11 @@ func BenchmarkUint8ArraySetFrom(b *testing.B) {
 				b.Run(fmt.Sprintf("size=%d", size), func(b *testing.B) {
 					in := decoder.input(size)
 					call := FunctionCall{
-						Arguments: []Value{in},
+						Arguments: []Value{valStr(in)},
 					}
 					// the receiver must be large enough to hold the whole input,
 					// otherwise the decoding stops at its length
-					call.This = r.newTypedArrayWithData(make([]byte, size), r.getUint8Array(), r.newUint8ArrayObject, nil).val
+					call.This = valObj(r.newTypedArrayWithData(make([]byte, size), r.getUint8Array(), r.newUint8ArrayObject, nil).val)
 					b.ReportAllocs()
 					b.SetBytes(int64(size))
 					for b.Loop() {

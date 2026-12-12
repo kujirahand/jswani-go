@@ -132,7 +132,7 @@ func TestNotSourceModulesBigTest(t *testing.T) {
 		err := promise.Result().Export().(error)
 		t.Fatalf("got error %s", err)
 	}
-	if s := vm.GlobalObject().Get("s"); s == nil || !s.ToBoolean() {
+	if s := vm.GlobalObject().Get("s"); s.IsZero() || !s.ToBoolean() {
 		t.Fatalf("test didn't run till the end")
 	}
 }
@@ -228,7 +228,7 @@ func TestNotSourceModulesBigTestDynamicImport(t *testing.T) {
 	}
 	const timeout = time.Millisecond * 1000
 	for {
-		if s := vm.GlobalObject().Get("s"); s != nil {
+		if s := vm.GlobalObject().Get("s"); !s.IsZero() {
 			if !s.ToBoolean() {
 				t.Fatal("s has wrong value false")
 			}
@@ -282,7 +282,7 @@ func (si *simpleModuleInstanceImpl) GetBindingValue(exportName string) jswani.Va
 	if exportName == "coolStuff" {
 		return si.rt.ToValue(5)
 	}
-	return nil
+	return jswani.Value{}
 }
 
 // START of cyclic module implementation

@@ -23,7 +23,7 @@ func TestExpandInternalExactLength(t *testing.T) {
 		t.Fatalf("len(values) = %d, want 10", len(a.values))
 	}
 	for i := 3; i < 10; i++ {
-		if a.values[i] != nil {
+		if !a.values[i].IsZero() {
 			t.Fatalf("values[%d] = %v, want nil hole", i, a.values[i])
 		}
 	}
@@ -35,7 +35,7 @@ func TestExpandInternalExactLength(t *testing.T) {
 		if len(a.values) != int(idx)+1 {
 			t.Fatalf("after expand(%d): len(values) = %d", idx, len(a.values))
 		}
-		a.values[idx] = valueInt(idx)
+		a.values[idx] = valIntRaw(int64(idx))
 		a.objCount++
 	}
 }

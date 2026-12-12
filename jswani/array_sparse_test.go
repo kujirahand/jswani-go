@@ -49,7 +49,7 @@ func TestSparseArraySwitch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := vm.Get("a").(*Object)
+	a := mustObject(vm.Get("a"))
 	if _, ok := a.self.(*sparseArrayObject); !ok {
 		t.Fatal("1: array is not sparse")
 	}
@@ -262,7 +262,7 @@ func TestSparseArrayExportToSlice(t *testing.T) {
 		t.Fatal(err)
 	}
 	var exp []int
-	err = vm.ExportTo(arr, &exp)
+	err = vm.ExportTo(valObj(arr), &exp)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +294,7 @@ func TestSparseArrayExportToSliceInheritedHoles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := vm.Get("a").(*Object)
+	a := mustObject(vm.Get("a"))
 	if _, ok := a.self.(*sparseArrayObject); !ok {
 		t.Fatal("array is not sparse")
 	}
@@ -302,7 +302,7 @@ func TestSparseArrayExportToSliceInheritedHoles(t *testing.T) {
 	// ExportTo must resolve holes through the prototype chain, matching
 	// the default Array Iterator and Export().
 	var exp []string
-	err = vm.ExportTo(a, &exp)
+	err = vm.ExportTo(valObj(a), &exp)
 	if err != nil {
 		t.Fatal(err)
 	}

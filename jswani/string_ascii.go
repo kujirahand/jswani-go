@@ -213,11 +213,11 @@ func trimmedToInteger(ss string) int64 {
 }
 
 func (s asciiString) toString() String {
-	return s
+	return strASCII(s)
 }
 
 func (s asciiString) ToString() Value {
-	return valStr(s)
+	return valStr(strASCII(s))
 }
 
 func (s asciiString) String() string {
@@ -284,7 +284,7 @@ func (s asciiString) ToNumber() Value {
 }
 
 func (s asciiString) ToObject(r *Runtime) *Object {
-	return r._newString(s, r.getStringPrototype())
+	return r._newString(strASCII(s), r.getStringPrototype())
 }
 
 func (s asciiString) SameAs(other Value) bool {
@@ -338,22 +338,23 @@ func (s asciiString) StrictEquals(other Value) bool {
 	// importedString's unscanned raw string, a concatString's flatten)
 	// that the stage-1 accessors do not expose; it belongs to the
 	// representation implementation itself, like value.go.
-	switch o := other.(type) {
-	case asciiString:
-		return s == o
-	case *importedString:
+	switch other.kind() {
+	case kindASCII:
+		return s == asASCIIPayload(other)
+	case kindImported:
+		o := asImportedPtr(other)
 		if o.u == nil {
 			return string(s) == o.s
 		}
-	case *concatString:
-		return s.StrictEquals(valStr(o.flatten()))
+	case kindConcat:
+		return s.StrictEquals(valStr(asConcatPtr(other).flatten()))
 	}
 	return false
 }
 
 func (s asciiString) baseObject(r *Runtime) *Object {
 	ss := r.getStringSingleton()
-	ss.value = s
+	ss.value = strASCII(s)
 	ss.setLength()
 	return ss.val
 }
@@ -374,17 +375,19 @@ func (s asciiString) Length() int {
 }
 
 func (s asciiString) Concat(other String) String {
-	switch o := other.(type) {
-	case asciiString:
+	switch other.kind() {
+	case kindASCII:
+		o := asASCIIPayload(other.Value)
 		totalLen := len(s) + len(o)
 		if totalLen > concatThreshold {
-			return &concatString{left: s, right: o, length: totalLen}
+			return strConcat(&concatString{left: strASCII(s), right: strASCII(o), length: totalLen})
 		}
-		return s + o
-	case unicodeString:
+		return strASCII(s + o)
+	case kindUnicode:
+		o := asUnicodePayload(other.Value)
 		totalLen := len(s) + o.Length()
 		if totalLen > concatThreshold {
-			return &concatString{left: s, right: o, length: totalLen}
+			return strConcat(&concatString{left: strASCII(s), right: strUnicode(o), length: totalLen})
 		}
 		b := make([]uint16, len(s)+len(o))
 		b[0] = unistring.BOM
@@ -392,13 +395,14 @@ func (s asciiString) Concat(other String) String {
 			b[i+1] = uint16(s[i])
 		}
 		copy(b[len(s)+1:], o[1:])
-		return unicodeString(b)
-	case *importedString:
+		return strUnicode(unicodeString(b))
+	case kindImported:
+		o := asImportedPtr(other.Value)
 		o.ensureScanned()
 		if o.u != nil {
 			totalLen := len(s) + o.u.Length()
 			if totalLen > concatThreshold {
-				return &concatString{left: s, right: o.u, length: totalLen}
+				return strConcat(&concatString{left: strASCII(s), right: strUnicode(o.u), length: totalLen})
 			}
 			b := make([]uint16, len(s)+len(o.u))
 			b[0] = unistring.BOM
@@ -406,22 +410,23 @@ func (s asciiString) Concat(other String) String {
 				b[i+1] = uint16(s[i])
 			}
 			copy(b[len(s)+1:], o.u[1:])
-			return unicodeString(b)
+			return strUnicode(unicodeString(b))
 		}
 		totalLen := len(s) + len(o.s)
 		if totalLen > concatThreshold {
-			return &concatString{left: s, right: asciiString(o.s), length: totalLen}
+			return strConcat(&concatString{left: strASCII(s), right: strASCII(asciiString(o.s)), length: totalLen})
 		}
-		return s + asciiString(o.s)
-	case *concatString:
-		return &concatString{left: s, right: o, length: len(s) + o.length}
+		return strASCII(s + asciiString(o.s))
+	case kindConcat:
+		o := asConcatPtr(other.Value)
+		return strConcat(&concatString{left: strASCII(s), right: strConcat(o), length: len(s) + o.length})
 	default:
 		panic(unknownStringTypeErr(valStr(other)))
 	}
 }
 
 func (s asciiString) Substring(start, end int) String {
-	return s[start:end]
+	return strASCII(s[start:end])
 }
 
 func (s asciiString) CompareTo(other String) int {
@@ -462,11 +467,11 @@ func (s asciiString) lastIndex(substr String, pos int) int {
 }
 
 func (s asciiString) toLower() String {
-	return asciiString(strings.ToLower(string(s)))
+	return strASCII(asciiString(strings.ToLower(string(s))))
 }
 
 func (s asciiString) toUpper() String {
-	return asciiString(strings.ToUpper(string(s)))
+	return strASCII(asciiString(strings.ToUpper(string(s))))
 }
 
 func (s asciiString) toTrimmedUTF8() string {

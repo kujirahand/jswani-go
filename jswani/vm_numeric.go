@@ -156,13 +156,13 @@ func negValue(operand Value) Value {
 		if n == 0 {
 			return _negativeZero
 		}
-		return valueInt(-n)
+		return valIntRaw(-n)
 	}
 	f := operand.ToFloat()
 	if !math.IsNaN(f) {
 		f = -f
 	}
-	return valueFloat(f)
+	return valFloatRaw(f)
 }
 
 type _nAdd struct {

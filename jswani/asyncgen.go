@@ -138,7 +138,7 @@ func (g *asyncGeneratorObject) resumeNext() {
 		}
 		v := req.value
 		if !g.wantsValue {
-			v = nil
+			v = Value{}
 		}
 		g.handleStep(g.gen.next(v))
 	case completionThrow:
@@ -189,20 +189,20 @@ func (g *asyncGeneratorObject) delegateStep(typ completionType, v Value) {
 			}
 			inner = rec.next(FunctionCall{This: valObj(iter), Arguments: []Value{v}})
 		case completionThrow:
-			if method := toMethod(iter.self.getStr("throw", nil)); method != nil {
+			if method := toMethod(iter.self.getStr("throw", Value{})); method != nil {
 				inner = method(FunctionCall{This: valObj(iter), Arguments: []Value{v}})
 				return
 			}
 			// The generator is not going to call the iterator again, so close it.
 			g.delegated = nil
-			if method := toMethod(iter.self.getStr("return", nil)); method != nil {
+			if method := toMethod(iter.self.getStr("return", Value{})); method != nil {
 				mode = delegateCloseForThrow
 				inner = method(FunctionCall{This: valObj(iter)})
 			} else {
 				mode = delegateNoThrowError
 			}
 		case completionReturn:
-			method := toMethod(iter.self.getStr("return", nil))
+			method := toMethod(iter.self.getStr("return", Value{}))
 			if method == nil {
 				g.delegated = nil
 				mode = delegateAwaitReturn
@@ -274,7 +274,7 @@ func (g *asyncGeneratorObject) delegateResult(typ completionType, res Value) {
 		return
 	}
 	if !g.wantsValue {
-		value = nil
+		value = Value{}
 	}
 	g.handleStep(g.gen.next(value))
 }

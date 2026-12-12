@@ -117,7 +117,7 @@ func (r *Runtime) _encode(uriString String, unescaped *[256]bool) String {
 			i++
 		}
 	}
-	return asciiString(buf)
+	return strASCII(asciiString(buf))
 }
 
 func (r *Runtime) _decode(sv String, reservedSet *[256]bool) String {
@@ -175,7 +175,7 @@ func (r *Runtime) _decode(sv String, reservedSet *[256]bool) String {
 	}
 
 	if !isUnicode {
-		return asciiString(t)
+		return strASCII(asciiString(t))
 	}
 
 	us := make([]rune, 0, len(s))
@@ -189,7 +189,7 @@ func (r *Runtime) _decode(sv String, reservedSet *[256]bool) String {
 		us = append(us, rn)
 		t = t[size:]
 	}
-	return unicodeStringFromRunes(us)
+	return strUnicode(unicodeStringFromRunes(us))
 }
 
 func ishex(c byte) bool {
@@ -257,7 +257,7 @@ func (r *Runtime) builtin_escape(call FunctionCall) Value {
 			sb.WriteByte(hexUpper[r&0xf])
 		}
 	}
-	return valStr(asciiString(sb.String()))
+	return valStr(strASCII(asciiString(sb.String())))
 }
 
 func (r *Runtime) builtin_unescape(call FunctionCall) Value {
@@ -321,10 +321,10 @@ func (r *Runtime) builtin_unescape(call FunctionCall) Value {
 		i++
 	}
 	if unicode {
-		return valStr(unicodeString(unicodeBuf))
+		return valStr(strUnicode(unicodeString(unicodeBuf)))
 	}
 
-	return valStr(asciiString(asciiBuf))
+	return valStr(strASCII(asciiString(asciiBuf)))
 }
 
 func createGlobalObjectTemplate() *objectTemplate {
@@ -385,7 +385,7 @@ func createGlobalObjectTemplate() *objectTemplate {
 
 	// TODO: Annex B
 
-	t.putSym(SymToStringTag, func(r *Runtime) Value { return valueProp(valStr(asciiString(classGlobal)), false, false, true) })
+	t.putSym(SymToStringTag, func(r *Runtime) Value { return valueProp(valStr(strASCII(asciiString(classGlobal))), false, false, true) })
 
 	return t
 }

@@ -322,7 +322,7 @@ func TestSimpleModule(t *testing.T) {
 						t.Fatalf("got %+v", promise.Result().Export())
 					}
 					v := vm.Get("s")
-					if v == nil || v.ToNumber().ToInteger() != 5 {
+					if v.IsZero() || v.ToNumber().ToInteger() != 5 {
 						t.Fatalf("expected 5 got %s", v)
 					}
 				})
@@ -585,7 +585,7 @@ func TestModuleTopLevelForAwait(t *testing.T) {
 	if promise.state != PromiseStateFulfilled {
 		t.Fatalf("module promise state = %v, want fulfilled", promise.state)
 	}
-	if got := rt.Get("s"); got == nil || got.ToInteger() != 6 {
+	if got := rt.Get("s"); got.IsZero() || got.ToInteger() != 6 {
 		t.Fatalf("s = %v, want 6", got)
 	}
 }

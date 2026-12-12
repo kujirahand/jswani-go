@@ -120,7 +120,7 @@ func TestWeakMapValueRefersKey(t *testing.T) {
 	value := vm.NewObject()
 	value.Set("owner", key)
 	var wm weakMap
-	wm.set(key.getWeakMapRefs(true), value)
+	wm.set(key.getWeakMapRefs(true), valObj(value))
 	if !wm.has(key.getWeakMapRefs(false)) {
 		t.Fatal("weak map does not have key")
 	}
@@ -146,7 +146,7 @@ func TestWeakMapValueRemovedAfterMapIsGone(t *testing.T) {
 	value := vm.NewObject()
 	value.Set("pad", strings.Repeat("x", 200))
 	wm := &weakMap{}
-	wm.set(key.getWeakMapRefs(true), value)
+	wm.set(key.getWeakMapRefs(true), valObj(value))
 
 	ref := weak.Make(value)
 	wm = nil
@@ -207,7 +207,7 @@ func TestWeakMapSymbolKeyGarbageCollected(t *testing.T) {
 	value := vm.NewObject()
 	value.Set("owner", key)
 	var wm weakMap
-	wm.set(key.getWeakMapRefs(true), value)
+	wm.set(key.getWeakMapRefs(true), valObj(value))
 	if !wm.has(key.getWeakMapRefs(false)) {
 		t.Fatal("weak map does not have key")
 	}

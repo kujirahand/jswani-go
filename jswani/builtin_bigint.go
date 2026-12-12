@@ -29,7 +29,7 @@ func (v *valueBigInt) ToInteger() int64 {
 }
 
 func (v *valueBigInt) toString() String {
-	return asciiString((*big.Int)(v).String())
+	return strASCII(asciiString((*big.Int)(v).String()))
 }
 
 func (v *valueBigInt) string() unistring.String {
@@ -267,7 +267,7 @@ func (r *Runtime) bigintproto_toString(call FunctionCall) Value {
 	// thisBigIntValue can return a non-BigInt from an objectGoReflect
 	// valueOf, and the assertion panic is the current failure behaviour;
 	// an asBigInt ok-form would turn it into a later nil dereference.
-	x := (*big.Int)(r.thisBigIntValue(call.This).(*valueBigInt))
+	x := (*big.Int)(mustBigInt(r.thisBigIntValue(call.This)))
 	radix := call.Argument(0)
 	var radixMV int
 
@@ -280,7 +280,7 @@ func (r *Runtime) bigintproto_toString(call FunctionCall) Value {
 		}
 	}
 
-	return valStr(asciiString(x.Text(radixMV)))
+	return valStr(strASCII(asciiString(x.Text(radixMV))))
 }
 
 func (r *Runtime) bigint_asIntN(call FunctionCall) Value {
@@ -321,7 +321,7 @@ func createBigIntTemplate() *objectTemplate {
 		return r.getFunctionPrototype()
 	}
 
-	t.putStr("name", func(r *Runtime) Value { return valueProp(valStr(asciiString("BigInt")), false, false, true) })
+	t.putStr("name", func(r *Runtime) Value { return valueProp(valStr(strASCII(asciiString("BigInt"))), false, false, true) })
 	t.putStr("length", func(r *Runtime) Value { return valueProp(intToValue(1), false, false, true) })
 	t.putStr("prototype", func(r *Runtime) Value { return valueProp(valObj(r.getBigIntPrototype()), false, false, false) })
 
@@ -374,7 +374,7 @@ func createBigIntProtoTemplate() *objectTemplate {
 	t.putStr("toLocaleString", func(r *Runtime) Value { return r.methodProp(r.bigintproto_toString, "toLocaleString", 0) })
 	t.putStr("toString", func(r *Runtime) Value { return r.methodProp(r.bigintproto_toString, "toString", 0) })
 	t.putStr("valueOf", func(r *Runtime) Value { return r.methodProp(r.bigintproto_valueOf, "valueOf", 0) })
-	t.putSym(SymToStringTag, func(r *Runtime) Value { return valueProp(valStr(asciiString("BigInt")), false, false, true) })
+	t.putSym(SymToStringTag, func(r *Runtime) Value { return valueProp(valStr(strASCII(asciiString("BigInt"))), false, false, true) })
 
 	return t
 }

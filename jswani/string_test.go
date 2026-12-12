@@ -14,7 +14,7 @@ func TestStringOOBProperties(t *testing.T) {
 	string[4];
 	`
 
-	testScript(SCRIPT, valueInt(1), t)
+	testScript(SCRIPT, valIntRaw(1), t)
 }
 
 func TestImportedString(t *testing.T) {
@@ -30,7 +30,7 @@ func TestImportedString(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, aa := range []Value{newStringValue(a), vm.ToValue(a)} {
+		for _, aa := range []Value{valStr(newStringValue(a)), vm.ToValue(a)} {
 			res, err := fn(aa)
 			if err != nil {
 				t.Fatal(err)
@@ -51,8 +51,8 @@ func TestImportedString(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, aa := range []Value{newStringValue(a), vm.ToValue(a)} {
-			for _, bb := range []Value{newStringValue(b), vm.ToValue(b)} {
+		for _, aa := range []Value{valStr(newStringValue(a)), vm.ToValue(a)} {
+			for _, bb := range []Value{valStr(newStringValue(b)), vm.ToValue(b)} {
 				res, err := fn(aa, bb)
 				if err != nil {
 					t.Fatal(err)
@@ -151,7 +151,7 @@ func TestImportedString(t *testing.T) {
 
 func TestStringFromUTF16(t *testing.T) {
 	s := StringFromUTF16([]uint16{})
-	if s.Length() != 0 || !s.SameAs(asciiString("")) {
+	if s.Length() != 0 || !s.SameAs(valStr(strASCII(asciiString("")))) {
 		t.Fatal(s)
 	}
 
@@ -161,7 +161,7 @@ func TestStringFromUTF16(t *testing.T) {
 	}
 
 	s = StringFromUTF16([]uint16{'A', 'B'})
-	if !s.SameAs(asciiString("AB")) {
+	if !s.SameAs(valStr(strASCII(asciiString("AB")))) {
 		t.Fatal(s)
 	}
 }
@@ -237,7 +237,7 @@ func TestImportedString_CompareTo(t *testing.T) {
 	vm := New()
 	s1 := StringFromUTF16([]uint16{0xFFFF})
 	s2 := vm.ToValue("\U00010000") //  "equivalent to "\uD800\uDC00"
-	if s2.(String).CompareTo(s1) >= 0 {
+	if stringFromValue(s2).CompareTo(s1) >= 0 {
 		t.Fatal("Imported string does did not compare by code units")
 	}
 }
@@ -259,7 +259,8 @@ func TestConcatStringEqualsIntegerAndFloat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cs, ok := s.(*concatString); ok {
+	if s.kind() == kindConcat {
+		cs := s
 		if !cs.Equals(intToValue(1)) {
 			t.Fatalf("Equals(1), expected true")
 		}

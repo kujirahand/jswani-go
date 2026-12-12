@@ -131,7 +131,7 @@ func TestGoReflectArrayCopyOnChange(t *testing.T) {
 		a := []struct {
 			Test string
 		}{{"1"}, {"2"}}
-		_, err := fn(nil, vm.ToValue(a))
+		_, err := fn(Value{}, vm.ToValue(a))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -154,7 +154,7 @@ func TestGoReflectArrayCopyOnChange(t *testing.T) {
 
 		a := []I{&testGoReflectMethod_O{Test: "1"}, &testGoReflectMethod_O{Test: "2"}}
 
-		_, err = fn(nil, vm.ToValue(a))
+		_, err = fn(Value{}, vm.ToValue(a))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -163,7 +163,7 @@ func TestGoReflectArrayCopyOnChange(t *testing.T) {
 	t.Run("[]interface{}", func(t *testing.T) {
 		a := []interface{}{&testGoReflectMethod_O{Test: "1"}, &testGoReflectMethod_O{Test: "2"}}
 
-		_, err = fn(nil, vm.ToValue(a))
+		_, err = fn(Value{}, vm.ToValue(a))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -210,7 +210,7 @@ func TestCopyOnChangeReflectSlice(t *testing.T) {
 			A []int
 		}
 		var s S
-		_, err := fn(nil, vm.ToValue(&s))
+		_, err := fn(Value{}, vm.ToValue(&s))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -227,7 +227,7 @@ func TestCopyOnChangeReflectSlice(t *testing.T) {
 			A []interface{}
 		}
 		var s S
-		_, err := fn(nil, vm.ToValue(&s))
+		_, err := fn(Value{}, vm.ToValue(&s))
 		if err != nil {
 			t.Fatal(err)
 		}

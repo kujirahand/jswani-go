@@ -6,11 +6,11 @@ import (
 
 func TestAppendGuardTemplateHasIdxProp(t *testing.T) {
 	tmpl := newObjectTemplate()
-	tmpl.putStr("foo", func(r *Runtime) Value { return valueInt(1) })
+	tmpl.putStr("foo", func(r *Runtime) Value { return valIntRaw(1) })
 	if tmpl.hasIdxProp {
 		t.Fatal("hasIdxProp set for a non-index name")
 	}
-	tmpl.putStr("5", func(r *Runtime) Value { return valueInt(1) })
+	tmpl.putStr("5", func(r *Runtime) Value { return valIntRaw(1) })
 	if !tmpl.hasIdxProp {
 		t.Fatal("hasIdxProp not set after registering an index name")
 	}
@@ -22,7 +22,7 @@ func TestAppendGuardTemplateHasIdxProp(t *testing.T) {
 func TestAppendGuardTemplateWithIdxName(t *testing.T) {
 	r := New()
 	tmpl := newObjectTemplate()
-	tmpl.putStr("5", func(r *Runtime) Value { return valueInt(1) })
+	tmpl.putStr("5", func(r *Runtime) Value { return valIntRaw(1) })
 	o := r.newTemplatedObject(tmpl, nil)
 	if o.hasNoIdxProps() {
 		t.Fatal("object built from a template with an index name: hasNoIdxProps() = true")
@@ -41,8 +41,8 @@ func TestAppendGuardFastPathSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	arrProto := arrVal.(*Object)
-	objProto := objVal.(*Object)
+	arrProto := mustObject(arrVal)
+	objProto := mustObject(objVal)
 
 	if _, ok := arrProto.self.(*templatedArrayObject); !ok {
 		t.Fatalf("Array.prototype self is %T, want *templatedArrayObject", arrProto.self)

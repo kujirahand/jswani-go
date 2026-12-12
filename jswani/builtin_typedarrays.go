@@ -556,7 +556,7 @@ func (r *Runtime) typedArrayProto_every(call FunctionCall) Value {
 		callbackFn := r.toCallable(call.Argument(0))
 		fc := FunctionCall{
 			This:      call.Argument(1),
-			Arguments: []Value{nil, nil, call.This},
+			Arguments: []Value{Value{}, Value{}, call.This},
 		}
 		for k := 0; k < ta.length; k++ {
 			if ta.isValidIntegerIndex(k) {
@@ -615,7 +615,7 @@ func (r *Runtime) typedArrayProto_filter(call FunctionCall) Value {
 		callbackFn := r.toCallable(call.Argument(0))
 		fc := FunctionCall{
 			This:      call.Argument(1),
-			Arguments: []Value{nil, nil, call.This},
+			Arguments: []Value{Value{}, Value{}, call.This},
 		}
 		buf := make([]byte, 0, ta.length*ta.elemSize)
 		captured := 0
@@ -661,7 +661,7 @@ func (r *Runtime) typedArrayProto_find(call FunctionCall) Value {
 		predicate := r.toCallable(call.Argument(0))
 		fc := FunctionCall{
 			This:      call.Argument(1),
-			Arguments: []Value{nil, nil, call.This},
+			Arguments: []Value{Value{}, Value{}, call.This},
 		}
 		for k := 0; k < ta.length; k++ {
 			var val Value
@@ -685,7 +685,7 @@ func (r *Runtime) typedArrayProto_findIndex(call FunctionCall) Value {
 		predicate := r.toCallable(call.Argument(0))
 		fc := FunctionCall{
 			This:      call.Argument(1),
-			Arguments: []Value{nil, nil, call.This},
+			Arguments: []Value{Value{}, Value{}, call.This},
 		}
 		for k := 0; k < ta.length; k++ {
 			if ta.isValidIntegerIndex(k) {
@@ -709,7 +709,7 @@ func (r *Runtime) typedArrayProto_findLast(call FunctionCall) Value {
 		predicate := r.toCallable(call.Argument(0))
 		fc := FunctionCall{
 			This:      call.Argument(1),
-			Arguments: []Value{nil, nil, call.This},
+			Arguments: []Value{Value{}, Value{}, call.This},
 		}
 		for k := ta.length - 1; k >= 0; k-- {
 			var val Value
@@ -733,7 +733,7 @@ func (r *Runtime) typedArrayProto_findLastIndex(call FunctionCall) Value {
 		predicate := r.toCallable(call.Argument(0))
 		fc := FunctionCall{
 			This:      call.Argument(1),
-			Arguments: []Value{nil, nil, call.This},
+			Arguments: []Value{Value{}, Value{}, call.This},
 		}
 		for k := ta.length - 1; k >= 0; k-- {
 			if ta.isValidIntegerIndex(k) {
@@ -757,7 +757,7 @@ func (r *Runtime) typedArrayProto_forEach(call FunctionCall) Value {
 		callbackFn := r.toCallable(call.Argument(0))
 		fc := FunctionCall{
 			This:      call.Argument(1),
-			Arguments: []Value{nil, nil, call.This},
+			Arguments: []Value{Value{}, Value{}, call.This},
 		}
 		for k := 0; k < ta.length; k++ {
 			var val Value
@@ -858,7 +858,7 @@ func (r *Runtime) typedArrayProto_join(call FunctionCall) Value {
 		if !isUndefinedValue(s) {
 			sep = s.toString()
 		} else {
-			sep = asciiString(",")
+			sep = strASCII(asciiString(","))
 		}
 		l := ta.length
 		if l == 0 {
@@ -940,7 +940,7 @@ func (r *Runtime) typedArrayProto_map(call FunctionCall) Value {
 		callbackFn := r.toCallable(call.Argument(0))
 		fc := FunctionCall{
 			This:      call.Argument(1),
-			Arguments: []Value{nil, nil, call.This},
+			Arguments: []Value{Value{}, Value{}, call.This},
 		}
 		dst := r.typedArraySpeciesCreate(ta, []Value{intToValue(int64(ta.length))})
 		for i := 0; i < ta.length; i++ {
@@ -963,7 +963,7 @@ func (r *Runtime) typedArrayProto_reduce(call FunctionCall) Value {
 		callbackFn := r.toCallable(call.Argument(0))
 		fc := FunctionCall{
 			This:      _undefined,
-			Arguments: []Value{nil, nil, nil, call.This},
+			Arguments: []Value{Value{}, Value{}, Value{}, call.This},
 		}
 		k := 0
 		if len(call.Arguments) >= 2 {
@@ -998,7 +998,7 @@ func (r *Runtime) typedArrayProto_reduceRight(call FunctionCall) Value {
 		callbackFn := r.toCallable(call.Argument(0))
 		fc := FunctionCall{
 			This:      _undefined,
-			Arguments: []Value{nil, nil, nil, call.This},
+			Arguments: []Value{Value{}, Value{}, Value{}, call.This},
 		}
 		k := ta.length - 1
 		if len(call.Arguments) >= 2 {
@@ -1106,12 +1106,12 @@ func (r *Runtime) typedArrayProto_set(call FunctionCall) Value {
 			}
 		} else {
 			targetLen := ta.length
-			srcLen := toIntStrict(toLength(srcObj.self.getStr("length", nil)))
+			srcLen := toIntStrict(toLength(srcObj.self.getStr("length", Value{})))
 			if x := srcLen + targetOffset; x < 0 || x > targetLen {
 				panic(r.newError(r.getRangeError(), "Source is too large"))
 			}
 			for i := 0; i < srcLen; i++ {
-				val := nilSafe(srcObj.self.getIdx(valueInt(i), nil))
+				val := nilSafe(srcObj.self.getIdx(valueInt(i), Value{}))
 				if ta.isValidIntegerIndex(targetOffset + i) {
 					ta.typedArray.set(ta.offset+targetOffset+i, val)
 				}
@@ -1176,7 +1176,7 @@ func (r *Runtime) typedArrayProto_some(call FunctionCall) Value {
 		callbackFn := r.toCallable(call.Argument(0))
 		fc := FunctionCall{
 			This:      call.Argument(1),
-			Arguments: []Value{nil, nil, call.This},
+			Arguments: []Value{Value{}, Value{}, call.This},
 		}
 		for k := 0; k < ta.length; k++ {
 			if ta.isValidIntegerIndex(k) {
@@ -1262,7 +1262,7 @@ func (r *Runtime) typedArrayProto_values(call FunctionCall) Value {
 func (r *Runtime) typedArrayProto_toStringTag(call FunctionCall) Value {
 	if obj, ok := asObject(call.This); ok {
 		if ta, ok := obj.self.(*typedArrayObject); ok {
-			return nilSafe(ta.defaultCtor.self.getStr("name", nil))
+			return nilSafe(ta.defaultCtor.self.getStr("name", Value{}))
 		}
 	}
 
@@ -1381,7 +1381,7 @@ func (r *Runtime) typedArray_from(call FunctionCall) Value {
 		} else {
 			fc := FunctionCall{
 				This:      thisValue,
-				Arguments: []Value{nil, nil},
+				Arguments: []Value{Value{}, Value{}},
 			}
 			for idx, val := range values {
 				fc.Arguments[0], fc.Arguments[1] = val, intToValue(int64(idx))
@@ -1392,20 +1392,20 @@ func (r *Runtime) typedArray_from(call FunctionCall) Value {
 		return valObj(ta.val)
 	}
 	source := items.ToObject(r)
-	length := toIntStrict(toLength(source.self.getStr("length", nil)))
+	length := toIntStrict(toLength(source.self.getStr("length", Value{})))
 	ta := r.typedArrayCreate(c, intToValue(int64(length)))
 	if mapFc == nil {
 		for i := 0; i < length; i++ {
-			ta.typedArray.set(i, nilSafe(source.self.getIdx(valueInt(i), nil)))
+			ta.typedArray.set(i, nilSafe(source.self.getIdx(valueInt(i), Value{})))
 		}
 	} else {
 		fc := FunctionCall{
 			This:      thisValue,
-			Arguments: []Value{nil, nil},
+			Arguments: []Value{Value{}, Value{}},
 		}
 		for i := 0; i < length; i++ {
 			idx := valueInt(i)
-			fc.Arguments[0], fc.Arguments[1] = source.self.getIdx(idx, nil), valInt(int64(idx))
+			fc.Arguments[0], fc.Arguments[1] = source.self.getIdx(idx, Value{}), valInt(int64(idx))
 			ta.typedArray.set(i, mapFc(fc))
 		}
 	}
@@ -1457,7 +1457,7 @@ func (r *Runtime) typedArrayFrom(ctor, items *Object, mapFn, thisValue Value, ta
 			thisValue = _undefined
 		}
 	}
-	usingIter := toMethod(items.self.getSym(SymIterator, nil))
+	usingIter := toMethod(items.self.getSym(SymIterator, Value{}))
 	if usingIter != nil {
 		values := r.iterableToList(valObj(items), usingIter)
 		ta := r.allocateTypedArray(ctor, len(values), taCtor, proto)
@@ -1468,7 +1468,7 @@ func (r *Runtime) typedArrayFrom(ctor, items *Object, mapFn, thisValue Value, ta
 		} else {
 			fc := FunctionCall{
 				This:      thisValue,
-				Arguments: []Value{nil, nil},
+				Arguments: []Value{Value{}, Value{}},
 			}
 			for idx, val := range values {
 				fc.Arguments[0], fc.Arguments[1] = val, intToValue(int64(idx))
@@ -1478,20 +1478,20 @@ func (r *Runtime) typedArrayFrom(ctor, items *Object, mapFn, thisValue Value, ta
 		}
 		return ta.val
 	}
-	length := toIntStrict(toLength(items.self.getStr("length", nil)))
+	length := toIntStrict(toLength(items.self.getStr("length", Value{})))
 	ta := r.allocateTypedArray(ctor, length, taCtor, proto)
 	if mapFc == nil {
 		for i := 0; i < length; i++ {
-			ta.typedArray.set(i, nilSafe(items.self.getIdx(valueInt(i), nil)))
+			ta.typedArray.set(i, nilSafe(items.self.getIdx(valueInt(i), Value{})))
 		}
 	} else {
 		fc := FunctionCall{
 			This:      thisValue,
-			Arguments: []Value{nil, nil},
+			Arguments: []Value{Value{}, Value{}},
 		}
 		for i := 0; i < length; i++ {
 			idx := valueInt(i)
-			fc.Arguments[0], fc.Arguments[1] = items.self.getIdx(idx, nil), valInt(int64(idx))
+			fc.Arguments[0], fc.Arguments[1] = items.self.getIdx(idx, Value{}), valInt(int64(idx))
 			ta.typedArray.set(i, mapFc(fc))
 		}
 	}
@@ -1504,7 +1504,7 @@ func (r *Runtime) _newTypedArrayFromArrayBuffer(ab *arrayBufferObject, args []Va
 	if len(args) > 1 && !isEmptyValue(args[1]) && !isUndefinedValue(args[1]) {
 		byteOffset = r.toIndex(args[1])
 		if byteOffset%ta.elemSize != 0 {
-			panic(r.newErrorf(r.getRangeError(), "Start offset of %s should be a multiple of %d", newTarget.self.getStr("name", nil), ta.elemSize))
+			panic(r.newErrorf(r.getRangeError(), "Start offset of %s should be a multiple of %d", newTarget.self.getStr("name", Value{}), ta.elemSize))
 		}
 	}
 	var length int
@@ -1517,7 +1517,7 @@ func (r *Runtime) _newTypedArrayFromArrayBuffer(ab *arrayBufferObject, args []Va
 	} else {
 		ab.ensureNotDetached(true)
 		if len(ab.data)%ta.elemSize != 0 {
-			panic(r.newErrorf(r.getRangeError(), "Byte length of %s should be a multiple of %d", newTarget.self.getStr("name", nil), ta.elemSize))
+			panic(r.newErrorf(r.getRangeError(), "Byte length of %s should be a multiple of %d", newTarget.self.getStr("name", Value{}), ta.elemSize))
 		}
 		length = (len(ab.data) - byteOffset) / ta.elemSize
 		if length < 0 {
@@ -1530,9 +1530,9 @@ func (r *Runtime) _newTypedArrayFromArrayBuffer(ab *arrayBufferObject, args []Va
 }
 
 func checkTypedArrayMixBigInt(src, dst *Object) {
-	srcType := src.self.getStr("name", nil).String()
+	srcType := src.self.getStr("name", Value{}).String()
 	if strings.HasPrefix(srcType, "Big") {
-		if !strings.HasPrefix(dst.self.getStr("name", nil).String(), "Big") {
+		if !strings.HasPrefix(dst.self.getStr("name", Value{}).String(), "Big") {
 			panic(errMixBigIntType)
 		}
 	}
@@ -1582,7 +1582,7 @@ func (r *Runtime) _newTypedArray(args []Value, newTarget *Object, taCtor typedAr
 			case *typedArrayObject:
 				return r._newTypedArrayFromTypedArray(o, newTarget, taCtor, proto)
 			default:
-				return r.typedArrayFrom(newTarget, obj, nil, nil, taCtor, proto)
+				return r.typedArrayFrom(newTarget, obj, Value{}, Value{}, taCtor, proto)
 			}
 		}
 	}
@@ -1685,7 +1685,7 @@ func (r *Runtime) parseFromBase64Options(options Value) (decodeMap *[256]byte, l
 	if !ok {
 		panic(r.NewTypeError("Options is not an object"))
 	}
-	if v := opts.self.getStr("alphabet", nil); !isEmptyValue(v) && !isUndefinedValue(v) {
+	if v := opts.self.getStr("alphabet", Value{}); !isEmptyValue(v) && !isUndefinedValue(v) {
 		str, ok := asString(v)
 		if ok {
 			switch str.String() {
@@ -1701,7 +1701,7 @@ func (r *Runtime) parseFromBase64Options(options Value) (decodeMap *[256]byte, l
 	} else {
 		decodeMap = &base64DecodeMap
 	}
-	if v := opts.self.getStr("lastChunkHandling", nil); !isEmptyValue(v) && !isUndefinedValue(v) {
+	if v := opts.self.getStr("lastChunkHandling", Value{}); !isEmptyValue(v) && !isUndefinedValue(v) {
 		str, ok := asString(v)
 		if ok {
 			switch str.String() {
@@ -1729,7 +1729,7 @@ func (r *Runtime) uint8ArrayProto_toBase64(call FunctionCall) Value {
 	toEnc := r.getUint8ArrayBytes(ta)
 	buf := make([]byte, enc.EncodedLen(len(toEnc)))
 	enc.Encode(buf, toEnc)
-	return valStr(asciiString(unsafe.String(unsafe.SliceData(buf), len(buf))))
+	return valStr(strASCII(asciiString(unsafe.String(unsafe.SliceData(buf), len(buf)))))
 }
 
 // parseToBase64Encoding reads the "alphabet" and "omitPadding" options of
@@ -1746,7 +1746,7 @@ func (r *Runtime) parseToBase64Encoding(options Value) *stdbase64.Encoding {
 		panic(r.NewTypeError("Options is not an object"))
 	}
 	// 4. Let alphabet be ? Get(opts, "alphabet").
-	alphabetVal := nilSafe(opts.self.getStr("alphabet", nil))
+	alphabetVal := nilSafe(opts.self.getStr("alphabet", Value{}))
 	// 5. If alphabet is undefined, set alphabet to "base64".
 	alphabet := "base64"
 	if !isUndefinedValue(alphabetVal) {
@@ -1761,7 +1761,7 @@ func (r *Runtime) parseToBase64Encoding(options Value) *stdbase64.Encoding {
 	}
 	// 7.-8. Let omitPadding be ToBoolean(? Get(opts, "omitPadding")).
 	omitPadding := false
-	if v := opts.self.getStr("omitPadding", nil); !isEmptyValue(v) {
+	if v := opts.self.getStr("omitPadding", Value{}); !isEmptyValue(v) {
 		omitPadding = v.ToBoolean()
 	}
 	if alphabet == "base64" {
@@ -1781,7 +1781,7 @@ func (r *Runtime) uint8ArrayProto_toHex(call FunctionCall) Value {
 	toEnc := r.getUint8ArrayBytes(ta)
 	buf := make([]byte, stdhex.EncodedLen(len(toEnc)))
 	stdhex.Encode(buf, toEnc)
-	return valStr(asciiString(unsafe.String(unsafe.SliceData(buf), len(buf))))
+	return valStr(strASCII(asciiString(unsafe.String(unsafe.SliceData(buf), len(buf)))))
 }
 
 func (r *Runtime) uint8ArrayProto_setFromHex(call FunctionCall) Value {
@@ -1857,7 +1857,7 @@ func (r *Runtime) createArrayBufferProto(val *Object) objectImpl {
 	b._putProp("slice", valObj(r.newNativeFunc(r.arrayBufferProto_slice, "slice", 2)), true, false, true)
 	b._putProp("transfer", valObj(r.newNativeFunc(r.arrayBufferProto_transfer, "transfer", 0)), true, false, true)
 	b._putProp("transferToFixedLength", valObj(r.newNativeFunc(r.arrayBufferProto_transferToFixedLength, "transferToFixedLength", 0)), true, false, true)
-	b._putSym(SymToStringTag, valueProp(valStr(asciiString("ArrayBuffer")), false, false, true))
+	b._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString("ArrayBuffer"))), false, false, true))
 	return b
 }
 
@@ -2222,7 +2222,7 @@ func createDataViewProtoTemplate() *objectTemplate {
 	t.putStr("setBigInt64", func(r *Runtime) Value { return r.methodProp(r.dataViewProto_setBigInt64, "setBigInt64", 2) })
 	t.putStr("setBigUint64", func(r *Runtime) Value { return r.methodProp(r.dataViewProto_setBigUint64, "setBigUint64", 2) })
 
-	t.putSym(SymToStringTag, func(r *Runtime) Value { return valueProp(valStr(asciiString("DataView")), false, false, true) })
+	t.putSym(SymToStringTag, func(r *Runtime) Value { return valueProp(valStr(strASCII(asciiString("DataView"))), false, false, true) })
 
 	return t
 }

@@ -12,7 +12,7 @@ func runFromAsync(t *testing.T, script string) string {
 		t.Fatalf("script failed: %v", err)
 	}
 	v := r.Get("__out")
-	if v == nil {
+	if v.IsZero() {
 		t.Fatal("__out was not set; the promise did not settle")
 	}
 	return v.String()

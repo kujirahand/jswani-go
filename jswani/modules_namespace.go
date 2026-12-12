@@ -93,7 +93,7 @@ func (i *namespacePropIter) next() (propIterItem, iterNextFunc) {
 
 func (no *namespaceObject) getOwnPropStr(name unistring.String) Value {
 	if _, ok := no.exports[name]; !ok {
-		return nil
+		return Value{}
 	}
 	v, ambiguous := no.m.ResolveExport(name.String())
 	if ambiguous || v == nil {

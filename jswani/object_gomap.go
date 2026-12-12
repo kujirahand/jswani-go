@@ -21,7 +21,7 @@ func (o *objectGoMapSimple) init() {
 func (o *objectGoMapSimple) _getStr(name string) Value {
 	v, exists := o.data[name]
 	if !exists {
-		return nil
+		return Value{}
 	}
 	return o.val.runtime.ToValue(v)
 }
@@ -44,7 +44,7 @@ func (o *objectGoMapSimple) getOwnPropStr(name unistring.String) Value {
 	if v := o._getStr(name.String()); !isEmptyValue(v) {
 		return v
 	}
-	return nil
+	return Value{}
 }
 
 func (o *objectGoMapSimple) setOwnStr(name unistring.String, val Value, throw bool) bool {
@@ -73,7 +73,7 @@ func trueValIfPresent(present bool) Value {
 	if present {
 		return valueTrue
 	}
-	return nil
+	return Value{}
 }
 
 func (o *objectGoMapSimple) setForeignStr(name unistring.String, val, receiver Value, throw bool) (bool, bool) {

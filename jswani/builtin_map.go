@@ -42,7 +42,7 @@ func (o *mapIterObject) nextResult(Value) (Value, bool) {
 }
 
 func (o *mapIterObject) next() Value {
-	value, valid := o.nextResult(nil)
+	value, valid := o.nextResult(Value{})
 	return o.val.runtime.createIterResultObject(value, !valid)
 }
 
@@ -245,7 +245,7 @@ func (r *Runtime) builtin_newMap(args []Value, newTarget *Object) *Object {
 	mo.init()
 	if len(args) > 0 {
 		if arg := args[0]; !isEmptyValue(arg) && !isUndefinedValue(arg) && !isNullValue(arg) {
-			adder := mo.getStr("set", nil)
+			adder := mo.getStr("set", Value{})
 			adderFn := toMethod(adder)
 			if adderFn == nil {
 				panic(r.NewTypeError("Map.set in missing"))
@@ -256,15 +256,15 @@ func (r *Runtime) builtin_newMap(args []Value, newTarget *Object) *Object {
 			if identical(adder, valObj(r.global.mapAdder)) {
 				iter.iterate(func(item Value) {
 					itemObj := r.toObject(item)
-					k := nilSafe(itemObj.self.getIdx(i0, nil))
-					v := nilSafe(itemObj.self.getIdx(i1, nil))
+					k := nilSafe(itemObj.self.getIdx(i0, Value{}))
+					v := nilSafe(itemObj.self.getIdx(i1, Value{}))
 					mo.m.set(k, v)
 				})
 			} else {
 				iter.iterate(func(item Value) {
 					itemObj := r.toObject(item)
-					k := itemObj.self.getIdx(i0, nil)
-					v := itemObj.self.getIdx(i1, nil)
+					k := itemObj.self.getIdx(i0, Value{})
+					v := itemObj.self.getIdx(i1, Value{})
 					adderFn(FunctionCall{This: valObj(o), Arguments: []Value{k, v}})
 				})
 			}
@@ -339,7 +339,7 @@ func (r *Runtime) createMapProto(val *Object) objectImpl {
 	entriesFunc := r.newNativeFunc(r.mapProto_entries, "entries", 0)
 	o._putProp("entries", valObj(entriesFunc), true, false, true)
 	o._putSym(SymIterator, valueProp(valObj(entriesFunc), true, false, true))
-	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classMap)), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classMap))), false, false, true))
 
 	return o
 }
@@ -361,7 +361,7 @@ func (r *Runtime) createMapIterProto(val *Object) objectImpl {
 		}
 		return nil
 	})), true, false, true)
-	o._putSym(SymToStringTag, valueProp(valStr(asciiString(classMapIterator)), false, false, true))
+	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classMapIterator))), false, false, true))
 
 	return o
 }

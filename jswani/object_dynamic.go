@@ -174,7 +174,7 @@ func (*dynamicObject) sortLen() int {
 }
 
 func (*dynamicObject) sortGet(i int) Value {
-	return nil
+	return Value{}
 }
 
 func (*dynamicObject) swap(i int, i2 int) {
@@ -191,7 +191,7 @@ func (o *baseDynamicObject) getParentStr(p unistring.String, receiver Value) Val
 		}
 		return proto.self.getStr(p, receiver)
 	}
-	return nil
+	return Value{}
 }
 
 func (o *dynamicObject) getStr(p unistring.String, receiver Value) Value {
@@ -209,7 +209,7 @@ func (o *baseDynamicObject) getParentIdx(p valueInt, receiver Value) Value {
 		}
 		return proto.self.getIdx(p, receiver)
 	}
-	return nil
+	return Value{}
 }
 
 func (o *dynamicObject) getIdx(p valueInt, receiver Value) Value {
@@ -227,7 +227,7 @@ func (o *baseDynamicObject) getSym(p *Symbol, receiver Value) Value {
 		}
 		return proto.self.getSym(p, receiver)
 	}
-	return nil
+	return Value{}
 }
 
 func (o *dynamicObject) getOwnPropStr(u unistring.String) Value {
@@ -239,7 +239,7 @@ func (o *dynamicObject) getOwnPropIdx(v valueInt) Value {
 }
 
 func (*baseDynamicObject) getOwnPropSym(*Symbol) Value {
-	return nil
+	return Value{}
 }
 
 func (o *dynamicObject) _set(prop string, v Value, throw bool) bool {
@@ -345,7 +345,7 @@ func (o *dynamicObject) hasAndGetStr(name unistring.String, receiver Value) (Val
 	if o.prototype != nil {
 		return o.prototype.self.hasAndGetStr(name, receiver)
 	}
-	return nil, false
+	return Value{}, false
 }
 
 func (o *dynamicObject) hasPropertyStr(u unistring.String) bool {
@@ -560,7 +560,7 @@ func (o *dynamicObject) keys(all bool, accum []Value) []Value {
 }
 
 func (*baseDynamicObject) _putProp(name unistring.String, value Value, writable, enumerable, configurable bool) Value {
-	return nil
+	return Value{}
 }
 
 func (*baseDynamicObject) _putSym(s *Symbol, prop Value) {
@@ -620,7 +620,7 @@ func (a *dynamicArray) getOwnPropStr(u unistring.String) Value {
 	if idx, ok := strToInt(u); ok {
 		return a.a.Get(idx)
 	}
-	return nil
+	return Value{}
 }
 
 func (a *dynamicArray) getOwnPropIdx(v valueInt) Value {
@@ -681,7 +681,7 @@ func (a *dynamicArray) hasAndGetStr(name unistring.String, receiver Value) (Valu
 		return a.prototype.self.hasAndGetStr(name, receiver)
 	}
 
-	return nil, false
+	return Value{}, false
 }
 
 func (a *dynamicArray) hasPropertyStr(u unistring.String) bool {
@@ -788,7 +788,7 @@ func (i *dynArrayPropIter) next() (propIterItem, iterNextFunc) {
 	if i.idx < i.limit && i.idx < i.a.Len() {
 		name := strconv.Itoa(i.idx)
 		i.idx++
-		return propIterItem{name: valStr(asciiString(name)), enumerable: _ENUM_TRUE}, i.next
+		return propIterItem{name: valStr(strASCII(asciiString(name))), enumerable: _ENUM_TRUE}, i.next
 	}
 
 	return propIterItem{}, nil
@@ -832,10 +832,10 @@ func (a *dynamicArray) stringKeys(all bool, accum []Value) []Value {
 		copy(accum, oldAccum)
 	}
 	for i := 0; i < al; i++ {
-		accum = append(accum, valStr(asciiString(strconv.Itoa(i))))
+		accum = append(accum, valStr(strASCII(asciiString(strconv.Itoa(i)))))
 	}
 	if all {
-		accum = append(accum, valStr(asciiString("length")))
+		accum = append(accum, valStr(strASCII(asciiString("length"))))
 	}
 	return accum
 }

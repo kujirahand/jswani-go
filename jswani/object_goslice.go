@@ -76,7 +76,7 @@ func (o *objectGoSlice) getIdx(idx valueInt, receiver Value) Value {
 		}
 		return o.prototype.self.getIdx(idx, receiver)
 	}
-	return nil
+	return Value{}
 }
 
 func (o *objectGoSlice) getOwnPropStr(name unistring.String) Value {
@@ -88,13 +88,13 @@ func (o *objectGoSlice) getOwnPropStr(name unistring.String) Value {
 				enumerable: true,
 			})
 		}
-		return nil
+		return Value{}
 	}
 	if name == "length" {
 		o.updateLen()
 		return valProp(&o.lengthProp)
 	}
-	return nil
+	return Value{}
 }
 
 func (o *objectGoSlice) getOwnPropIdx(idx valueInt) Value {
@@ -105,7 +105,7 @@ func (o *objectGoSlice) getOwnPropIdx(idx valueInt) Value {
 			enumerable: true,
 		})
 	}
-	return nil
+	return Value{}
 }
 
 func (o *objectGoSlice) grow(size int) {
@@ -155,14 +155,14 @@ func (o *objectGoSlice) putLength(v uint32, throw bool) bool {
 func (o *objectGoSlice) setOwnIdx(idx valueInt, val Value, throw bool) bool {
 	if i := toIntStrict(int64(idx)); i >= 0 {
 		if i >= len(*o.data) {
-			if res, ok := o._setForeignIdx(idx, nil, val, valObj(o.val), throw); ok {
+			if res, ok := o._setForeignIdx(idx, Value{}, val, valObj(o.val), throw); ok {
 				return res
 			}
 		}
 		o.putIdx(i, val, throw)
 	} else {
 		name := idx.string()
-		if res, ok := o._setForeignStr(name, nil, val, valObj(o.val), throw); !ok {
+		if res, ok := o._setForeignStr(name, Value{}, val, valObj(o.val), throw); !ok {
 			o.val.runtime.typeErrorResult(throw, "Can't set property '%s' on Go slice", name)
 			return false
 		} else {
@@ -175,7 +175,7 @@ func (o *objectGoSlice) setOwnIdx(idx valueInt, val Value, throw bool) bool {
 func (o *objectGoSlice) setOwnStr(name unistring.String, val Value, throw bool) bool {
 	if idx := strToGoIdx(name); idx >= 0 {
 		if idx >= len(*o.data) {
-			if res, ok := o._setForeignStr(name, nil, val, valObj(o.val), throw); ok {
+			if res, ok := o._setForeignStr(name, Value{}, val, valObj(o.val), throw); ok {
 				return res
 			}
 		}
@@ -184,7 +184,7 @@ func (o *objectGoSlice) setOwnStr(name unistring.String, val Value, throw bool) 
 		if name == "length" {
 			return o.putLength(o.val.runtime.toLengthUint32(val), throw)
 		}
-		if res, ok := o._setForeignStr(name, nil, val, valObj(o.val), throw); !ok {
+		if res, ok := o._setForeignStr(name, Value{}, val, valObj(o.val), throw); !ok {
 			o.val.runtime.typeErrorResult(throw, "Can't set property '%s' on Go slice", name)
 			return false
 		} else {
@@ -297,7 +297,7 @@ func (o *objectGoSlice) iterateStringKeys() iterNextFunc {
 
 func (o *objectGoSlice) stringKeys(_ bool, accum []Value) []Value {
 	for i := range *o.data {
-		accum = append(accum, valStr(asciiString(strconv.Itoa(i))))
+		accum = append(accum, valStr(strASCII(asciiString(strconv.Itoa(i)))))
 	}
 
 	return accum
@@ -341,7 +341,7 @@ func (o *objectGoSlice) sortLen() int {
 }
 
 func (o *objectGoSlice) sortGet(i int) Value {
-	return o.getIdx(valueInt(i), nil)
+	return o.getIdx(valueInt(i), Value{})
 }
 
 func (o *objectGoSlice) swap(i int, j int) {

@@ -148,7 +148,7 @@ func (o *objectGoArrayReflect) getOwnPropStr(name unistring.String) Value {
 				enumerable: true,
 			})
 		}
-		return nil
+		return Value{}
 	}
 	if name == "length" {
 		if o.fieldsValue.Kind() == reflect.Slice {
@@ -167,7 +167,7 @@ func (o *objectGoArrayReflect) getOwnPropIdx(idx valueInt) Value {
 			enumerable: true,
 		})
 	}
-	return nil
+	return Value{}
 }
 
 func (o *objectGoArrayReflect) _putIdx(idx int, v Value, throw bool) bool {
@@ -194,14 +194,14 @@ func (o *objectGoArrayReflect) _putIdx(idx int, v Value, throw bool) bool {
 func (o *objectGoArrayReflect) setOwnIdx(idx valueInt, val Value, throw bool) bool {
 	if i := toIntStrict(int64(idx)); i >= 0 {
 		if i >= o.fieldsValue.Len() {
-			if res, ok := o._setForeignIdx(idx, nil, val, valObj(o.val), throw); ok {
+			if res, ok := o._setForeignIdx(idx, Value{}, val, valObj(o.val), throw); ok {
 				return res
 			}
 		}
 		return o.putIdx(i, val, throw)
 	} else {
 		name := idx.string()
-		if res, ok := o._setForeignStr(name, nil, val, valObj(o.val), throw); !ok {
+		if res, ok := o._setForeignStr(name, Value{}, val, valObj(o.val), throw); !ok {
 			o.val.runtime.typeErrorResult(throw, "Can't set property '%s' on Go slice", name)
 			return false
 		} else {
@@ -213,13 +213,13 @@ func (o *objectGoArrayReflect) setOwnIdx(idx valueInt, val Value, throw bool) bo
 func (o *objectGoArrayReflect) setOwnStr(name unistring.String, val Value, throw bool) bool {
 	if idx := strToGoIdx(name); idx >= 0 {
 		if idx >= o.fieldsValue.Len() {
-			if res, ok := o._setForeignStr(name, nil, val, valObj(o.val), throw); ok {
+			if res, ok := o._setForeignStr(name, Value{}, val, valObj(o.val), throw); ok {
 				return res
 			}
 		}
 		return o.putIdx(idx, val, throw)
 	} else {
-		if res, ok := o._setForeignStr(name, nil, val, valObj(o.val), throw); !ok {
+		if res, ok := o._setForeignStr(name, Value{}, val, valObj(o.val), throw); !ok {
 			o.val.runtime.typeErrorResult(throw, "Can't set property '%s' on Go slice", name)
 			return false
 		} else {
@@ -314,7 +314,7 @@ func (i *goArrayReflectPropIter) next() (propIterItem, iterNextFunc) {
 	if i.idx < i.limit && i.idx < i.o.fieldsValue.Len() {
 		name := strconv.Itoa(i.idx)
 		i.idx++
-		return propIterItem{name: valStr(asciiString(name)), enumerable: _ENUM_TRUE}, i.next
+		return propIterItem{name: valStr(strASCII(asciiString(name))), enumerable: _ENUM_TRUE}, i.next
 	}
 
 	return i.o.objectGoReflect.iterateStringKeys()()
@@ -322,7 +322,7 @@ func (i *goArrayReflectPropIter) next() (propIterItem, iterNextFunc) {
 
 func (o *objectGoArrayReflect) stringKeys(all bool, accum []Value) []Value {
 	for i := 0; i < o.fieldsValue.Len(); i++ {
-		accum = append(accum, valStr(asciiString(strconv.Itoa(i))))
+		accum = append(accum, valStr(strASCII(asciiString(strconv.Itoa(i)))))
 	}
 
 	return o.objectGoReflect.stringKeys(all, accum)
@@ -340,7 +340,7 @@ func (o *objectGoArrayReflect) sortLen() int {
 }
 
 func (o *objectGoArrayReflect) sortGet(i int) Value {
-	return o.getIdx(valueInt(i), nil)
+	return o.getIdx(valueInt(i), Value{})
 }
 
 func (o *objectGoArrayReflect) swap(i int, j int) {

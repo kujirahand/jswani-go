@@ -50,7 +50,7 @@ func TestNewDate0(t *testing.T) {
 	(new Date(0)).toUTCString();
 
 	`
-	testScript(SCRIPT, asciiString("Thu, 01 Jan 1970 00:00:00 GMT"), t)
+	testScript(SCRIPT, valStr(strASCII(asciiString("Thu, 01 Jan 1970 00:00:00 GMT"))), t)
 }
 
 func TestSetHour(t *testing.T) {

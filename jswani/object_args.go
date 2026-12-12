@@ -148,7 +148,7 @@ func (a *argumentsObject) export(ctx *objectExportCtx) interface{} {
 	arr := make([]interface{}, a.length)
 	ctx.put(a.val, arr)
 	for i := range arr {
-		v := a.getIdx(valueInt(int64(i)), nil)
+		v := a.getIdx(valueInt(int64(i)), Value{})
 		if !isEmptyValue(v) {
 			arr[i] = exportValue(v, ctx)
 		}

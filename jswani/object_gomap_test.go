@@ -127,7 +127,7 @@ func TestGomapTypeOf(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !v.StrictEquals(asciiString("object")) {
+	if !v.StrictEquals(valStr(strASCII(asciiString("object")))) {
 		t.Fatalf("Expected object, got %v", v)
 	}
 }
@@ -322,7 +322,7 @@ func TestGoMapUnicode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res == nil || !res.StrictEquals(valueInt(42)) {
+	if res.IsZero() || !res.StrictEquals(valIntRaw(42)) {
 		t.Fatalf("Unexpected value: %v", res)
 	}
 }

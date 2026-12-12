@@ -12,7 +12,7 @@ func TestArrayProtoProp(t *testing.T) {
 	a[0]
 	`
 
-	testScript(SCRIPT, valueInt(42), t)
+	testScript(SCRIPT, valIntRaw(42), t)
 }
 
 func TestArrayDelete(t *testing.T) {

@@ -16,7 +16,7 @@ func TestIntToValueCachedNoAlloc(t *testing.T) {
 		if allocs != 0 {
 			t.Errorf("intToValue(%d): got %v allocs, want 0", n, allocs)
 		}
-		if v, ok := perfSinkValue.(valueInt); !ok || int64(v) != n {
+		if v, ok := asInt(perfSinkValue); !ok || v != n {
 			t.Errorf("intToValue(%d) = %v", n, perfSinkValue)
 		}
 	}
@@ -56,22 +56,22 @@ func TestFloatToValue(t *testing.T) {
 	negZero := math.Copysign(0, -1)
 
 	v := floatToValue(negZero)
-	if _, isInt := v.(valueInt); isInt {
+	if _, isInt := asInt(v); isInt {
 		t.Errorf("floatToValue(-0) returned valueInt %v", v)
 	}
 	if !math.Signbit(v.ToFloat()) {
 		t.Errorf("floatToValue(-0): sign lost, got %v", v.ToFloat())
 	}
 
-	if v, ok := floatToValue(0).(valueInt); !ok || v != 0 {
+	if v, ok := asInt(floatToValue(0)); !ok || v != 0 {
 		t.Errorf("floatToValue(+0) = %v, want valueInt(0)", v)
 	}
-	if v, ok := floatToValue(-42).(valueInt); !ok || v != -42 {
+	if v, ok := asInt(floatToValue(-42)); !ok || v != -42 {
 		t.Errorf("floatToValue(-42) = %v, want valueInt(-42)", v)
 	}
 	if v := floatToValue(1.5); v.ToFloat() != 1.5 {
 		t.Errorf("floatToValue(1.5) = %v", v)
-	} else if _, isInt := v.(valueInt); isInt {
+	} else if _, isInt := asInt(v); isInt {
 		t.Errorf("floatToValue(1.5) returned valueInt")
 	}
 	if v := floatToValue(math.NaN()); !math.IsNaN(v.ToFloat()) {
@@ -83,12 +83,12 @@ func TestFloatToValue(t *testing.T) {
 	if v := floatToValue(math.Inf(-1)); !math.IsInf(v.ToFloat(), -1) {
 		t.Errorf("floatToValue(-Inf) = %v", v)
 	}
-	if v, ok := floatToValue(float64(maxInt)).(valueInt); !ok || int64(v) != int64(maxInt) {
+	if v, ok := asInt(floatToValue(float64(maxInt))); !ok || v != int64(maxInt) {
 		t.Errorf("floatToValue(maxInt) = %v, want valueInt(maxInt)", v)
 	}
 	if v := floatToValue(float64(maxInt) * 2); v.ToFloat() != float64(maxInt)*2 {
 		t.Errorf("floatToValue(maxInt*2) = %v", v)
-	} else if _, isInt := v.(valueInt); isInt {
+	} else if _, isInt := asInt(v); isInt {
 		t.Errorf("floatToValue(maxInt*2) returned valueInt")
 	}
 }
@@ -96,7 +96,7 @@ func TestFloatToValue(t *testing.T) {
 func TestIntToValueOutsideCache(t *testing.T) {
 	for _, n := range []int64{1024, -257} {
 		perfSinkValue = intToValue(n)
-		if v, ok := perfSinkValue.(valueInt); !ok || int64(v) != n {
+		if v, ok := asInt(perfSinkValue); !ok || v != n {
 			t.Errorf("intToValue(%d) = %v", n, perfSinkValue)
 		}
 	}

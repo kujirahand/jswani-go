@@ -43,7 +43,7 @@ func (i *importedString) ToInteger() int64 {
 }
 
 func (i *importedString) toString() String {
-	return i
+	return strImported(i)
 }
 
 func (i *importedString) string() unistring.String {
@@ -55,7 +55,7 @@ func (i *importedString) string() unistring.String {
 }
 
 func (i *importedString) ToString() Value {
-	return valStr(i)
+	return valStr(strImported(i))
 }
 
 func (i *importedString) String() string {
@@ -83,7 +83,7 @@ func (i *importedString) ToBoolean() bool {
 }
 
 func (i *importedString) ToObject(r *Runtime) *Object {
-	return r._newString(i, r.getStringPrototype())
+	return r._newString(strImported(i), r.getStringPrototype())
 }
 
 func (i *importedString) SameAs(other Value) bool {
@@ -105,21 +105,21 @@ func (i *importedString) StrictEquals(other Value) bool {
 	// Stage 3 (issue #37) residual: see string_ascii.go StrictEquals.
 	// This switch is the string type's own representation dispatch and
 	// uses concrete internals the stage-1 accessors do not expose.
-	switch otherStr := other.(type) {
-	case asciiString:
+	switch other.kind() {
+	case kindASCII:
 		if i.u != nil {
 			return false
 		}
-		return i.s == string(otherStr)
-	case unicodeString:
+		return i.s == string(asASCIIPayload(other))
+	case kindUnicode:
 		i.ensureScanned()
-		if i.u != nil && i.u.equals(otherStr) {
+		if i.u != nil && i.u.equals(asUnicodePayload(other)) {
 			return true
 		}
-	case *importedString:
-		return i.s == otherStr.s
-	case *concatString:
-		return i.StrictEquals(valStr(otherStr.flatten()))
+	case kindImported:
+		return i.s == asImportedPtr(other).s
+	case kindConcat:
+		return i.StrictEquals(valStr(asConcatPtr(other).flatten()))
 	}
 	return false
 }
@@ -166,9 +166,9 @@ func (i *importedString) Length() int {
 
 func (i *importedString) Concat(v String) String {
 	if !i.scanned {
-		if v, ok := v.(*importedString); ok {
-			if !v.scanned {
-				return &importedString{s: i.s + v.s}
+		if v.kind() == kindImported {
+			if o := asImportedPtr(v.Value); !o.scanned {
+				return strImported(&importedString{s: i.s + o.s})
 			}
 		}
 		i.ensureScanned()

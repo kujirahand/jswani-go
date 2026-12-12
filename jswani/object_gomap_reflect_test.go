@@ -93,11 +93,11 @@ func TestGoMapReflectJSON(t *testing.T) {
 	}
 	f := vm.Get("f")
 	if call, ok := AssertFunction(f); ok {
-		v, err := call(nil, ([]Value{vm.ToValue(m)})...)
+		v, err := call(Value{}, ([]Value{vm.ToValue(m)})...)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !v.StrictEquals(asciiString(`{"t":"42"}`)) {
+		if !v.StrictEquals(valStr(strASCII(asciiString(`{"t":"42"}`)))) {
 			t.Fatalf("Unexpected value: %v", v)
 		}
 	} else {
@@ -270,7 +270,7 @@ func TestGoMapReflectUnicode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res == nil || !res.StrictEquals(valueInt(42)) {
+	if res.IsZero() || !res.StrictEquals(valIntRaw(42)) {
 		t.Fatalf("Unexpected value: %v", res)
 	}
 }
@@ -325,7 +325,7 @@ func TestGoMapReflectKeyToString(t *testing.T) {
 		sort.Slice(keys1, func(a, b int) bool {
 			return strings.Compare(keys1[a].String(), keys1[b].String()) < 0
 		})
-		if len(keys1) != 2 || keys1[0] != asciiString("1") || keys1[1] != asciiString("2") {
+		if len(keys1) != 2 || !identical(keys1[0], valStr(strASCII(asciiString("1")))) || !identical(keys1[1], valStr(strASCII(asciiString("2")))) {
 			t.Fatal(keys1)
 		}
 	}
@@ -354,14 +354,14 @@ func TestGoMapReflectNil(t *testing.T) {
 
 	t.Run("nil map", func(t *testing.T) {
 		var m map[string]int
-		if v := vm.ToValue(m); v != _null {
+		if v := vm.ToValue(m); !identical(v, _null) {
 			t.Fatal(v)
 		}
 	})
 
 	t.Run("nil pointer to map", func(t *testing.T) {
 		var m *map[string]int
-		if v := vm.ToValue(m); v != _null {
+		if v := vm.ToValue(m); !identical(v, _null) {
 			t.Fatal(v)
 		}
 	})

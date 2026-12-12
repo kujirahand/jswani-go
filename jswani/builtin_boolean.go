@@ -48,7 +48,7 @@ func (r *Runtime) booleanproto_valueOf(call FunctionCall) Value {
 	}
 
 	r.typeErrorResult(true, "Method Boolean.prototype.valueOf is called on incompatible receiver")
-	return nil
+	return Value{}
 }
 
 func (r *Runtime) getBooleanPrototype() *Object {

@@ -68,7 +68,7 @@ func (m *orderedMap) get(key Value) Value {
 		return entry.value
 	}
 
-	return nil
+	return Value{}
 }
 
 func (m *orderedMap) getOrInsert(key, value Value) Value {
@@ -83,8 +83,8 @@ func (m *orderedMap) getOrInsert(key, value Value) Value {
 func (m *orderedMap) remove(key Value) bool {
 	h, entry, hPrev := m.lookup(key)
 	if entry != nil {
-		entry.key = nil
-		entry.value = nil
+		entry.key = Value{}
+		entry.value = Value{}
 
 		// remove from the doubly-linked list
 		if entry.iterPrev != nil {
@@ -169,8 +169,8 @@ func (m *orderedMap) newIter() *orderedMapIter {
 
 func (m *orderedMap) clear() {
 	for item := m.iterFirst; item != nil; item = item.iterNext {
-		item.key = nil
-		item.value = nil
+		item.key = Value{}
+		item.value = Value{}
 		if item.iterPrev != nil {
 			item.iterPrev.iterNext = nil
 		}

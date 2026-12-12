@@ -306,12 +306,12 @@ func (r *Runtime) executeAsyncModule(state *evaluationState, c CyclicModuleInsta
 	p, res, rej := r.NewPromise()
 	r.performPromiseThen(p, r.ToValue(func(call FunctionCall) Value {
 		r.asyncModuleExecutionFulfilled(state, c)
-		return nil
+		return Value{}
 	}), r.ToValue(func(call FunctionCall) Value {
 		// we use this signature so that sobek doesn't try to infer types and wrap them
 		err := call.Argument(0)
 		r.asyncModuleExecutionRejected(state, c, err)
-		return nil
+		return Value{}
 	}), nil)
 	_, _ = c.ExecuteModule(r, res, rej)
 }
@@ -493,7 +493,7 @@ func (r *Runtime) continueDynamicImport(promiseCapability *promiseCapability, re
 
 	rejectionClosure := r.ToValue(func(call FunctionCall) Value {
 		promiseCapability.reject(call.Argument(0))
-		return nil
+		return Value{}
 	})
 	linkAndEvaluateClosure := r.ToValue(func(call FunctionCall) Value {
 		// Evaluation must not drain promise jobs before its reactions are attached.
@@ -515,16 +515,16 @@ func (r *Runtime) continueDynamicImport(promiseCapability *promiseCapability, re
 				}
 			}
 			promiseCapability.reject(r.ToValue(err))
-			return nil
+			return Value{}
 		}
 		evaluationPromise := module.Evaluate(r)
 		onFullfill := r.ToValue(func(call FunctionCall) Value {
 			namespace := r.NamespaceObjectFor(module)
 			promiseCapability.resolve(valObj(namespace))
-			return nil
+			return Value{}
 		})
 		r.performPromiseThen(evaluationPromise, onFullfill, rejectionClosure, nil)
-		return nil
+		return Value{}
 	})
 
 	r.performPromiseThen(loadPromise.Export().(*Promise), linkAndEvaluateClosure, rejectionClosure, nil)

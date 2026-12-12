@@ -46,9 +46,9 @@ const (
 )
 
 var (
-	hintDefault Value = valStr(asciiString("default"))
-	hintNumber  Value = valStr(asciiString("number"))
-	hintString  Value = valStr(asciiString("string"))
+	hintDefault Value = valStr(strASCII(asciiString("default")))
+	hintNumber  Value = valStr(strASCII(asciiString("number")))
+	hintString  Value = valStr(strASCII(asciiString("string")))
 )
 
 type Object struct {
@@ -75,7 +75,13 @@ type PropertyDescriptor struct {
 
 func (p *PropertyDescriptor) Empty() bool {
 	var empty PropertyDescriptor
-	return *p == empty
+	return p.jsDescriptor == empty.jsDescriptor &&
+		identical(p.Value, empty.Value) &&
+		p.Writable == empty.Writable &&
+		p.Configurable == empty.Configurable &&
+		p.Enumerable == empty.Enumerable &&
+		identical(p.Getter, empty.Getter) &&
+		identical(p.Setter, empty.Setter)
 }
 
 func (p *PropertyDescriptor) IsAccessor() bool {
@@ -351,7 +357,7 @@ func (o *baseObject) ownGet(name unistring.String) (v Value, exists bool) {
 	if i := o.shape.lookup(name); i >= 0 {
 		return o.slots[i], true
 	}
-	return nil, false
+	return Value{}, false
 }
 
 // ownProp returns the raw own string-keyed slot, or nil if there is none.
@@ -362,7 +368,7 @@ func (o *baseObject) ownProp(name unistring.String) Value {
 	if i := o.shape.lookup(name); i >= 0 {
 		return o.slots[i]
 	}
-	return nil
+	return Value{}
 }
 
 // ownSet stores v in the slot of name without touching the property order. Use ownAdd for new properties.
@@ -575,7 +581,7 @@ func (o *baseObject) hasAndGetStr(name unistring.String, receiver Value) (Value,
 		}
 		return o.prototype.self.hasAndGetStr(name, receiver)
 	}
-	return nil, false
+	return Value{}, false
 }
 
 // hasAndGetOwnStr implements the hasAndGetStr fast path for objects whose own property lookup must
@@ -601,7 +607,7 @@ func (o *baseObject) hasAndGetOwnStr(name unistring.String, own Value, receiver 
 		}
 		return o.prototype.self.hasAndGetStr(name, receiver)
 	}
-	return nil, false
+	return Value{}, false
 }
 
 func (o *baseObject) getOwnPropIdx(idx valueInt) Value {
@@ -612,7 +618,7 @@ func (o *baseObject) getOwnPropSym(s *Symbol) Value {
 	if o.symValues != nil {
 		return o.symValues.get(valSym(s))
 	}
-	return nil
+	return Value{}
 }
 
 func (o *baseObject) getOwnPropStr(name unistring.String) Value {
@@ -646,7 +652,7 @@ func (o *baseObject) _delete(name unistring.String) {
 		}
 		if i == s.n-1 {
 			// removing the last added property is just a step back in the transition tree
-			o.slots[i] = nil
+			o.slots[i] = Value{}
 			o.slots = o.slots[:i]
 			o.shape = s.parent
 			return
@@ -858,7 +864,7 @@ func (o *baseObject) setForeignIdx(name valueInt, val, receiver Value, throw boo
 	if idx := toIdx(name); idx != math.MaxUint32 {
 		o.ensurePropOrder()
 		if o.idxPropCount == 0 {
-			return o._setForeignIdx(name, nil, val, receiver, throw)
+			return o._setForeignIdx(name, Value{}, val, receiver, throw)
 		}
 	}
 	return o.setForeignStr(name.string(), val, receiver, throw)
@@ -973,7 +979,7 @@ func (o *baseObject) _defineOwnProperty(name unistring.String, getName func() un
 		existing = propToValueProp(existingValue)
 	}
 	if !o.val.runtime.isCompatiblePropertyDescriptor(name, getName, o.extensible, &descr, existing, throw) {
-		return nil, false
+		return Value{}, false
 	}
 
 	if existing == nil {
@@ -1006,13 +1012,13 @@ func (o *baseObject) _defineOwnProperty(name unistring.String, getName func() un
 
 	if !isEmptyValue(descr.Getter) {
 		existing.getterFunc = propGetter(valObj(o.val), descr.Getter, o.val.runtime)
-		existing.value = nil
+		existing.value = Value{}
 		existing.accessor = true
 	}
 
 	if !isEmptyValue(descr.Setter) {
 		existing.setterFunc = propSetter(valObj(o.val), descr.Setter, o.val.runtime)
-		existing.value = nil
+		existing.value = Value{}
 		existing.accessor = true
 	}
 
@@ -1106,7 +1112,7 @@ func (o *baseObject) getPrivateEnv(typ *privateEnvType, create bool) *privateEle
 }
 
 func (o *Object) tryPrimitive(methodName unistring.String) Value {
-	if method, ok := asObject(o.self.getStr(methodName, nil)); ok {
+	if method, ok := asObject(o.self.getStr(methodName, Value{})); ok {
 		if call, ok := method.self.assertCallable(); ok {
 			v := call(FunctionCall{
 				This: valObj(o),
@@ -1116,7 +1122,7 @@ func (o *Object) tryPrimitive(methodName unistring.String) Value {
 			}
 		}
 	}
-	return nil
+	return Value{}
 }
 
 func (o *Object) ordinaryToPrimitiveNumber() Value {
@@ -1144,7 +1150,7 @@ func (o *Object) ordinaryToPrimitiveString() Value {
 }
 
 func (o *Object) tryExoticToPrimitive(hint Value) Value {
-	exoticToPrimitive := toMethod(o.self.getSym(SymToPrimitive, nil))
+	exoticToPrimitive := toMethod(o.self.getSym(SymToPrimitive, Value{}))
 	if exoticToPrimitive != nil {
 		ret := exoticToPrimitive(FunctionCall{
 			This:      valObj(o),
@@ -1155,7 +1161,7 @@ func (o *Object) tryExoticToPrimitive(hint Value) Value {
 		}
 		panic(o.runtime.NewTypeError("Cannot convert object to primitive value"))
 	}
-	return nil
+	return Value{}
 }
 
 func (o *Object) toPrimitiveNumber() Value {
@@ -1207,19 +1213,19 @@ func (o *baseObject) preventExtensions(bool) bool {
 }
 
 func (o *baseObject) sortLen() int {
-	return toIntStrict(toLength(o.val.self.getStr("length", nil)))
+	return toIntStrict(toLength(o.val.self.getStr("length", Value{})))
 }
 
 func (o *baseObject) sortGet(i int) Value {
-	return o.val.self.getIdx(valueInt(i), nil)
+	return o.val.self.getIdx(valueInt(i), Value{})
 }
 
 func (o *baseObject) swap(i int, j int) {
 	ii := valueInt(i)
 	jj := valueInt(j)
 
-	x := o.val.self.getIdx(ii, nil)
-	y := o.val.self.getIdx(jj, nil)
+	x := o.val.self.getIdx(ii, Value{})
+	y := o.val.self.getIdx(jj, Value{})
 
 	o.val.self.setOwnIdx(ii, y, false)
 	o.val.self.setOwnIdx(jj, x, false)
@@ -1234,7 +1240,7 @@ func (o *baseObject) export(ctx *objectExportCtx) interface{} {
 	ctx.put(o.val, m)
 	for _, itemName := range keys {
 		itemNameStr := itemName.String()
-		v := o.val.self.getStr(itemName.string(), nil)
+		v := o.val.self.getStr(itemName.string(), Value{})
 		if !isEmptyValue(v) {
 			m[itemNameStr] = exportValue(v, ctx)
 		} else {
@@ -1273,7 +1279,7 @@ func genericExportToMap(o *Object, dst reflect.Value, typ reflect.Type, ctx *obj
 			kv = reflect.ValueOf(item.name.String())
 		}
 
-		ival := o.self.getStr(item.name.string(), nil)
+		ival := o.self.getStr(item.name.string(), Value{})
 		if !isEmptyValue(ival) {
 			vv := reflect.New(elemTyp).Elem()
 			err = r.toReflectValue(ival, vv, ctx)
@@ -1324,7 +1330,7 @@ func exportToArrayOrSliceWithIterator(ir *iteratorRecord, o *Object, dst reflect
 		// array-like
 		var lp Value
 		if _, ok := o.self.assertCallable(); !ok {
-			lp = o.self.getStr("length", nil)
+			lp = o.self.getStr("length", Value{})
 		}
 		if isEmptyValue(lp) {
 			return fmt.Errorf("cannot convert %v to %v: not an array or iterable", o, typ)
@@ -1339,7 +1345,7 @@ func exportToArrayOrSliceWithIterator(ir *iteratorRecord, o *Object, dst reflect
 		}
 		ctx.putTyped(o, typ, dst.Interface())
 		for i := 0; i < l; i++ {
-			val := nilSafe(o.self.getIdx(valueInt(i), nil))
+			val := nilSafe(o.self.getIdx(valueInt(i), Value{}))
 			err = r.toReflectValue(val, dst.Index(i), ctx)
 			if err != nil {
 				return
@@ -2026,7 +2032,7 @@ func (i *enumPropertiesIter) next() (propIterItem, iterNextFunc) {
 			break
 		}
 		if isEmptyValue(item.value) {
-			item.value = i.o.get(item.name, nil)
+			item.value = i.o.get(item.name, Value{})
 			if isEmptyValue(item.value) {
 				continue
 			}
