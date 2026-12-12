@@ -475,3 +475,8 @@ docs/benchmarks.md, "Ninth speedup pass (reverted)".
 
 - `_nOp3`/`_nCmp3` are split into generated instructions specialised by operator and operand place, and numeric constants take one instruction. Time: Mandelbrot **-17.2%**, PartialSums **-14.5%**, SpectralNorm **-10.5%**, NBody **-6.1%**, total **-3.1%** (medians of alternating A/B runs). Values off the fast path are not slower, and allocations are unchanged.
 - Full record: "Twenty-third speedup pass" in docs/benchmarks.md.
+
+## Twenty-fourth pass: cheaper function calls (Issue #90)
+
+- Fusing the call preamble and specialising int-constant branches, among others: Recursive **-15.2%**, total -1.4%.
+- Full record: "Twenty-fourth speedup pass" in docs/benchmarks.md.
