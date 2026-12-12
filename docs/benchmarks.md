@@ -2148,3 +2148,24 @@ so its +0.8% is taken to be noise.
 Compile-time cost (`BenchmarkRegOpsCompile`, fusion off → on, rounds 21 and 22
 together): a short script via `RunString` 7.10 → 7.11 µs, allocs 203 → 208;
 compiling all 19 programs 1.21 → 1.28 ms (+6.5%), allocs 28,811 → 29,358.
+Round 22 alone (rounds 21 and 22 compared, both with fusion on) adds allocs:
+29,221 → 29,358 (+137) over all 19 programs and 207 → 208 for the short script.
+The time difference was within noise.
+
+### Loops off the fast path (review of PR #93)
+
+At first, when `regLoopJump` failed its operand checks it jumped to the
+`regCmpJump`, which ran the same checks again. On failure it now runs the
+instruction that `regCmpJump` replaced directly instead.
+
+`BenchmarkRegOpsLoopEnd` (package `jswani`) compares a loop whose condition is
+`i < 1` (numbers) with one whose condition is `i < true` (never on the fast
+path). Medians of 9 alternating runs (ms/op).
+
+| Condition | Round 21 | Round 22 (before fix) | Round 22 (after fix) |
+|---|---:|---:|---:|
+| Number | 7.22 | 6.54 | 6.64 (-8.1% vs round 21) |
+| Non-number | 16.20 | 17.92 | 15.45 (-4.6% vs round 21) |
+
+After the fix the number case is about 1.5% slower than before it, but still
+faster than round 21.

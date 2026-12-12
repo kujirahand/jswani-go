@@ -422,10 +422,13 @@ func (r *regIncDec) exec(vm *vm) {
 
 // regLoopJump replaces a `jump` whose target is a regCmpJump (the back
 // edge of a loop) and evaluates that condition itself. All offsets are
-// relative to the jump's pc. If the fast path does not apply it just
-// jumps, and the regCmpJump at the target deoptimises as usual.
+// relative to the jump's pc. If the fast path does not apply it moves to
+// the target and runs the instruction the regCmpJump there replaced, as
+// the regCmpJump's own fallback would, so the operands are not checked a
+// second time (review of PR #93).
 type regLoopJump struct {
 	a, b            regSrc
+	orig            instruction // the original first instruction at the target
 	back            int32
 	ifTrue, ifFalse int32
 	op              uint8
@@ -445,6 +448,7 @@ func (r *regLoopJump) exec(vm *vm) {
 		}
 	}
 	vm.pc += int(r.back)
+	r.orig.exec(vm)
 }
 
 // threadLoopEnds rewrites jumps that lead to a regCmpJump, then lets each
@@ -466,7 +470,7 @@ func threadLoopEnds(code []instruction) {
 		}
 		// c skips its jneP/jeqP at t+3: body at t+4, jump target t+3+off.
 		body, target := int32(j)+4, int32(j)+3+c.off
-		r := &regLoopJump{a: c.a, b: c.b, op: c.op, back: int32(j), ifTrue: body, ifFalse: target}
+		r := &regLoopJump{a: c.a, b: c.b, orig: c.orig, op: c.op, back: int32(j), ifTrue: body, ifFalse: target}
 		if c.onTrue {
 			r.ifTrue, r.ifFalse = target, body
 		}
