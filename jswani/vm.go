@@ -5549,9 +5549,15 @@ func (b *bindGlobal) exec(vm *vm) {
 	s := &vm.r.global.stash
 	for _, name := range b.lets {
 		s.createLexBinding(name, false)
+		if c := vm.r.globalLoads; c != nil {
+			c.invalidate(name)
+		}
 	}
 	for _, name := range b.consts {
 		s.createLexBinding(name, true)
+		if c := vm.r.globalLoads; c != nil {
+			c.invalidate(name)
+		}
 	}
 	vm.createGlobalFuncBindings(b.funcs, b.deletable)
 	vm.createGlobalVarBindings(b.vars, b.deletable)
