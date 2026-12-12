@@ -6,6 +6,8 @@ import (
 	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/kujirahand/jswani-go/unistring"
 )
 
 func (r *Runtime) newRegexpObject(proto *Object) *regexpObject {
@@ -793,6 +795,7 @@ func (r *Runtime) regexpproto_stdMatcher(call FunctionCall) Value {
 		if len(results) == 0 {
 			return _null
 		}
+		r.updateRegExpLegacyProps(s, results[len(results)-1])
 		a := make([]Value, 0, len(results))
 		for _, result := range results {
 			a = append(a, valStr(s.Substring(result.indexes[0], result.indexes[1])))
@@ -1060,6 +1063,9 @@ func (r *Runtime) regexpproto_stdSplitter(call FunctionCall) Value {
 	found := 0
 
 	results := pattern.findAllSubmatchIndex(s, 0, -1, false)
+	if len(results) > 0 {
+		r.updateRegExpLegacyProps(s, results[len(results)-1])
+	}
 	if targetLength == 0 {
 		if len(results) == 0 {
 			valueArray = append(valueArray, valStr(s))
@@ -1295,6 +1301,9 @@ func (r *Runtime) regexpproto_stdReplacer(call FunctionCall) Value {
 		index = rx.getLastIndex()
 	}
 	found := rx.pattern.findAllSubmatchIndex(s, toIntStrict(index), find, rx.pattern.sticky)
+	if len(found) > 0 {
+		r.updateRegExpLegacyProps(s, found[len(found)-1])
+	}
 	if rx.pattern.global || rx.pattern.sticky {
 		var newLastIndex int64
 		if !rx.pattern.global && len(found) > 0 {
@@ -1337,6 +1346,68 @@ func (r *Runtime) getRegExpStringIteratorPrototype() *Object {
 	return o
 }
 
+// installRegExpLegacyProps registers the legacy RegExp constructor
+// properties (Annex B): $1-$9, input/$_, lastMatch/$&, lastParen/$+,
+// leftContext/$` and rightContext/$'. Each is an accessor with
+// Enumerable=false and Configurable=true; aliases share the same
+// getter (and, for input/$_, setter) function objects. Only input/$_
+// has a setter, which sets the input slot.
+func (r *Runtime) installRegExpLegacyProps(rx objectImpl) {
+	put := func(name string, getter *Object, setter *Object) {
+		rx.setOwnStr(unistring.String(name), valProp(&valueProperty{
+			configurable: true,
+			getterFunc:   getter,
+			setterFunc:   setter,
+			accessor:     true,
+		}), false)
+	}
+	checkThis := func(call FunctionCall) {
+		// GetLegacyRegExpStaticProperty / SetLegacyRegExpStaticProperty
+		// throw a TypeError unless the receiver is this realm's RegExp
+		// constructor itself.
+		if !call.This.SameAs(valObj(r.getRegExp())) {
+			panic(r.NewTypeError("Legacy RegExp static property accessor called on incompatible receiver"))
+		}
+	}
+	getter := func(name string, get func() String) *Object {
+		return r.newNativeFunc(func(call FunctionCall) Value {
+			checkThis(call)
+			return valStr(legacyString(get()))
+		}, unistring.String(name), 0)
+	}
+
+	for i := 0; i < 9; i++ {
+		idx := i
+		name := fmt.Sprintf("$%d", i+1)
+		put(name, getter("get "+name, func() String { return r.regexpLegacy.captures[idx] }), nil)
+	}
+
+	inputGetter := getter("get input", func() String { return r.regexpLegacy.input })
+	inputSetter := r.newNativeFunc(func(call FunctionCall) Value {
+		checkThis(call)
+		r.regexpLegacy.input = call.Argument(0).toString()
+		return _undefined
+	}, "set input", 1)
+	put("input", inputGetter, inputSetter)
+	put("$_", inputGetter, inputSetter)
+
+	lastMatchGetter := getter("get lastMatch", func() String { return r.regexpLegacy.lastMatch })
+	put("lastMatch", lastMatchGetter, nil)
+	put("$&", lastMatchGetter, nil)
+
+	lastParenGetter := getter("get lastParen", func() String { return r.regexpLegacy.lastParen })
+	put("lastParen", lastParenGetter, nil)
+	put("$+", lastParenGetter, nil)
+
+	leftContextGetter := getter("get leftContext", func() String { return r.regexpLegacy.leftContext })
+	put("leftContext", leftContextGetter, nil)
+	put("$`", leftContextGetter, nil)
+
+	rightContextGetter := getter("get rightContext", func() String { return r.regexpLegacy.rightContext })
+	put("rightContext", rightContextGetter, nil)
+	put("$'", rightContextGetter, nil)
+}
+
 func (r *Runtime) getRegExp() *Object {
 	ret := r.global.RegExp
 	if ret == nil {
@@ -1347,6 +1418,7 @@ func (r *Runtime) getRegExp() *Object {
 			r.wrapNativeConstruct(r.builtin_newRegExp, ret, proto), proto, "RegExp", intToValue(2))
 		rx := ret.self
 		rx._putProp("escape", valObj(r.newNativeFunc(r.regexp_escape, "escape", 1)), true, false, true)
+		r.installRegExpLegacyProps(rx)
 		r.putSpeciesReturnThis(rx)
 	}
 	return ret

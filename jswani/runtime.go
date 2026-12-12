@@ -190,9 +190,23 @@ type RandSource func() float64
 
 type Now func() time.Time
 
+// regexpLegacyState holds the per-realm state backing the legacy RegExp
+// constructor properties (Annex B / legacy RegExp features): $1-$9, input,
+// lastMatch, lastParen, leftContext and rightContext. All fields start as
+// the empty string; a zero String is treated as empty by the getters.
+type regexpLegacyState struct {
+	input        String
+	lastMatch    String
+	lastParen    String
+	leftContext  String
+	rightContext String
+	captures     [9]String
+}
+
 type Runtime struct {
 	global          global
 	globalObject    *Object
+	regexpLegacy    regexpLegacyState
 	stringSingleton *stringObject
 	rand            RandSource
 	now             Now
