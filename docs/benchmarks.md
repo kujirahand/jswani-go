@@ -2169,3 +2169,88 @@ path). Medians of 9 alternating runs (ms/op).
 
 After the fix the number case is about 1.5% slower than before it, but still
 faster than round 21.
+
+## Twenty-third speedup pass: specialised numeric instructions (Issue #90)
+
+Round 22 showed that removing cheap instructions barely moves time, so the
+plan in Issue #90 switched to making the expensive instructions cheaper. In
+Mandelbrot, `_nOp3` and its callees took 41% of the time. Every `_nOp3`
+execution chose the operator (twice), where each operand lives (twice), and
+checked the destination's capacity.
+
+- `_nOp3` is split into 48 specialised instructions: operator (`+ - * /`) ×
+  where each operand lives (temporary T / numeric slot S) × destination
+  (T / S / S plus push). `_nCmp3` is split into 16 (comparison × operand
+  places). The type fixes the combination, so the run-time choices collapse
+  into the one instruction dispatch.
+- A specialised instruction computes only when both operands are floats (the
+  normal content of numeric slots and temporaries) and the destination has
+  room; otherwise it runs the original instruction unchanged.
+- The numeric constant pair `loadVal n; _toNum t` became one `_nConstSkip`.
+- The specialised instructions are generated (`jswani/vm_numeric_spec.go`,
+  from `jswani/gen_numspec.go` via `go generate ./jswani`); the rewrite is in
+  `jswani/compiler_numspec.go`. `enableNumSpecialize` turns it off.
+
+Tests (`jswani/numspec_internal_test.go`):
+
+- `TestNumSpecEachType` runs each of the 64 specialised instructions next to
+  the generic one from the same VM state and compares temporaries, slot
+  epochs, stack, pc, exceptions and `valueOf` calls. It covers every pair of
+  17 values (special floats, int-kind values, non-numbers, an uninitialised
+  slot), including destinations too short to write without growing. It caught
+  all three mutations tried on the generated code (comparison operator, slot
+  epoch, normalising the pushed value).
+- `TestNumSpecDifferential` compares whole-script results with the pass on and
+  off for every pair of 21 values. The scripts produce only some of the 64
+  instructions (11 arithmetic, 0 comparison), so the per-instruction check is
+  the test above (review of PR #94).
+
+Test262: 39,244 passed, 0 failed.
+
+### Results
+
+Medians of 5 alternating A/B runs against main (round 22), ms/op,
+`-benchtime=3x`, Apple Silicon. allocs/op is effectively unchanged.
+
+| Benchmark | before | after |
+|---|---:|---:|
+| ArrayOps | 473.1 | 476.4 (+0.7%) |
+| AsyncPromise | 503.9 | 508.0 (+0.8%) |
+| BinaryTrees | 457.4 | 450.5 (-1.5%) |
+| Closure | 492.1 | 490.5 (-0.3%) |
+| FannkuchRedux | 334.2 | 329.4 (-1.4%) |
+| JSON | 492.4 | 495.2 (+0.6%) |
+| **Mandelbrot** | 412.0 | **341.0 (-17.2%)** |
+| MapSet | 480.1 | 477.7 (-0.5%) |
+| **NBody** | 474.2 | **445.4 (-6.1%)** |
+| NSieve | 311.7 | 309.9 (-0.6%) |
+| ObjectAccess | 493.3 | 481.0 (-2.5%) |
+| **PartialSums** | 532.2 | **455.1 (-14.5%)** |
+| Recursive | 392.5 | 392.4 (-0.0%) |
+| Sorting | 459.1 | 452.2 (-1.5%) |
+| **SpectralNorm** | 446.9 | **399.9 (-10.5%)** |
+| StringConcat | 456.6 | 449.0 (-1.7%) |
+| StringLarge | 488.4 | 487.7 (-0.1%) |
+| StringOps | 498.5 | 491.1 (-1.5%) |
+| StringRegexp | 548.0 | 544.4 (-0.7%) |
+| **total** | **8,747** | **8,477 (-3.1%)** |
+
+Executed instructions fell 3.3% in total (SpectralNorm -12.1%, PartialSums
+-10.1%, Mandelbrot -5.9%, NBody -0.4%). Time fell more than the instruction
+count, the opposite of round 22.
+
+`BenchmarkNumSpec` (package `jswani`, medians of 11 alternating runs). The
+loops compute `s = x * y + s * 0.5 - y / x` and `s = x * y * y`.
+
+| Workload | off | on |
+|---|---:|---:|
+| Floats (all on the fast path) | 4.40 ms | 2.74 ms (-38%) |
+| Numeric strings, first expression (`x * y` and `y / x` fall back; the operations on their numeric results stay on the fast path, so the two are mixed) | 23.52 ms | 22.95 ms (-2.4%) |
+| Numeric strings, `x * y * y` (both operations read a string, so every one falls back) | 17.96 ms | 17.95 ms (±0%) |
+| Compiling all 19 `benchmarks/*.js` | 1.31 ms, 29,358 allocs | 1.33 ms, 29,590 allocs |
+
+When every operation falls back, the difference is within noise (±2% in
+other runs of the same setup). The first version of this table described the
+second row as never on the fast path; it is mixed, so the rows are now
+separate (review of PR #94). Compilation allocates 232 more times (0.8%); the
+time difference was within noise.

@@ -3,6 +3,7 @@
 package tests
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/kujirahand/jswani-go/jswani"
@@ -40,8 +41,17 @@ func TestNumericFusionOpCounts(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	counts := jswani.OpCounts()
-	nOp3 := counts["jswani._nOp3"]
-	nCmp3 := counts["jswani._nCmp3"]
+	// _nOp3/_nCmp3 run as their specialised forms (_nOp3AddSST and so
+	// on, Issue #90 round 23), so count every type with the prefix.
+	var nOp3, nCmp3 uint64
+	for name, n := range counts {
+		switch {
+		case strings.HasPrefix(name, "jswani._nOp3"):
+			nOp3 += n
+		case strings.HasPrefix(name, "jswani._nCmp3"):
+			nCmp3 += n
+		}
+	}
 	loads := counts["jswani.loadNumSlot"]
 	stores := counts["jswani.storeNumSlot"]
 	t.Logf("_nOp3=%d _nCmp3=%d loadNumSlot=%d storeNumSlot=%d", nOp3, nCmp3, loads, stores)

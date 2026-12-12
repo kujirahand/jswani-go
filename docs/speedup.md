@@ -470,3 +470,8 @@ docs/benchmarks.md, "Ninth speedup pass (reverted)".
 
 - `i++` → `jump` → condition is now one instruction. Executed instructions fell **6.5%** in total (NSieve -21.4%, FannkuchRedux -13.7%), but time only **0.9%** (NSieve -5.7%).
 - Full record: "Twenty-second speedup pass" in docs/benchmarks.md.
+
+## Twenty-third pass: specialised numeric instructions (Issue #90)
+
+- `_nOp3`/`_nCmp3` are split into generated instructions specialised by operator and operand place, and numeric constants take one instruction. Time: Mandelbrot **-17.2%**, PartialSums **-14.5%**, SpectralNorm **-10.5%**, NBody **-6.1%**, total **-3.1%** (medians of alternating A/B runs). Values off the fast path are not slower, and allocations are unchanged.
+- Full record: "Twenty-third speedup pass" in docs/benchmarks.md.
