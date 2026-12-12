@@ -71,6 +71,37 @@ func fuseAt(code []instruction, i int) int {
 	}
 
 	switch first := code[i].(type) {
+	// Numeric capture fusion (Issue #5 candidate 2): a load or call
+	// directly followed by _toNum captures its result into the numeric
+	// tmp, absorbing the _toNum. The load is the last instruction of a
+	// numeric-mode leaf, never a branch target.
+	case *getElemLocal:
+		if tn, ok := at(i + 1).(_toNum); ok {
+			code[i] = &getElemLocalNum{recv: first.recv, idx: first.idx, recvBinding: first.recvBinding, idxBinding: first.idxBinding, tmp: tn.idx, skip: 1}
+			return 1
+		}
+	case _getElem:
+		if tn, ok := at(i + 1).(_toNum); ok {
+			code[i] = getElemNum{tmp: tn.idx, skip: 1}
+			return 1
+		}
+	case *getProp:
+		if tn, ok := at(i + 1).(_toNum); ok {
+			// Copying propIC shares its atomic cache pointer, so the
+			// inline cache recorded so far carries over.
+			code[i] = &getPropNum{propIC: first.propIC, tmp: tn.idx, skip: 1}
+			return 1
+		}
+	case call:
+		if tn, ok := at(i + 1).(_toNum); ok {
+			code[i] = callNum{numargs: first, tmp: tn.idx}
+			return 1
+		}
+	case loadStack, loadStack1, loadStackLex, loadStack1Lex, loadStash, loadStashLex, loadSlotBoxed:
+		if tn, ok := at(i + 1).(_toNum); ok {
+			code[i] = captureNum{inner: code[i], tmp: tn.idx}
+			return 1
+		}
 	case loadNumSlot:
 		t := first.tmp
 		if second, ok := at(i + 1).(loadNumSlot); ok {

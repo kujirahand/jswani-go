@@ -383,3 +383,17 @@ docs/benchmarks.md, "Ninth speedup pass (reverted)".
   Sol review showed that richer value expressions can reassign the
   index through getters/Proxy/`valueOf` while they run.
 - Full record: docs/benchmarks.md, "Fourteenth speedup pass".
+
+## Fifteenth speedup pass: numeric capture fusion (Issue #5 candidate 2)
+
+- Loads and calls whose result a numeric expression needs no longer
+  round-trip through the generic stack plus a separate `_toNum`:
+  element/property loads capture directly into the numeric tmp
+  (`getElemLocalNum`/`getElemNum`/`getPropNum`), plain calls arm a
+  return capture (`callNum`), and single variable loads are wrapped
+  (`captureNum`). Executed instructions: SpectralNorm -14.53%
+  (`_toNum` 4,400,400 -> 1,600,000), NBody -9.38% (`_toNum` 725,301
+  -> 25,021), ObjectAccess -6.07%, JSON -6.39%, total -4.22%
+  (119,942,195 -> 114,884,019), no program worse, allocations
+  unchanged.
+- Full record: docs/benchmarks.md, "Fifteenth speedup pass".

@@ -1556,3 +1556,95 @@ Executed instructions (`go test -tags jswani_opcount -run TestOpCounts
   above), reproduced and fixed; the remaining points (fast-path
   guards, stack discipline, `bindLocalRefs` idempotence, slot
   exclusion) were confirmed sound.
+
+## Fifteenth speedup pass: numeric capture fusion (Issue #5 candidate 2)
+
+[Japanese version](benchmarks-ja.md)
+
+In numeric expression mode, a leaf that is not already a numeric slot
+was compiled as a generic load/call followed by `_toNum`, which pops
+the value straight back into a numeric tmp. `fuseNumericOps` now
+absorbs that `_toNum` into the producing instruction:
+
+- `getElemLocalNum` (element load with local receiver/index),
+  `getElemNum` (stack element load) and `getPropNum` (property load,
+  inline cache carried over) store `numericTmp(result)` directly.
+- `callNum` replaces `call`+`_toNum`: it arms a pending capture
+  (`vm.numCapture`, saved/restored with the call context) before
+  delegating to the callee's `vmCall`. Frame-switching callees are
+  captured by `_ret`; synchronous callees (native, async, generator,
+  bound) are captured on the spot. Both paths verify that the return
+  target really is the absorbed `_toNum`, and exception unwinding
+  (`handleThrow`) drops a pending capture, so a stale flag can never
+  capture an unrelated value.
+- `captureNum` wraps a single stack/stash/slot load
+  (`loadStack`/`loadStackLex`/`loadStash`/`loadSlotBoxed` family),
+  which covers function arguments — the dominant `_toNum` source
+  inside SpectralNorm's `A(i, j)`.
+
+The loads and calls themselves are unchanged (same fast paths, same
+generic paths, same evaluation order and exceptions); `_toNum`
+performs no ToNumber conversion either, so semantics are identical.
+`finaliseVarAlloc` was taught the new forms (inner-load rewriting for
+`captureNum`, `bindLocalRefs` for `getElemLocalNum`) after Test262
+exposed a closure-capture compile failure.
+
+Executed instructions (opcount, base = main 9b63298 after candidate 1):
+
+| program | before | after | change |
+|---|---:|---:|---:|
+| array-ops.js | 10,511,933 | 10,175,547 | -3.20% |
+| binary-trees.js | 5,712,881 | 5,577,029 | -2.38% |
+| fannkuch-redux.js | 23,131,300 | 23,131,300 | +0.00% |
+| json.js | 1,095,157 | 1,025,152 | -6.39% |
+| mandelbrot.js | 6,845,738 | 6,835,638 | -0.15% |
+| n-body.js | 7,462,115 | 6,761,835 | -9.38% |
+| nsieve.js | 10,058,185 | 10,058,176 | -0.00% |
+| object-access.js | 5,271,631 | 4,951,591 | -6.07% |
+| partial-sums.js | 2,889,124 | 2,825,636 | -2.20% |
+| recursive.js | 5,565,631 | 5,565,631 | +0.00% |
+| sorting.js | 7,143,664 | 7,061,216 | -1.15% |
+| spectral-norm.js | 19,276,498 | 16,476,098 | -14.53% |
+| string-concat.js | 8,168,859 | 7,903,329 | -3.25% |
+| string-large.js | 1,608,255 | 1,568,247 | -2.49% |
+| string-ops.js | 4,095,851 | 3,899,721 | -4.79% |
+| string-regexp.js | 1,105,373 | 1,067,873 | -3.39% |
+| **total** | **119,942,195** | **114,884,019** | **-4.22%** |
+
+- `_toNum` executions across all programs drop 16,062,352 ->
+  5,946,000 (-63.0%); in the target programs: SpectralNorm
+  4,400,400 -> 1,600,000 (-63.6%), NBody 725,301 -> 25,021
+  (-96.6%). No program executes more instructions
+  than before; allocations are unchanged (all programs within noise,
+  e.g. NBody 112 -> 112, SpectralNorm 297 -> 297 allocs/op).
+- Wall-clock A/B (interleaved, medians of 5, benchtime 1x):
+  SpectralNorm 200.79 -> 194.01 ms (-3.4%), NBody 98.97 -> 97.51 ms
+  (-1.5%), BinaryTrees -1.6%, NSieve -0.3%, Sorting +1.1%. StringOps
+  measured +1 to +5% depending on batch order while its instruction
+  count fell -4.79% and allocations were unchanged; the absolute
+  times of both versions drifted upward together across batches, so
+  this is recorded as measurement drift on the shared VM rather than
+  a demonstrated regression. The deterministic instruction counts
+  are the primary evidence.
+- Test262: PASS 39,243 / FAIL 0 (maintained; a unique-file
+  extraction gives 39,242 on both main and this branch). Full suite
+  passes, including the repr guard (the new pass cases avoid new
+  `.(type)` spellings).
+- Mutation testing: 5 mutants (captureNum not popping, callNum not
+  arming the capture, getElemNum popping one slot instead of two,
+  getElemLocalNum writing tmp+1, _ret capture not popping), all
+  killed — the stack-discipline mutants are caught by array-literal
+  shapes whose `pushArrayItem` reads a fixed stack slot, the arming
+  mutant by the opcount test's `_toNum == 0` assertion.
+- Implementation note: the initial implementation was drafted with
+  Codex Terra (gpt-5.6-terra) after the Claude Code Sonnet session
+  limit was reached; the call-capture design, the finaliseVarAlloc
+  integration and all verification were done by the supervising
+  agent.
+- Codex Sol review: one finding — the slot-eligibility scan counted
+  every `captureNum` as a numeric op, while the slotted rewrite only
+  supports a plain `loadStack` inner load. The scan now only counts
+  `captureNum{loadStack}` and marks any other inner load ineligible
+  for numeric slots; lexical/argument shapes from the report were
+  added as regression tests (they pass before and after the fix, the
+  fix closes the remaining theoretical path).

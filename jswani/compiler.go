@@ -818,6 +818,15 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 							// nothing needs to be changed in this case
 						case *getElemLocal:
 							bindLocalRefs(&i.recv, &i.idx, i.recvBinding, i.idxBinding, b, int32(idx), localStash, localStashLex)
+						case *getElemLocalNum:
+							bindLocalRefs(&i.recv, &i.idx, i.recvBinding, i.idxBinding, b, int32(idx), localStash, localStashLex)
+						case captureNum:
+							if _, ok := i.inner.(loadStack); ok {
+								i.inner = loadStash(idx)
+							} else if _, ok := i.inner.(loadStackLex); ok {
+								i.inner = loadStashLex(idx)
+							}
+							*ap = i
 						case *setElemLocal:
 							bindLocalRefs(&i.recv, &i.idx, i.recvBinding, i.idxBinding, b, int32(idx), localStash, localStashLex)
 						case *deleteVar:
@@ -857,6 +866,17 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 					base2 := sc2.base
 					for _, pc2 := range *aps2 {
 						switch code2[base2+pc2].(type) {
+							case captureNum:
+								// Only a plain stack load can be rewritten to a boxed
+								// slot load by the slotted pass below; any other inner
+								// load (lexical, stash, slot) keeps the binding off
+								// numeric slots.
+								if _, ok := code2[base2+pc2].(captureNum).inner.(loadStack); ok {
+									numericOps++
+								} else {
+									eligible = false
+									break scan
+								}
 						case loadStack:
 							genericLoads++
 						case storeStack, storeStackP, initStack, initStackP:
@@ -955,6 +975,15 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 							*ap = &resolveMixedStack1{typ: i.typ, name: i.name, idx: idx, level: uint8(level), strict: i.strict}
 						case *getElemLocal:
 							bindLocalRefs(&i.recv, &i.idx, i.recvBinding, i.idxBinding, b, int32(idx), localStack1, localStack1Lex)
+						case *getElemLocalNum:
+							bindLocalRefs(&i.recv, &i.idx, i.recvBinding, i.idxBinding, b, int32(idx), localStack1, localStack1Lex)
+						case captureNum:
+							if _, ok := i.inner.(loadStack); ok {
+								i.inner = loadStack1(idx)
+							} else if _, ok := i.inner.(loadStackLex); ok {
+								i.inner = loadStack1Lex(idx)
+							}
+							*ap = i
 						case *setElemLocal:
 							bindLocalRefs(&i.recv, &i.idx, i.recvBinding, i.idxBinding, b, int32(idx), localStack1, localStack1Lex)
 						case *deleteVar:
@@ -981,10 +1010,17 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 							*ap = loadNumSlot{tmp: i.tmp, abs: slotAbs}
 						case storeNumVar:
 							*ap = storeNumSlot{abs: slotAbs, tmp: i.tmp, pop: i.pop}
-						case *getElemLocal, *setElemLocal:
+						case *getElemLocal, *setElemLocal, *getElemLocalNum:
 							// unreachable: the eligibility scan excludes bindings
 							// used by fused element accesses
 							s.c.assert(false, s.c.p.sourceOffset(pc), "Fused element access on slotted binding: %T", i)
+						case captureNum:
+							if _, ok := i.inner.(loadStack); ok {
+								i.inner = loadSlotBoxed{abs: slotAbs}
+								*ap = i
+							} else {
+								s.c.assert(false, s.c.p.sourceOffset(pc), "Unsupported instruction for slotted binding: %T", i)
+							}
 						default:
 							s.c.assert(false, s.c.p.sourceOffset(pc), "Unsupported instruction for slotted binding: %T", i)
 						}
@@ -1021,6 +1057,15 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 							*ap = &resolveMixedStack{typ: i.typ, name: i.name, idx: idx, level: uint8(level), strict: i.strict}
 						case *getElemLocal:
 							bindLocalRefs(&i.recv, &i.idx, i.recvBinding, i.idxBinding, b, int32(idx), localStack, localStackLex)
+						case *getElemLocalNum:
+							bindLocalRefs(&i.recv, &i.idx, i.recvBinding, i.idxBinding, b, int32(idx), localStack, localStackLex)
+						case captureNum:
+							if _, ok := i.inner.(loadStack); ok {
+								i.inner = loadStack(idx)
+							} else if _, ok := i.inner.(loadStackLex); ok {
+								i.inner = loadStackLex(idx)
+							}
+							*ap = i
 						case *setElemLocal:
 							bindLocalRefs(&i.recv, &i.idx, i.recvBinding, i.idxBinding, b, int32(idx), localStack, localStackLex)
 						case *deleteVar:

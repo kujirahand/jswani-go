@@ -555,3 +555,151 @@ func (t _nCmp3) exec(vm *vm) {
 	vm.pc++
 	vm.pc += t.skip
 }
+
+// --- Numeric capture fusion (Issue #5 candidate 2) ---
+//
+// Produced by Program.fuseNumericOps: an element/property load directly
+// followed by _toNum is replaced by one of these instructions, which
+// stores numericTmp(result) into the fusedTmp slot instead of pushing
+// the value and letting _toNum pop it back. The load itself is identical
+// to the unfused instruction (same fast path, same generic path, same
+// evaluation order and exceptions); _toNum performs no ToNumber
+// conversion either (non-numeric values are converted later by the
+// generic operand paths), so semantics are unchanged.
+
+type getElemLocalNum struct {
+	recv, idx               localSlotRef
+	recvBinding, idxBinding *binding
+	tmp                     uint32
+	skip                    int
+}
+
+func (g *getElemLocalNum) exec(vm *vm) {
+	v, ok := loadLocalSlot(vm, g.recv)
+	if !ok {
+		return
+	}
+	key, ok := loadLocalSlot(vm, g.idx)
+	if !ok {
+		return
+	}
+	if arr, i, ok := plainArrayElem(v, key); ok {
+		vm.setFusedTmp(g.tmp, numericTmp(arr.values[i]))
+		vm.pc += g.skip
+		return
+	}
+	obj := v.baseObject(vm.r)
+	if obj == nil {
+		vm.throw(vm.r.NewTypeError("Cannot read property '%s' of undefined", key))
+		return
+	}
+	propName := toPropertyKey(key)
+	vm.setFusedTmp(g.tmp, numericTmp(nilSafe(obj.get(propName, v))))
+	vm.pc += g.skip
+}
+
+type getElemNum struct {
+	tmp  uint32
+	skip int
+}
+
+func (g getElemNum) exec(vm *vm) {
+	v := vm.stack[vm.sp-2]
+	key := vm.stack[vm.sp-1]
+	obj := v.baseObject(vm.r)
+	if obj == nil {
+		vm.throw(vm.r.NewTypeError("Cannot read property '%s' of undefined", key))
+		return
+	}
+	propName := toPropertyKey(key)
+	res := nilSafe(obj.get(propName, v))
+	vm.sp -= 2
+	vm.setFusedTmp(g.tmp, numericTmp(res))
+	vm.pc += g.skip
+}
+
+// captureNum wraps a single stack load (local/stash/slot) that a
+// numeric expression needs: it replaces load+_toNum. The inner load
+// runs unchanged (including TDZ throws, which leave sp untouched and
+// pc/exception state set by the load itself); on success the pushed
+// value is captured into the fusedTmp slot and the _toNum is skipped.
+type captureNum struct {
+	inner instruction
+	tmp   uint32
+}
+
+func (c captureNum) exec(vm *vm) {
+	sp := vm.sp
+	c.inner.exec(vm)
+	if vm.sp != sp+1 {
+		return
+	}
+	v := vm.stack[vm.sp-1]
+	vm.sp--
+	// The inner load already advanced pc onto the absorbed _toNum;
+	// setFusedTmp advances it past it.
+	vm.setFusedTmp(c.tmp, numericTmp(v))
+}
+
+// callNum is a plain `call` whose result a numeric expression needs:
+// it replaces call+_toNum. It arms vm.numCapture before delegating to
+// the callee's vmCall, which either switches frames (the capture is
+// saved into the caller's context by saveCtx and performed by _ret) or
+// completes synchronously — native, async, generator and bound
+// callees — leaving the result on the stack top with pc advanced past
+// this instruction, in which case the capture happens here. Both paths
+// verify that the next instruction really is the absorbed _toNum.
+type callNum struct {
+	numargs call
+	tmp     uint32
+}
+
+func (c callNum) exec(vm *vm) {
+	n := int(c.numargs)
+	v := vm.stack[vm.sp-n-1]
+	obj := vm.toCallee(v) // panics on a non-callable, exactly like call
+	depth := len(vm.callStack)
+	vm.numCapture = int32(c.tmp) + 1
+	obj.self.vmCall(vm, n)
+	if len(vm.callStack) != depth {
+		// Frame switched: _ret performs the capture on return.
+		return
+	}
+	if vm.numCapture != 0 {
+		tmp := uint32(vm.numCapture - 1)
+		vm.numCapture = 0
+		if vm.pc >= 0 && vm.pc < len(vm.prg.code) {
+			if tn, ok := vm.prg.code[vm.pc].(_toNum); ok && tn.idx == tmp {
+				res := vm.stack[vm.sp-1]
+				vm.sp--
+				vm.setFusedTmp(tmp, numericTmp(res)) // advances pc past the _toNum
+			}
+		}
+	}
+}
+
+type getPropNum struct {
+	propIC
+	tmp  uint32
+	skip int
+}
+
+func (g *getPropNum) exec(vm *vm) {
+	v := vm.stack[vm.sp-1]
+	if res, ok := g.load(v); ok {
+		vm.sp--
+		vm.setFusedTmp(g.tmp, numericTmp(res))
+		vm.pc += g.skip
+		return
+	}
+	obj := v.baseObject(vm.r)
+	if obj == nil {
+		vm.throw(vm.r.NewTypeError("Cannot read property '%s' of undefined", g.name))
+		return
+	}
+	res := nilSafe(obj.self.getStr(g.name, v))
+	g.record(v)
+	vm.sp--
+	vm.setFusedTmp(g.tmp, numericTmp(res))
+	vm.pc += g.skip
+}
