@@ -2191,10 +2191,21 @@ checked the destination's capacity.
   from `jswani/gen_numspec.go` via `go generate ./jswani`); the rewrite is in
   `jswani/compiler_numspec.go`. `enableNumSpecialize` turns it off.
 
-The differential test (`jswani/numspec_internal_test.go`) runs every pair of
-21 values (-0, NaN, infinities, numeric strings, BigInt, an object with
-`valueOf` and more) through every operator, operand place, destination,
-comparison and constant. Test262: 39,244 passed, 0 failed.
+Tests (`jswani/numspec_internal_test.go`):
+
+- `TestNumSpecEachType` runs each of the 64 specialised instructions next to
+  the generic one from the same VM state and compares temporaries, slot
+  epochs, stack, pc, exceptions and `valueOf` calls. It covers every pair of
+  17 values (special floats, int-kind values, non-numbers, an uninitialised
+  slot), including destinations too short to write without growing. It caught
+  all three mutations tried on the generated code (comparison operator, slot
+  epoch, normalising the pushed value).
+- `TestNumSpecDifferential` compares whole-script results with the pass on and
+  off for every pair of 21 values. The scripts produce only some of the 64
+  instructions (11 arithmetic, 0 comparison), so the per-instruction check is
+  the test above (review of PR #94).
+
+Test262: 39,244 passed, 0 failed.
 
 ### Results
 
@@ -2228,13 +2239,18 @@ Executed instructions fell 3.3% in total (SpectralNorm -12.1%, PartialSums
 -10.1%, Mandelbrot -5.9%, NBody -0.4%). Time fell more than the instruction
 count, the opposite of round 22.
 
-`BenchmarkNumSpec` (package `jswani`, medians of 7 alternating runs):
+`BenchmarkNumSpec` (package `jswani`, medians of 11 alternating runs). The
+loops compute `s = x * y + s * 0.5 - y / x` and `s = x * y * y`.
 
 | Workload | off | on |
 |---|---:|---:|
-| Float loop | 4.41 ms | 2.76 ms (-37%) |
-| Numeric-string loop (never on the fast path) | 23.27 ms | 22.55 ms (-3%) |
-| Compiling all 19 `benchmarks/*.js` | 1.32 ms, 29,358 allocs | 1.33 ms, 29,590 allocs |
+| Floats (all on the fast path) | 4.40 ms | 2.74 ms (-38%) |
+| Numeric strings, first expression (`x * y` and `y / x` fall back; the operations on their numeric results stay on the fast path, so the two are mixed) | 23.52 ms | 22.95 ms (-2.4%) |
+| Numeric strings, `x * y * y` (both operations read a string, so every one falls back) | 17.96 ms | 17.95 ms (±0%) |
+| Compiling all 19 `benchmarks/*.js` | 1.31 ms, 29,358 allocs | 1.33 ms, 29,590 allocs |
 
-Code off the fast path did not get slower. Compilation allocates 232 more
-times (0.8%); the time difference was within noise.
+When every operation falls back, the difference is within noise (±2% in
+other runs of the same setup). The first version of this table described the
+second row as never on the fast path; it is mixed, so the rows are now
+separate (review of PR #94). Compilation allocates 232 more times (0.8%); the
+time difference was within noise.

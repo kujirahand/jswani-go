@@ -35,17 +35,21 @@ func BenchmarkRegOpsLoopEnd(b *testing.B) {
 }
 
 // BenchmarkNumSpec compares the specialised numeric instructions with the
-// generic ones (Issue #90 round 23): "float" stays on the fast path,
-// "string" never can (the operands are numeric strings, so every
-// operation falls back), and "compile" compiles every benchmark program.
+// generic ones (Issue #90 round 23). "float" stays on the fast path.
+// "mixed" has numeric-string operands, so x * y and y / x fall back but
+// the operations on their numeric results stay on the fast path.
+// "fallback" (s = x * y * y) reads a string in both of its operations, so
+// every specialised instruction falls back (review of PR #94). "compile"
+// compiles every benchmark program.
 func BenchmarkNumSpec(b *testing.B) {
-	loop := func(x, y string) string {
+	loopExpr := func(expr, x, y string) string {
 		return `(function (x0, y0) {
 			var x = x0, y = y0, s = 0;
-			for (var i = 0; i < 100000; i++) { s = x * y + s * 0.5 - y / x; }
+			for (var i = 0; i < 100000; i++) { s = ` + expr + `; }
 			return s;
 		})(` + x + `, ` + y + `)`
 	}
+	loop := func(x, y string) string { return loopExpr("x * y + s * 0.5 - y / x", x, y) }
 	files, err := filepath.Glob("../benchmarks/*.js")
 	if err != nil || len(files) == 0 {
 		b.Fatalf("no benchmark programs: %v", err)
@@ -63,7 +67,8 @@ func BenchmarkNumSpec(b *testing.B) {
 		run  func(b *testing.B) func()
 	}{
 		{"float", func(b *testing.B) func() { return runCompiled(b, loop("1.5", "2.25")) }},
-		{"string", func(b *testing.B) func() { return runCompiled(b, loop(`"1.5"`, `"2.25"`)) }},
+		{"mixed", func(b *testing.B) func() { return runCompiled(b, loop(`"1.5"`, `"2.25"`)) }},
+		{"fallback", func(b *testing.B) func() { return runCompiled(b, loopExpr("x * y * y", `"1.5"`, `"2.25"`)) }},
 		{"compile", func(b *testing.B) func() {
 			return func() {
 				for _, src := range corpus {
