@@ -471,3 +471,59 @@ Unmeasured or undecided:
 - How much each benchmark's allocations will drop (to be measured in stage 6)
 - Names of the new public API methods (`IsZero`, `AsObject`, `Val`, ...)
 - Whether to simplify `fusedTmpVal` in stage 7
+
+## 10. Stage 6 result: the flip (implemented)
+
+Implemented in one atomic PR, as recorded on issue #37: the flip
+cannot be split into independently green steps, because every
+intermediate state would need both representations at once. Stages
+0–5 had already moved all call sites behind the abstract API, so
+the flip itself is the swap of the definitions behind that API
+plus the mechanical translation of the sites that still mentioned
+the old interface directly (tests included).
+
+What changed:
+
+- `Value` is now the 2-E struct of §3: `{unsafe.Pointer, uint64}`
+  (16 bytes, incomparable). `value_repr.go` holds the struct, the
+  kind encoding of §3 (scalar kinds point into `kindAnchor`;
+  strings pack `len<<8 | kind`; the mapped/member variants are
+  flag bits above the kind byte) and is the only file that uses
+  `unsafe` for the representation. The `jswani_reprcheck` build
+  tag and checkptr (via `-race`) both pass.
+- `String` is a struct embedding `Value`; the string payloads are
+  reached through the dispatch layer (`value_dispatch.go`,
+  `string_dispatch.go`), which switches on `kind()`.
+- Public API per §8: `Value.IsZero()`, `Value.AsObject()`,
+  `Value.AsString()` and `(*Object).Val()` were added. Decisions
+  D1 (accept the incompatibility) and D2 (2-E) were taken by the
+  maintainer on 2026-12-12.
+- Compatibility shims where the old interface behaviour was
+  observable from Go: `Runtime.ToValue` maps a zero `Value` to
+  `null` (the old nil-interface behaviour) and accepts `String`
+  and `*Symbol` directly (both used to satisfy the `Value`
+  interface); a `Value`/`String` stored inside a Go container is
+  returned as-is by the reflect export path instead of being
+  wrapped as a Go object, and a typed-nil `*Object` inside one
+  becomes `null`; `Value.String()` of the zero value returns
+  `"<nil>"`, matching the old `fmt` output of a nil interface;
+  `exceptionFromValue` again takes the captured stack from an
+  error object carried by a `Value` (module evaluation rebuilds
+  exceptions from promise results on an idle vm), and accepts a
+  thrown `*Symbol` (the tc39 harness marker).
+
+Results (details in docs/benchmarks.md): total wall time
+2761.35 -> 2374.33 ms/op (-14.0%), total allocations
+14,360,601 -> 3,844,207 ops (-73.2%); no benchmark regressed.
+Test262 stays at PASS 39,243 / FAIL 0; the full test suite,
+`-race` (checkptr) and `-tags jswani_reprcheck` runs pass.
+Mutation testing: 8 mutants in the representation layer
+(string length packing, identical(), the undefined anchor,
+int payload, kind() anchor decoding, zero-value String(),
+the mapped-property flag, the yield-marker anchor exclusion)
+were all killed by the existing tests.
+
+Remaining: stage 7 (cleanups, e.g. `fusedTmpVal` simplification
+and this document's migration notes) and the asagao-browser
+follow-up to the D1 API changes (measured at 62 files and
+several hundred call sites).

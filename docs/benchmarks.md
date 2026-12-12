@@ -1373,3 +1373,43 @@ stage 6 (the representation flip itself) needs the user's
 decisions D1 (accepting the public-API breakage) and D2
 (2-E 16-byte layout vs the 2-C 24-byte fallback), and stage 7
 (cleanups).
+
+## Issue #37 stage 6: the representation flip (2-E)
+
+`Value` changed from an interface to the 16-byte tagged struct
+(design: docs/value-representation.md). Baseline is the tree
+after stage 5 (main d35d5cd), measured with `just bench` on the
+same machine; goja ratios use the goja numbers of the same run.
+
+| Benchmark | ms/op before | ms/op after | allocs/op before | allocs/op after |
+|---|---:|---:|---:|---:|
+| ArrayOps | 370.80 | 334.13 | 2,546,902 | 472,899 |
+| BinaryTrees | 145.12 | 130.63 | 543,606 | 543,523 |
+| FannkuchRedux | 301.01 | 278.50 | 57,005 | 59 |
+| JSON | 230.63 | 199.36 | 2,201,367 | 1,483,564 |
+| Mandelbrot | 85.38 | 83.22 | 2,605 | 19 |
+| NBody | 139.81 | 103.81 | 854,193 | 115 |
+| NSieve | 221.09 | 147.93 | 930,224 | 240 |
+| ObjectAccess | 125.38 | 123.53 | 653,269 | 315,897 |
+| PartialSums | 68.49 | 55.12 | 363,984 | 66 |
+| Recursive | 67.26 | 64.11 | 144 | 43 |
+| Sorting | 144.00 | 127.15 | 677,617 | 171,704 |
+| SpectralNorm | 224.27 | 224.19 | 404,273 | 301 |
+| StringConcat | 228.74 | 181.09 | 1,761,523 | 209,635 |
+| StringLarge | 98.58 | 70.63 | 917,997 | 72,270 |
+| StringOps | 158.78 | 126.12 | 1,599,223 | 96,432 |
+| StringRegexp | 152.01 | 124.81 | 846,669 | 477,440 |
+| **total** | **2761.35** | **2374.33** | **14,360,601** | **3,844,207** |
+
+- Total wall time -14.0%; total allocations -73.2%
+  (bytes/op 458,462,118 -> 344,841,434, -24.8%). The numeric
+  benchmarks (FannkuchRedux, Mandelbrot, NBody, NSieve,
+  PartialSums, SpectralNorm) drop to near-zero allocations:
+  number values no longer box into interface words.
+- Same-run goja totals: 3744.89 -> 3383.21 ms/op, so the
+  total goja ratio moves x1.36 -> x1.42 (goja's own numbers
+  vary between runs; jswani's total is the -14.0% above).
+- No benchmark regressed in time or allocations.
+- Test262: PASS 39,243 / FAIL 0. Full suite, `-race`
+  (checkptr) and `-tags jswani_reprcheck` pass.
+- Mutation testing: 8 representation-layer mutants, all killed.
