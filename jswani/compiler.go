@@ -816,6 +816,10 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 							i.idx = idx
 						case loadIndirect:
 							// nothing needs to be changed in this case
+						case *getElemLocal:
+							bindLocalRefs(&i.recv, &i.idx, i.recvBinding, i.idxBinding, b, int32(idx), localStash, localStashLex)
+						case *setElemLocal:
+							bindLocalRefs(&i.recv, &i.idx, i.recvBinding, i.idxBinding, b, int32(idx), localStash, localStashLex)
 						case *deleteVar:
 							i.level = uint8(level)
 						default:
@@ -858,6 +862,11 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 						case storeStack, storeStackP, initStack, initStackP:
 						case loadNumVar, storeNumVar:
 							numericOps++
+						case *getElemLocal, *setElemLocal:
+							// fused element accesses read the binding through a
+							// localSlotRef, which cannot address a numeric slot
+							eligible = false
+							break scan
 						default:
 							eligible = false
 							break scan
@@ -944,6 +953,10 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 							*ap = &loadMixedStack1Lex{name: i.name, idx: idx, level: uint8(level), callee: i.callee, strict: i.strict}
 						case *resolveMixed:
 							*ap = &resolveMixedStack1{typ: i.typ, name: i.name, idx: idx, level: uint8(level), strict: i.strict}
+						case *getElemLocal:
+							bindLocalRefs(&i.recv, &i.idx, i.recvBinding, i.idxBinding, b, int32(idx), localStack1, localStack1Lex)
+						case *setElemLocal:
+							bindLocalRefs(&i.recv, &i.idx, i.recvBinding, i.idxBinding, b, int32(idx), localStack1, localStack1Lex)
 						case *deleteVar:
 							i.level = uint8(level)
 						default:
@@ -968,6 +981,10 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 							*ap = loadNumSlot{tmp: i.tmp, abs: slotAbs}
 						case storeNumVar:
 							*ap = storeNumSlot{abs: slotAbs, tmp: i.tmp, pop: i.pop}
+						case *getElemLocal, *setElemLocal:
+							// unreachable: the eligibility scan excludes bindings
+							// used by fused element accesses
+							s.c.assert(false, s.c.p.sourceOffset(pc), "Fused element access on slotted binding: %T", i)
 						default:
 							s.c.assert(false, s.c.p.sourceOffset(pc), "Unsupported instruction for slotted binding: %T", i)
 						}
@@ -1002,6 +1019,10 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 							*ap = &loadMixedStackLex{name: i.name, idx: idx, level: uint8(level), callee: i.callee, strict: i.strict}
 						case *resolveMixed:
 							*ap = &resolveMixedStack{typ: i.typ, name: i.name, idx: idx, level: uint8(level), strict: i.strict}
+						case *getElemLocal:
+							bindLocalRefs(&i.recv, &i.idx, i.recvBinding, i.idxBinding, b, int32(idx), localStack, localStackLex)
+						case *setElemLocal:
+							bindLocalRefs(&i.recv, &i.idx, i.recvBinding, i.idxBinding, b, int32(idx), localStack, localStackLex)
 						case *deleteVar:
 							i.level = uint8(level)
 						default:
@@ -1016,6 +1037,29 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 		nested.finaliseVarAlloc(stackIdx + stackOffset)
 	}
 	return stashIdx, stackIdx
+}
+
+// bindLocalRefs finalises the operands of a fused element access that
+// belong to binding b: every operand whose binding is b gets newIdx and
+// the kind for the allocation chosen by finaliseVarAlloc (plain for the
+// loadStack family, lex for loadStackLex). The family is derived from
+// the current kind, so the call is idempotent (a[a] marks the same
+// access point twice).
+func bindLocalRefs(recv, idx *localSlotRef, recvB, idxB, b *binding, newIdx int32, plain, lex localSlotKind) {
+	bind := func(ref *localSlotRef) {
+		switch ref.kind {
+		case localStackLex, localStashLex, localStack1Lex:
+			*ref = localSlotRef{idx: newIdx, kind: lex}
+		default:
+			*ref = localSlotRef{idx: newIdx, kind: plain}
+		}
+	}
+	if recvB == b {
+		bind(recv)
+	}
+	if idxB == b {
+		bind(idx)
+	}
 }
 
 func (s *scope) moveArgsToStash() {

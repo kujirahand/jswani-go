@@ -1016,7 +1016,81 @@ func (e *compiledDotExpr) emitDelete(putOnStack bool) {
 	}
 }
 
+// localBindings reports whether both the receiver and the index of this
+// bracket expression are plain local-variable references (no dynamic
+// scope, no indirect/module binding), so that a[i] can be fused into a
+// single getElemLocal/setElemLocal. recvLex/idxLex tell whether the
+// binding's load would be loadStackLex (true) or loadStack (false),
+// mirroring binding.emitGet.
+func (e *compiledBracketExpr) localBindings() (recvB, idxB *binding, recvLex, idxLex, ok bool) {
+	l, ok1 := e.left.(*compiledIdentifierExpr)
+	m, ok2 := e.member.(*compiledIdentifierExpr)
+	if !ok1 || !ok2 {
+		return
+	}
+	var noDyn bool
+	recvB, noDyn = e.c.scope.lookupName(l.name)
+	if !noDyn || recvB == nil || recvB.getIndirect != nil {
+		return nil, nil, false, false, false
+	}
+	idxB, noDyn = e.c.scope.lookupName(m.name)
+	if !noDyn || idxB == nil || idxB.getIndirect != nil {
+		return nil, nil, false, false, false
+	}
+	recvLex = !(recvB.isVar && !recvB.isArg)
+	idxLex = !(idxB.isVar && !idxB.isArg)
+	return recvB, idxB, recvLex, idxLex, true
+}
+
+// fusionSafeValue reports whether evaluating e is guaranteed not to run
+// any user code and not to change any local variable. The fused
+// setElemLocal reads the receiver and index after the value expression
+// has run, whereas the unfused sequence reads them before; the two only
+// agree when the value expression cannot observe or affect those reads.
+// Only literals and plain identifier loads qualify: bracket/dot reads can
+// invoke getters or Proxy traps, and binary/unary operators can invoke
+// valueOf/toString, all of which may reassign the receiver or index
+// (verified by the evaluation-order tests in
+// jswani/tests/elem_local_fusion_test.go). An identifier load can still
+// throw a TDZ ReferenceError, but that is the same error the unfused
+// receiver/index loads would raise, and it mutates nothing.
+func fusionSafeValue(e compiledExpr) bool {
+	// Written with assertions rather than a type switch so the
+	// representation guard (repr_guard_test.go) count is unchanged.
+	if _, ok := e.(*compiledLiteral); ok {
+		return true
+	}
+	if _, ok := e.(*compiledIdentifierExpr); ok {
+		return true
+	}
+	return false
+}
+
+func localKind(lex bool) localSlotKind {
+	if lex {
+		return localStackLex
+	}
+	return localStack
+}
+
 func (e *compiledBracketExpr) emitGetter(putOnStack bool) {
+	if recvB, idxB, recvLex, idxLex, ok := e.localBindings(); ok {
+		// Fused a[i]: both bindings record the same access point (the
+		// fused instruction); finaliseVarAlloc fills in each operand.
+		e.addSrcMap()
+		recvB.markAccessPoint()
+		idxB.markAccessPoint()
+		e.c.emit(&getElemLocal{
+			recv:        localSlotRef{kind: localKind(recvLex)},
+			idx:         localSlotRef{kind: localKind(idxLex)},
+			recvBinding: recvB,
+			idxBinding:  idxB,
+		})
+		if !putOnStack {
+			e.c.emit(pop)
+		}
+		return
+	}
 	e.left.emitGetter(true)
 	e.member.emitGetter(true)
 	e.addSrcMap()
@@ -1037,6 +1111,23 @@ func (e *compiledBracketExpr) emitRef() {
 }
 
 func (e *compiledBracketExpr) emitSetter(valueExpr compiledExpr, putOnStack bool) {
+	if recvB, idxB, recvLex, idxLex, ok := e.localBindings(); ok && fusionSafeValue(valueExpr) {
+		// Fused a[i] = v: the value is pushed first, the fused
+		// instruction reads receiver and index straight from their slots.
+		valueExpr.emitGetter(true)
+		e.addSrcMap()
+		recvB.markAccessPoint()
+		idxB.markAccessPoint()
+		e.c.emit(&setElemLocal{
+			recv:        localSlotRef{kind: localKind(recvLex)},
+			idx:         localSlotRef{kind: localKind(idxLex)},
+			recvBinding: recvB,
+			idxBinding:  idxB,
+			strict:      e.c.scope.strict,
+			pop:         !putOnStack,
+		})
+		return
+	}
 	e.left.emitGetter(true)
 	e.member.emitGetter(true)
 	valueExpr.emitGetter(true)

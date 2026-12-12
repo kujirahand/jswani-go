@@ -1465,3 +1465,94 @@ guide (docs/value-migration.md). Baseline is the stage-6 tree
   short suite; a safety-net test
   (`jswani/tests/stage7_safety_test.go`) now pins it.
 - Codex Sol review: no correctness issues.
+
+## Fourteenth speedup pass: element-access load fusion (Issue #5 candidate 1, Issue #52 stage 2)
+
+[Japanese version](benchmarks-ja.md)
+
+When both the receiver and the index of a bracket access are plain
+local-variable references, the compiler now fuses the access into a
+single instruction: `getElemLocal` for reads (`loadStack`/`loadStackLex`
++ `loadStack`/`loadStackLex` + `_getElem` become one instruction) and
+`setElemLocal` for writes. Both operands are access points of their
+bindings and are rewritten by `finaliseVarAlloc` into a `localSlotRef`
+(stack / lex / stack1 / stash kinds), so captured variables, arguments
+and TDZ checks behave exactly as the corresponding load instructions
+(a fused access also makes its bindings ineligible for numeric slots,
+which a `localSlotRef` cannot address).
+
+The fused instructions and the generic `_setElem`/`_setElemP`/
+`_setElemStrict`/`_setElemStrictP` share a dense-array fast path
+(`plainArrayElem`): an in-range integer index whose slot holds a plain
+data value (not a hole, not a `valueProperty`) is read/written directly
+in `arrayObject.values`. Accessor, non-writable and frozen elements are
+stored as `valueProperty` and are excluded, as are holes (prototype
+lookup must still happen); anything else falls back to the exact
+generic code path (`baseObject`/`ToObject` + `toPropertyKey` +
+`get`/`setOwn`), preserving prototype traversal, accessor calls,
+receiver handling and exception behaviour.
+
+Write fusion is deliberately narrower than read fusion: `setElemLocal`
+is only emitted when the assigned value is a literal or a plain
+identifier load. Any other value expression (bracket/dot reads, binary
+operators, calls, assignments) can run user code — getters, Proxy
+traps, `valueOf` — that reassigns the receiver or index locals, and the
+unfused sequence reads those locals before the value runs. A Codex Sol
+review demonstrated the divergence with Proxy/getter/`valueOf`
+examples (all reproduced locally: `0,9` instead of `9,0`); the
+restriction plus regression tests in
+`jswani/tests/elem_local_fusion_test.go` pin the correct order, and
+non-fused writes still benefit from the in-instruction fast path above.
+
+Executed instructions (`go test -tags jswani_opcount -run TestOpCounts
+./benchmarks`, baseline main e02f8c0):
+
+| Program | before | after | change |
+|---|---:|---:|---:|
+| array-ops.js | 10,535,939 | 10,511,933 | -0.23% |
+| binary-trees.js | 5,712,881 | 5,712,881 | +0.00% |
+| fannkuch-redux.js | 24,836,606 | 23,131,300 | -6.87% |
+| json.js | 1,115,157 | 1,095,157 | -1.79% |
+| mandelbrot.js | 6,845,738 | 6,845,738 | +0.00% |
+| n-body.js | 7,662,185 | 7,462,115 | -2.61% |
+| nsieve.js | 11,917,081 | 10,058,185 | -15.60% |
+| object-access.js | 5,863,631 | 5,271,631 | -10.10% |
+| partial-sums.js | 2,889,124 | 2,889,124 | +0.00% |
+| recursive.js | 5,565,631 | 5,565,631 | +0.00% |
+| sorting.js | 8,209,748 | 7,143,664 | -12.99% |
+| spectral-norm.js | 20,085,698 | 19,276,498 | -4.03% |
+| string-concat.js | 8,168,859 | 8,168,859 | +0.00% |
+| string-large.js | 1,608,255 | 1,608,255 | +0.00% |
+| string-ops.js | 4,251,851 | 4,095,851 | -3.67% |
+| string-regexp.js | 1,165,373 | 1,105,373 | -5.15% |
+| **total** | **126,433,757** | **119,942,195** | **-5.13%** |
+
+- No program executes more instructions than before, and allocations
+  are unchanged in interleaved A/B runs (FannkuchRedux 65 -> 65,
+  NSieve 250 -> 249 allocs/op in the same session; the bench-base.csv
+  run at e02f8c0 recorded 77 / 263 under different harness settings).
+- In NSieve every `_getElem`/`_setElemP` fused away (209,991 reads and
+  719,457 writes now run as fused instructions); its writes are
+  literals (`flags[i] = true`), so they take the fully fused form.
+  FannkuchRedux fuses all 783,365 eligible reads and the
+  identifier-valued writes; its bracket-valued writes
+  (`perm[i] = perm1[i]`) keep the generic sequence but take the
+  in-instruction fast write path.
+- Wall-clock A/B (interleaved, medians): FannkuchRedux -13.2% and
+  -17.5% in the quieter batches (benchtime 2x/3x), NSieve -15.5% in
+  the first batch and -11.7% in the last; later batches ran under a
+  load average of ~2.0 on 1.5 CPUs with per-sample swings of several
+  hundred percent (the unchanged PartialSums control swung +47.5% in
+  one batch), so the deterministic instruction counts above are the
+  primary evidence.
+- Test262: PASS 39,243 / FAIL 0 (counted, before and after the
+  evaluation-order fix). Full short suite passes.
+- Mutation testing: 5 mutants in the new code (dropped `valueProperty`
+  guard, dropped hole guard, wrong getter receiver, lex-kind ignored
+  in `bindLocalRefs`, `fusionSafeValue` always true), all killed; the
+  `valueProperty`-guard mutant was re-checked after the fix (5 failing
+  subtests).
+- Codex Sol review: one major finding (setter evaluation order, see
+  above), reproduced and fixed; the remaining points (fast-path
+  guards, stack discipline, `bindLocalRefs` idempotence, slot
+  exclusion) were confirmed sound.

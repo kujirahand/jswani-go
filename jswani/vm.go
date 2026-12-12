@@ -2467,7 +2467,15 @@ func (_setElem) exec(vm *vm) {
 	propName := toPropertyKey(vm.stack[vm.sp-2])
 	val := vm.stack[vm.sp-1]
 
-	obj.setOwn(propName, val, false)
+	// Dense-array fast path: an existing plain data element is written
+	// directly (the final write of arrayObject._setOwnIdx). ToObject and
+	// toPropertyKey above have already run, so evaluation order and
+	// exception behaviour are unchanged.
+	if arr, i, ok := plainArrayElem(vm.stack[vm.sp-3], propName); ok {
+		arr.values[i] = val
+	} else {
+		obj.setOwn(propName, val, false)
+	}
 
 	vm.sp -= 2
 	vm.stack[vm.sp-1] = val
@@ -2540,7 +2548,11 @@ func (_setElemP) exec(vm *vm) {
 	propName := toPropertyKey(vm.stack[vm.sp-2])
 	val := vm.stack[vm.sp-1]
 
-	obj.setOwn(propName, val, false)
+	if arr, i, ok := plainArrayElem(vm.stack[vm.sp-3], propName); ok {
+		arr.values[i] = val
+	} else {
+		obj.setOwn(propName, val, false)
+	}
 
 	vm.sp -= 3
 	vm.pc++
@@ -2555,7 +2567,11 @@ func (_setElemStrict) exec(vm *vm) {
 	receiver := vm.stack[vm.sp-3]
 	val := vm.stack[vm.sp-1]
 	if receiverObj, ok := asObject(receiver); ok {
-		receiverObj.setOwn(propName, val, true)
+		if arr, i, ok := plainArrayElem(receiver, propName); ok {
+			arr.values[i] = val
+		} else {
+			receiverObj.setOwn(propName, val, true)
+		}
 	} else {
 		base := receiver.ToObject(vm.r)
 		base.set(propName, val, receiver, true)
@@ -2617,7 +2633,11 @@ func (_setElemStrictP) exec(vm *vm) {
 	receiver := vm.stack[vm.sp-3]
 	val := vm.stack[vm.sp-1]
 	if receiverObj, ok := asObject(receiver); ok {
-		receiverObj.setOwn(propName, val, true)
+		if arr, i, ok := plainArrayElem(receiver, propName); ok {
+			arr.values[i] = val
+		} else {
+			receiverObj.setOwn(propName, val, true)
+		}
 	} else {
 		base := receiver.ToObject(vm.r)
 		base.set(propName, val, receiver, true)
@@ -3461,6 +3481,192 @@ func (g *getPropCallee) exec(vm *vm) {
 	g.record(v)
 	vm.push(prop)
 
+	vm.pc++
+}
+
+// localSlotKind selects which load instruction a localSlotRef mirrors.
+type localSlotKind uint8
+
+const (
+	localStack     localSlotKind = iota // loadStack
+	localStackLex                       // loadStackLex
+	localStack1                         // loadStack1 (arguments in stash)
+	localStack1Lex                      // loadStack1Lex
+	localStash                          // loadStash
+	localStashLex                       // loadStashLex
+)
+
+// localSlotRef is the operand of a fused local-variable access: the idx
+// and kind that the corresponding load instruction would have been
+// rewritten to by finaliseVarAlloc.
+type localSlotRef struct {
+	idx  int32
+	kind localSlotKind
+}
+
+// loadLocalSlot reads a local variable exactly as the load instruction
+// named by ref.kind would, without touching the stack. On a TDZ violation
+// it throws and returns ok=false; the caller must then return from exec
+// without advancing vm.pc (as loadStackLex does).
+func loadLocalSlot(vm *vm, ref localSlotRef) (Value, bool) {
+	l := int(ref.idx)
+	switch ref.kind {
+	case localStack:
+		if l > 0 {
+			return nilSafe(vm.stack[vm.sb+vm.args+l]), true
+		}
+		return vm.stack[vm.sb], true
+	case localStackLex:
+		var p *Value
+		if l <= 0 {
+			arg := -l
+			if arg > vm.args {
+				return _undefined, true
+			}
+			p = &vm.stack[vm.sb+arg]
+		} else {
+			p = &vm.stack[vm.sb+vm.args+l]
+		}
+		if isEmptyValue(*p) {
+			vm.throw(errAccessBeforeInit)
+			return Value{}, false
+		}
+		return *p, true
+	case localStack1:
+		if l > 0 {
+			return nilSafe(vm.stack[vm.sb+l]), true
+		}
+		return vm.stack[vm.sb], true
+	case localStack1Lex:
+		p := &vm.stack[vm.sb+l]
+		if isEmptyValue(*p) {
+			vm.throw(errAccessBeforeInit)
+			return Value{}, false
+		}
+		return *p, true
+	default: // localStash, localStashLex
+		g := uint32(ref.idx)
+		level := int(g >> 24)
+		stash := vm.stash
+		for i := 0; i < level; i++ {
+			stash = stash.outer
+		}
+		v := stash.getByIdx(g & 0x00FFFFFF)
+		if ref.kind == localStash {
+			return nilSafe(v), true
+		}
+		if isEmptyValue(v) {
+			vm.throw(errAccessBeforeInit)
+			return Value{}, false
+		}
+		return v, true
+	}
+}
+
+// plainArrayElem returns the dense array backing recv and the index when
+// recv is an array object and idx an in-range integer whose slot holds a
+// plain data value (not a hole and not an accessor / non-writable
+// property, which are stored as valueProperty). Such an own element
+// shadows the prototype chain and needs no receiver handling.
+func plainArrayElem(recv, idx Value) (*arrayObject, int, bool) {
+	obj, ok := asObject(recv)
+	if !ok {
+		return nil, 0, false
+	}
+	arr, ok := obj.self.(*arrayObject)
+	if !ok {
+		return nil, 0, false
+	}
+	i, ok := asInt(idx)
+	if !ok || i < 0 || i >= int64(len(arr.values)) {
+		return nil, 0, false
+	}
+	e := arr.values[i]
+	if isEmptyValue(e) {
+		return nil, 0, false
+	}
+	if _, isProp := asProp(e); isProp {
+		return nil, 0, false
+	}
+	return arr, int(i), true
+}
+
+// getElemLocal is a fused `a[i]` read where both a and i are plain local
+// variable references (loadStack/loadStackLex + loadStack/loadStackLex +
+// getElem). Both operands are access points of their bindings and are
+// rewritten by finaliseVarAlloc.
+type getElemLocal struct {
+	recv, idx               localSlotRef
+	recvBinding, idxBinding *binding
+}
+
+func (g *getElemLocal) exec(vm *vm) {
+	v, ok := loadLocalSlot(vm, g.recv)
+	if !ok {
+		return
+	}
+	key, ok := loadLocalSlot(vm, g.idx)
+	if !ok {
+		return
+	}
+	if arr, i, ok := plainArrayElem(v, key); ok {
+		vm.push(arr.values[i])
+		vm.pc++
+		return
+	}
+	// Generic path, identical to _getElem.
+	obj := v.baseObject(vm.r)
+	if obj == nil {
+		vm.throw(vm.r.NewTypeError("Cannot read property '%s' of undefined", key))
+		return
+	}
+	propName := toPropertyKey(key)
+	vm.push(nilSafe(obj.get(propName, v)))
+	vm.pc++
+}
+
+// setElemLocal is a fused `a[i] = v` write where both a and i are plain
+// local variable references. The value is already on the stack top;
+// receiver and index are read directly from their slots. With pop the
+// value is consumed, otherwise it stays as the expression result.
+type setElemLocal struct {
+	recv, idx               localSlotRef
+	recvBinding, idxBinding *binding
+	strict, pop             bool
+}
+
+func (s *setElemLocal) exec(vm *vm) {
+	recv, ok := loadLocalSlot(vm, s.recv)
+	if !ok {
+		return
+	}
+	key, ok := loadLocalSlot(vm, s.idx)
+	if !ok {
+		return
+	}
+	val := vm.stack[vm.sp-1]
+	if arr, i, ok := plainArrayElem(recv, key); ok {
+		// Overwrite of an existing plain data element: the final write of
+		// arrayObject._setOwnIdx (strict and sloppy alike).
+		arr.values[i] = val
+	} else if s.strict {
+		// Identical to _setElemStrict(P).
+		propName := toPropertyKey(key)
+		if receiverObj, ok := asObject(recv); ok {
+			receiverObj.setOwn(propName, val, true)
+		} else {
+			base := recv.ToObject(vm.r)
+			base.set(propName, val, recv, true)
+		}
+	} else {
+		// Identical to _setElem(P).
+		obj := recv.ToObject(vm.r)
+		propName := toPropertyKey(key)
+		obj.setOwn(propName, val, false)
+	}
+	if s.pop {
+		vm.sp--
+	}
 	vm.pc++
 }
 

@@ -369,3 +369,17 @@ docs/benchmarks.md, "Ninth speedup pass (reverted)".
   (the swap is only part of the per-call fixed cost — the
   rest is dispatch and the enter sequence itself).
 - Full record: docs/benchmarks.md, "Thirteenth speedup pass".
+
+## Fourteenth speedup pass: element-access load fusion (Issue #5 candidate 1, Issue #52 stage 2)
+
+- `a[i]` with both operands in local slots now compiles to a single
+  `getElemLocal`/`setElemLocal` instruction, and the generic
+  `_setElem*` instructions gained the same dense-array direct-write
+  fast path the fused write uses. Executed instructions:
+  NSieve -15.60%, Sorting -12.99%, ObjectAccess -10.10%,
+  FannkuchRedux -6.87%, total -5.13% (126,433,757 ->
+  119,942,195), no program worse, allocations unchanged.
+  Write fusion is restricted to literal/identifier values after a
+  Sol review showed that richer value expressions can reassign the
+  index through getters/Proxy/`valueOf` while they run.
+- Full record: docs/benchmarks.md, "Fourteenth speedup pass".
