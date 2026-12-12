@@ -411,3 +411,14 @@ docs/benchmarks.md, "Ninth speedup pass (reverted)".
   decoder itself (~450k allocs/op) was left in place on purpose —
   see the full record.
 - Full record: docs/benchmarks.md, "Sixteenth speedup pass".
+
+## Seventeenth speedup pass: variable-to-variable copy fusion (Issue #5 candidate 4)
+
+- Plain numeric copies (`zr = tr`) no longer round-trip through a
+  tmp: `fuseNumericOps` rewrites a `loadNumSlot`/`storeNumSlot` pair
+  into one `copyNumSlot` instruction with identical epoch, read/write
+  ordering and push semantics. Mandelbrot was the only program with
+  such pairs: instructions **-488,104 (-7.14%)**, time **-5.5%**
+  (interleaved A/B median). The other 15 programs' instruction counts
+  are identical and allocations are unchanged.
+- Full record: docs/benchmarks.md, "Seventeenth speedup pass".

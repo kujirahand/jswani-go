@@ -1316,3 +1316,25 @@ JSON はスイート最大のアロケータだった（1,483,587 allocs/op）�
 - ミューテーションテスト: 5件（ASCII 経路の `\n` エスケープ誤り、keysStack の深さを0に固定、stringKeys の enumerable 判定反転、decodeArray の make を容量でなく長さで初期化、制御文字を無エスケープ化）、全検出。
 - 実装メモ: 初版ドラフトは Claude Code Sonnet のセッション上限到達のため Codex Terra（gpt-5.6-terra）で生成し、ASCII 引用経路の 0x80 以上バイトの安全策は監督側が追加した。検証はすべて監督側が行った。
 - Codex Sol レビュー: 指摘なし。
+
+## 高速化 第17弾: 変数間コピーの融合（Issue #5 候補4）
+
+[English version](benchmarks.md)
+
+#52 段階1（3番地化）の対象外として残っていた、数値コード内の単純な変数間コピー。候補1〜3後の main 13f425b で opcount を取り直すと、Mandelbrot は `loadNumSlot` 489,404回・`storeNumSlot` 488,104回を実行し、`storeNumSlot` は他のプログラムでは一切現れなかった。そのうち 1,300 回を除くすべてのロードが、`zr = tr` / `zi = ti` のために `tryEmitNumericAssign` が発行する `loadNumSlot`/`storeNumSlot` のペアである（他のベンチの数値ストアはすべて `_nOp3` の融合ストアに消えている）。NBody・SpectralNorm・PartialSums・NSieve は `loadNumSlot` を実行する（350k / 400k / 381k / 9）が `storeNumSlot` は 0 のためコピーペアは存在せず、本施策では変化しない。
+
+実施した内容（意味論は不変）: `fuseNumericOps` が、同じ tmp に対する `storeNumSlot` が直後に続く `loadNumSlot` を、単一の `copyNumSlot{src, dst, push, skip}` 命令に書き換える。その `exec` は元のペアの挙動をそのまま合成したもので、読み取りは `numSlot` 経由（epoch 検査。未書き込みの代入元は `undefined` として読まれる）、書き込みは `setNumSlot` 経由（epoch のマーキング）、pop でないストアではコピーした値を push する（代入式の結果値）。`src == dst` の自己コピーもそのまま保存される。
+
+結果（opcount は決定的。時間は交互 A/B の中央値）:
+
+| benchmark | 命令数 前 | 命令数 後 | 時間 前 | 時間 後 |
+|---|---:|---:|---:|---:|
+| Mandelbrot | 6,835,639 | 6,347,535 | 80.10 ms | 75.70 ms |
+| 合計（16本） | 114,884,019 | 114,395,915 | — | — |
+
+- Mandelbrot: 命令数 **-488,104（-7.14%）**。コピーペアはすべて融合した（`copyNumSlot` が 488,104 回実行され、`storeNumSlot` は 0 に、残りの `loadNumSlot` 1,300 回は他の形状への供給）。時間は交互7回の中央値で **-5.5%**（先行する5回のラウンドでは -2.6% で、方向は一致）。
+- 他の15本: 実行命令数は命令単位で**完全一致**し、allocs も不変（全16本 1x 実行の合計 3,203,965 → 3,203,930 で実行ごとのばらつき範囲）。NSieve はあるラウンドで +13.6%、再測定ラウンドで -0.18% と出たが命令数は完全一致のため、共有VMのドリフトであり悪化ではない。
+- 検証: 全テスト合格、Test262 PASS 39,243 / FAIL 0、新規テストに `-race` と `-tags jswani_reprcheck` 合格。新規の意味論テスト `jswani/tests/num_copy_fusion_test.go`（連鎖・自己コピー、代入式の値、同じスロット経由の非数値の再代入、クロージャ、未書き込みの代入元、Mandelbrot 風ループ）と、コピーループで `copyNumSlot` が実行され `storeNumSlot` が残らないことを示す opcount テスト `jswani/tests/num_copy_fusion_opcount_test.go`。
+- ミューテーションテスト: 5件（代入先スロットを読む、push しない、epoch を付けずに書く、融合が一致しない、skip = 0 で吸収したストアも実行する）、全検出。
+- 実装メモ: 初版ドラフトは Claude Code Sonnet のセッション上限到達のため Codex Terra（gpt-5.6-terra）で生成し、適用と検証は監督側が行った。
+- Codex Sol レビュー: 指摘なし。

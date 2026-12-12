@@ -104,6 +104,14 @@ func fuseAt(code []instruction, i int) int {
 		}
 	case loadNumSlot:
 		t := first.tmp
+		// Variable-to-variable copy fusion (Issue #5 candidate 4): a
+		// loadNumSlot directly followed by a storeNumSlot of the same
+		// tmp is the plain copy `dst = src` emitted by
+		// tryEmitNumericAssign; copy slot to slot in one instruction.
+		if s, ok := at(i + 1).(storeNumSlot); ok && s.tmp == t {
+			code[i] = copyNumSlot{src: first.abs, dst: s.abs, push: !s.pop, skip: 1}
+			return 1
+		}
 		if second, ok := at(i + 1).(loadNumSlot); ok {
 			if second.tmp != t+1 {
 				return 0

@@ -393,6 +393,29 @@ func (s storeNumSlot) exec(vm *vm) {
 	}
 }
 
+// copyNumSlot is the fused form of a loadNumSlot/storeNumSlot pair for a
+// plain variable-to-variable copy (Issue #5 candidate 4, produced by
+// fuseNumericOps). It copies the source slot straight into the
+// destination slot, preserving the pair's semantics exactly: the read
+// goes through numSlot (epoch check, unwritten slots read as undefined),
+// the write through setNumSlot (epoch marking), and a non-pop store
+// still pushes the copied value as the assignment expression's result.
+type copyNumSlot struct {
+	src  uint32 // source slot absolute index
+	dst  uint32 // destination slot absolute index
+	push bool   // push the copied value (storeNumSlot with pop == false)
+	skip int    // following instructions replaced by this one
+}
+
+func (c copyNumSlot) exec(vm *vm) {
+	v := vm.numSlot(c.src)
+	vm.setNumSlot(c.dst, v)
+	if c.push {
+		vm.push(tmpValue(v))
+	}
+	vm.pc += c.skip
+}
+
 // Stack forms: box and unbox at the boundary, no allocation beyond
 // what the generic store would do.
 
