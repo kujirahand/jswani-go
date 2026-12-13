@@ -278,10 +278,8 @@ type objectImpl interface {
 	getPrivateEnv(typ *privateEnvType, create bool) *privateElements
 }
 
-// baseObject must never be copied by value after init: in shape mode slots may point into inl, so a copy
-// would keep using the storage of the original. The same applies to every type that embeds baseObject.
-// The only place that moves a baseObject is the array <-> sparse array migration, which calls
-// relocateInline afterwards.
+// baseObject is owned by its Object. Dense/sparse array migration transfers that
+// ownership; its overflow and extra storage move with it.
 type baseObject struct {
 	class      objectClass
 	extensible bool
@@ -296,14 +294,24 @@ type baseObject struct {
 	//    object is in dictionary mode it never goes back.
 	// A slot or map value is the raw Value for default attributes and a *valueProperty otherwise.
 	shape *shape
-	slots []Value
 
-	// inl is the initial backing storage of slots, so that a small object needs no separate allocation.
-	inl [3]Value
+	// The first three slots live directly in the object; larger shapes use overflow.
+	inl      [3]Value
+	overflow *shapeOverflow
 
 	// extra holds the rarely used state. It is allocated lazily (see ensureExtra) and may exist in shape mode
 	// (for symbol properties and private elements).
 	extra *objectExtra
+}
+
+// shapeOverflow is independently allocated at the fourth slot. The next three
+// values share this allocation, even when the object has no other extra state.
+type shapeOverflow struct {
+	// Length is a high-water mark, not the current property count. During
+	// array migration an iterator may still retain the old shape and share
+	// this block; clearing a deleted slot must not make it out of range.
+	slots []Value
+	inl   [3]Value
 }
 
 // objectExtra is the part of baseObject that most objects never need.
@@ -373,8 +381,7 @@ func (f ConstructorCall) Argument(idx int) Value {
 }
 
 func (o *baseObject) init() {
-	o.shape = nil
-	o.slots = o.inl[:0:len(o.inl)]
+	o.clearShapeSlots()
 	if o.extra != nil {
 		o.extra.values = nil
 	}
@@ -419,18 +426,35 @@ func (o *baseObject) ensureExtra() *objectExtra {
 	return o.extra
 }
 
-// relocateInline must be called on a baseObject that has been copied from src (see the note on baseObject).
-// It makes slots point into the inline storage of the copy instead of the one of src.
-func (o *baseObject) relocateInline(src *baseObject) {
-	if cap(o.slots) == len(o.inl) && &o.slots[:1][0] == &src.inl[0] {
-		o.slots = o.inl[:len(o.slots):len(o.inl)]
+// slotCount is determined by the shape, including for objects with overflow.
+func (o *baseObject) slotCount() int {
+	if s := o.shape; s != nil {
+		return s.n
 	}
+	return 0
+}
+
+// shapeSlot addresses an existing slot. The caller has checked the shape or
+// obtained the index from a lookup in that shape.
+func (o *baseObject) shapeSlot(i int) *Value {
+	if uint(i) < uint(len(o.inl)) {
+		return &o.inl[i]
+	}
+	return &o.overflow.slots[i-len(o.inl)]
+}
+
+func (o *baseObject) clearShapeSlots() {
+	if o.slotCount() != 0 {
+		clear(o.inl[:])
+	}
+	o.shape = nil
+	o.overflow = nil
 }
 
 // initDict puts the object in dictionary mode from the start (used by template-based objects, whose property
 // names are materialised lazily).
 func (o *baseObject) initDict() {
-	o.shape, o.slots = nil, nil
+	o.clearShapeSlots()
 	o.ensureExtra().values = make(map[unistring.String]Value)
 }
 
@@ -454,18 +478,14 @@ func (o *baseObject) toDict() {
 		names = make([]unistring.String, n, n+1)
 		copy(names, o.shape.names)
 		for i, name := range names {
-			values[name] = o.slots[i]
+			values[name] = *o.shapeSlot(i)
 		}
 	}
 	x := o.ensureExtra()
 	x.values = values
 	x.propNames = names
 	x.lastSortedPropLen, x.idxPropCount = 0, 0
-	o.shape, o.slots = nil, nil
-	// Do not keep the slot values reachable through the inline storage.
-	for i := range o.inl {
-		o.inl[i] = Value{}
-	}
+	o.clearShapeSlots()
 }
 
 // ownGet returns the raw own string-keyed slot. exists distinguishes an absent property from a slot
@@ -476,7 +496,7 @@ func (o *baseObject) ownGet(name unistring.String) (v Value, exists bool) {
 		return
 	}
 	if i := o.shape.lookup(name); i >= 0 {
-		return o.slots[i], true
+		return *o.shapeSlot(i), true
 	}
 	return Value{}, false
 }
@@ -487,7 +507,7 @@ func (o *baseObject) ownProp(name unistring.String) Value {
 		return o.extra.values[name]
 	}
 	if i := o.shape.lookup(name); i >= 0 {
-		return o.slots[i]
+		return *o.shapeSlot(i)
 	}
 	return Value{}
 }
@@ -497,7 +517,7 @@ func (o *baseObject) ownSet(name unistring.String, v Value) {
 	if !o.dict() {
 		// A nil value (white hole) only exists in dictionary mode.
 		if i := o.shape.lookup(name); i >= 0 && !isEmptyValue(v) {
-			o.slots[i] = v
+			*o.shapeSlot(i) = v
 			return
 		}
 		o.toDict()
@@ -533,12 +553,23 @@ func (o *baseObject) addSlot(name unistring.String, v Value) bool {
 	if next == nil {
 		return false
 	}
-	o.shape = next
-	if o.slots == nil {
-		// Start with the inline storage; append grows it normally once it overflows.
-		o.slots = o.inl[:0:len(o.inl)]
+	if uint(n) < uint(len(o.inl)) {
+		o.inl[n] = v
+	} else {
+		if o.overflow == nil {
+			overflow := new(shapeOverflow)
+			overflow.slots = overflow.inl[:0]
+			o.overflow = overflow
+		}
+		overflow := o.overflow
+		i := n - len(o.inl)
+		if i < len(overflow.slots) {
+			overflow.slots[i] = v
+		} else {
+			overflow.slots = append(overflow.slots, v)
+		}
 	}
-	o.slots = append(o.slots, v)
+	o.shape = next
 	return true
 }
 
@@ -779,8 +810,7 @@ func (o *baseObject) _delete(name unistring.String) {
 		}
 		if i == s.n-1 {
 			// removing the last added property is just a step back in the transition tree
-			o.slots[i] = Value{}
-			o.slots = o.slots[:i]
+			*o.shapeSlot(i) = Value{}
 			o.shape = s.parent
 			return
 		}

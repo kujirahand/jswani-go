@@ -21,7 +21,7 @@ const (
 )
 
 // shape is an immutable node of a transition tree describing an ordered list of string property names.
-// The i-th name corresponds to the i-th slot of baseObject.slots. A shape refers neither to an Object nor to
+// The i-th name corresponds to the i-th slot of the baseObject. A shape refers neither to an Object nor to
 // a Runtime. Objects that add the same names in the same order share the same shape.
 type shape struct {
 	parent *shape

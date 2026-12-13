@@ -2928,15 +2928,16 @@ func (ic *setIC) store(v, val Value) (ok bool) {
 		return false
 	}
 	b, isBase := o.self.(*baseObject)
-	if !isBase || b.dict() || b.shape != e.shape || e.slot >= len(b.slots) {
+	if !isBase || b.dict() || b.shape != e.shape {
 		return false
 	}
-	if slotVal := b.slots[e.slot]; isEmptyValue(slotVal) {
+	slot := b.shapeSlot(e.slot)
+	if isEmptyValue(*slot) {
 		return false
-	} else if _, ok := asProp(slotVal); ok {
+	} else if _, ok := asProp(*slot); ok {
 		return false
 	}
-	b.slots[e.slot] = val
+	*slot = val
 	return true
 }
 
@@ -2956,10 +2957,10 @@ func (ic *setIC) recordStore(v Value) {
 	}
 	ic.misses.Add(1)
 	i := b.shape.lookup(ic.name)
-	if i < 0 || i >= len(b.slots) {
+	if i < 0 {
 		return
 	}
-	if slotVal := b.slots[i]; isEmptyValue(slotVal) {
+	if slotVal := *b.shapeSlot(i); isEmptyValue(slotVal) {
 		return
 	} else if _, ok := asProp(slotVal); ok {
 		return
@@ -3394,13 +3395,10 @@ type propIC struct {
 	tcache atomic.Pointer[tmplEntry]
 }
 
-// icDataValue returns the value of the data property stored in the given slot of b. ok is false if the slot is
-// out of range, empty or holds an accessor (or a property that has to go through the slow path).
+// icDataValue reads a valid shape slot. Its caller has matched the cached shape
+// or looked up the slot on that shape. Empty slots and accessors fall back.
 func icDataValue(b *baseObject, slot int) (Value, bool) {
-	if slot >= len(b.slots) {
-		return Value{}, false
-	}
-	p := b.slots[slot]
+	p := *b.shapeSlot(slot)
 	if isEmptyValue(p) {
 		return Value{}, false
 	}
