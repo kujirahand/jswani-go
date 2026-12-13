@@ -28,16 +28,30 @@ var enableRegProp = true
 // result is the same.
 var enableArrayLengthFast = true
 
-// loadFast is load extended with the array length.
+// enableStringLengthFast does the same for a primitive string (Issue #90
+// round 27): the String wrapper's own length is the string's length, and
+// an own property shadows anything on String.prototype. It also saves
+// allocating the wrapper.
+var enableStringLengthFast = true
+
+// loadFast is load extended with built-in objects and the length of
+// arrays and strings.
 func (ic *propIC) loadFast(v Value) (Value, bool) {
 	if res, ok := ic.load(v); ok {
 		return res, true
 	}
-	if ic.isLength && enableArrayLengthFast {
-		if o, ok := asObject(v); ok {
+	if o, ok := asObject(v); ok {
+		if res, ok := ic.loadTmpl(o); ok {
+			return res, true
+		}
+		if ic.isLength && enableArrayLengthFast {
 			if a, ok := o.self.(*arrayObject); ok {
 				return intToValue(int64(a.length)), true
 			}
+		}
+	} else if ic.isLength && enableStringLengthFast {
+		if s, ok := asString(v); ok {
+			return intToValue(int64(s.Length())), true
 		}
 	}
 	return Value{}, false
@@ -141,4 +155,90 @@ func fuseRegPropAt(code []instruction, i int) int {
 		}
 	}
 	return 0
+}
+
+// Named reads of built-in objects (Issue #90 round 27).
+//
+// Built-in objects such as Math, JSON and the constructors are
+// templatedObjects. They are always in dictionary mode, so the shape
+// inline cache never applies and each `Math.sqrt` looked the name up in
+// the property map. tmplEntry caches one own property of one such object,
+// valid while the object's propGen is unchanged. propGen is bumped by
+// every path that adds, replaces, redefines or deletes an own string-keyed
+// property (propsChanged, the same hook the global load cache uses). A
+// cached valueProperty is re-read on each hit, so in-place writes to its
+// value are seen as well.
+
+var enableTmplIC = true
+
+type tmplEntry struct {
+	obj  *templatedObject
+	gen  uint64
+	prop Value // the raw own property, a plain value or a *valueProperty
+}
+
+// templatedOf returns the templatedObject of a plain built-in object or a
+// built-in function. templatedArrayObject (Array.prototype) is excluded:
+// its length is computed on access.
+func templatedOf(o *Object) *templatedObject {
+	if t, ok := o.self.(*templatedObject); ok {
+		return t
+	}
+	if f, ok := o.self.(*templatedFuncObject); ok {
+		return &f.templatedObject
+	}
+	return nil
+}
+
+// tmplDataValue is icDataValue for a raw dictionary-mode property.
+func tmplDataValue(p Value) (Value, bool) {
+	if isEmptyValue(p) {
+		return Value{}, false
+	}
+	if prop, ok := asProp(p); ok {
+		if prop.accessor || prop.getterFunc != nil || isEmptyValue(prop.value) {
+			return Value{}, false
+		}
+		return prop.value, true
+	}
+	return p, true
+}
+
+func (ic *propIC) loadTmpl(o *Object) (Value, bool) {
+	e := ic.tcache.Load()
+	if e == nil || !enableTmplIC {
+		return Value{}, false
+	}
+	t := templatedOf(o)
+	if t != e.obj || t.propGen != e.gen {
+		return Value{}, false
+	}
+	return tmplDataValue(e.prop)
+}
+
+// recordTmpl caches an own data property of a built-in object after a
+// slow-path read, which has materialised it.
+func (ic *propIC) recordTmpl(o *Object) {
+	if !enableTmplIC {
+		return
+	}
+	t := templatedOf(o)
+	if t == nil {
+		return
+	}
+	if e := ic.tcache.Load(); e != nil && e.obj == t && e.gen == t.propGen {
+		return
+	}
+	if ic.misses.Load() >= icMaxMisses {
+		return
+	}
+	ic.misses.Add(1)
+	p, exists := t.ownGet(ic.name)
+	if !exists {
+		return
+	}
+	if _, ok := tmplDataValue(p); !ok {
+		return
+	}
+	ic.tcache.Store(&tmplEntry{obj: t, gen: t.propGen, prop: p})
 }

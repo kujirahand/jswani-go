@@ -3312,8 +3312,11 @@ type propIC struct {
 	cache  atomic.Pointer[icEntry]
 	misses atomic.Int32
 	// isLength is set by newGetProp for `length`, which loadFast also
-	// serves for arrays (Issue #90 round 26).
+	// serves for arrays and strings (Issue #90 rounds 26 and 27).
 	isLength bool
+	// tcache caches an own property of a built-in (templated) object,
+	// which is always in dictionary mode (Issue #90 round 27).
+	tcache atomic.Pointer[tmplEntry]
 }
 
 // icDataValue returns the value of the data property stored in the given slot of b. ok is false if the slot is
@@ -3373,7 +3376,11 @@ func (ic *propIC) record(v Value) {
 		return
 	}
 	b, isBase := o.self.(*baseObject)
-	if !isBase || b.dict() {
+	if !isBase {
+		ic.recordTmpl(o)
+		return
+	}
+	if b.dict() {
 		return
 	}
 	if ic.misses.Load() >= icMaxMisses {
@@ -3516,7 +3523,7 @@ func newGetPropCallee(name unistring.String) *getPropCallee {
 
 func (g *getPropCallee) exec(vm *vm) {
 	v := vm.stack[vm.sp-1]
-	if res, ok := g.load(v); ok {
+	if res, ok := g.loadFast(v); ok {
 		vm.push(res)
 		vm.pc++
 		return

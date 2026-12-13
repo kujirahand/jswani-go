@@ -17,7 +17,7 @@
   - `runtime.go`, `vm.go`, `value.go`: JS ランタイム、バイトコード仮想マシン（VM）、JS 値の表現
   - `compiler.go`, `compiler_expr.go`, `compiler_stmt.go`, `destruct.go`: AST からバイトコードへのコンパイラ、分割代入処理
   - `profiler.go`: 実行プロファイラ
-  - `compiler_fuse.go`, `compiler_regops.go`, `compiler_regprops.go`, `compiler_numspec.go`: コンパイル後の命令融合（数値式、レジスタオペランド、レジスタを受け手とするプロパティ読み出し、数値命令の特殊化）
+  - `compiler_fuse.go`, `compiler_regops.go`, `compiler_regprops.go`, `compiler_numspec.go`: コンパイル後の命令融合（数値式、レジスタオペランド、レジスタを受け手とするプロパティ読み出しと組み込みオブジェクトのインラインキャッシュ、数値命令の特殊化）
   - `vm_numeric.go`, `vm_numeric_spec.go`: 数値式モードの命令と、その特殊化版（`vm_numeric_spec.go` は `gen_numspec.go` の生成コード。`go generate ./jswani` で再生成）
 - **オブジェクト・Go 相互運用**
   - `object.go`, `object_args.go`, `object_dynamic.go`, `object_template.go`: JS オブジェクト基底、`arguments`、動的オブジェクト、オブジェクトテンプレート

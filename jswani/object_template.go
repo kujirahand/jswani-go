@@ -31,6 +31,18 @@ type templatedObject struct {
 	tmpl *objectTemplate
 
 	protoMaterialised bool
+
+	// propGen counts changes to the own string-keyed properties made
+	// after construction (see propsChanged). The inline cache of named
+	// reads keys its entries on it (Issue #90 round 27).
+	propGen uint64
+}
+
+// propsChanged records a change to the own property name: it bumps propGen
+// and drops the name from the global load cache.
+func (o *templatedObject) propsChanged(name unistring.String) {
+	o.propGen++
+	o.invalidateGlobalLoad(name)
 }
 
 type templatedFuncObject struct {
@@ -161,7 +173,7 @@ func (o *templatedObject) setOwnStr(p unistring.String, v Value, throw bool) boo
 		o.materialisePropNames()
 	}
 	if o.baseObject.setOwnStr(p, v, throw) {
-		o.invalidateGlobalLoad(p)
+		o.propsChanged(p)
 		return true
 	}
 	return false
@@ -269,7 +281,7 @@ func (o *templatedObject) defineOwnPropertyStr(name unistring.String, descr Prop
 		} else {
 			o.ownSet(name, v)
 		}
-		o.invalidateGlobalLoad(name)
+		o.propsChanged(name)
 		return true
 	}
 	return false
@@ -290,14 +302,14 @@ func (o *templatedObject) deleteStr(name unistring.String, throw bool) bool {
 		if _, exists := o.tmpl.props[name]; exists {
 			o.ownSet(name, Value{}) // white hole
 		}
-		o.invalidateGlobalLoad(name)
+		o.propsChanged(name)
 	}
 	return true
 }
 
 func (o *templatedObject) _putProp(name unistring.String, value Value, writable, enumerable, configurable bool) Value {
 	prop := o.baseObject._putProp(name, value, writable, enumerable, configurable)
-	o.invalidateGlobalLoad(name)
+	o.propsChanged(name)
 	return prop
 }
 

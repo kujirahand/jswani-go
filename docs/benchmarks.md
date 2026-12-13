@@ -2337,3 +2337,37 @@ Tests:
 Seven deliberately introduced bugs were caught: the receiver dropped by `regGetPropDup`, a wrong skip in `regGetPropNum`, `this` read from the wrong slot, a wrong array length (two variants), and the length path applied to any name. One more (ignoring the uninitialised-slot check) gives the same behaviour, because an empty value is never an object, so the replaced load still throws. Test262: 0 failed.
 
 Not done in this pass: built-in objects such as `Math` are `templatedObject`s, which the inline cache skips. `Math.sqrt` in NBody costs about 4% of CPU time on the slow path.
+
+## Twenty-seventh speedup pass: inline cache for built-in objects and string length (Issue #90)
+
+- Built-in objects such as `Math`, `JSON` and the constructors are `templatedObject`s, which are always in dictionary mode. The shape inline cache never applied to them, so each `Math.sqrt` looked the name up in the property map. The inline cache of named reads (`propIC`) now also keeps one own data property of one such object (`tmplEntry`, `enableTmplIC`).
+  - An entry is valid while the object's `propGen` is unchanged. `propGen` is bumped by every path that adds, replaces, redefines or deletes an own string-keyed property of the object (`propsChanged`). These are the same four places that invalidate the global load cache of #95.
+  - A cached `valueProperty` is re-read on each hit, so in-place writes to its value are seen as well. Accessors are never cached.
+  - `templatedArrayObject` (`Array.prototype`) is excluded, because its `length` is computed on access.
+  - `getPropCallee` (the `Math.sqrt(...)` form) now goes through `loadFast` as well.
+- A named read of `length` on a primitive string returns its length directly (`enableStringLengthFast`). The String wrapper's own `length` shadows anything on the prototype chain, so the result is the same. This also saves allocating the wrapper.
+
+Medians of 5 alternating A/B runs against main (`dfb3a9f`, the twenty-sixth pass), ms/op, `-benchtime=3x`, Apple Silicon.
+
+| Benchmark | before | after |
+|---|---:|---:|
+| PartialSums | 419.5 | 379.1 (-9.6%) |
+| StringOps | 475.2 | 430.0 (-9.5%) |
+| StringConcat | 444.6 | 411.1 (-7.5%) |
+| JSON | 439.5 | 429.1 (-2.4%) |
+| total (19) | 7,755 | 7,619 (-1.7%) |
+
+Allocations are unchanged apart from the cache entries (at most a few per program). Sorting (+1.7%) and ObjectAccess (+1.1%) were within noise in 10 more runs (-0.8% and +0.3%).
+
+Compile cost (`BenchmarkRegOpsCompile`, median of 5): 7.63 → 7.72 µs, 15,064 → 15,560 B, 206 → 212 allocs (`propIC` holds one more pointer).
+
+An entry refers to an object of the Runtime that recorded it, so a Program that outlives that Runtime keeps the object alive. Shape entries already do the same with shapes.
+
+Tests:
+- `TestTmplICDifferential`: 18 scripts give the same result with the two switches on and off. 16 of them change `Math`, `JSON`, `Object` or the global object after the caches have warmed up: assignment, `delete`, `defineProperty` (accessor and read-only), `Object.assign`, `Reflect.set`, `Object.freeze`, `setPrototypeOf`, global assignments and `var` declarations, and `eval`. The other two cover strings of every representation (ASCII, Unicode, surrogate pairs, a lone surrogate, concatenations) and a getter on `Object.prototype.length`.
+- `TestTmplICSharedProgram`: a Program shared by two Runtimes whose `Math` objects have the same `propGen` never reads the other Runtime's entry.
+- `TestTmplICRecorded`: a warm `Math.sqrt` / `Math.PI` site holds `Math` at its current `propGen`.
+
+Five deliberately introduced bugs were caught: no `propGen` check, no object identity check, no bump in `setOwnStr` or in `deleteStr`, and the UTF-8 length instead of the UTF-16 length. One more (accepting accessors) gives the same behaviour, because an accessor's value is always empty. Test262: 0 failed.
+
+The pass on the `vm.run` loop that was planned as the twenty-seventh becomes the next one.
