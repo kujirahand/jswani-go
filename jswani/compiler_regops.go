@@ -111,6 +111,7 @@ func (s *regSrc) get(vm *vm) (Value, bool) {
 			i += vm.args
 		}
 	case rkLocal1, rkLex1:
+		// The offset is idx itself (no fallthrough to default).
 	default:
 		return Value{}, false
 	}
