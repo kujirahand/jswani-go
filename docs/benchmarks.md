@@ -2302,3 +2302,38 @@ Tests:
 - `TestArrayPrealloc`.
 
 Four deliberately introduced bugs were all caught: a write to a hole, a swapped index operator, the hole check in `setElemFast`, and `objCount`. Test262: 39,244 passed, 0 failed.
+
+## Twenty-sixth speedup pass: property reads with a register receiver (Issue #90 stage D)
+
+- A named property read whose receiver is a local, an argument or `this` is one instruction (`enableRegProp`, `jswani/compiler_regprops.go`):
+  - `R getProp n` → `regGetProp` (`o.x`)
+  - `R _dup getProp n` → `regGetPropDup` (the start of `o.x op= v`)
+  - `R getPropNum n` → `regGetPropNum` (`o.x` inside a numeric expression)
+
+  The fused instruction uses the inline cache of the getProp that follows it. If the receiver slot is uninitialised or the cache misses, the replaced load runs, and the original getProp runs and fills the cache.
+- A named read of `length` on an array returns `a.length` without `getStr` (`enableArrayLengthFast`). This applies to `getProp`, `getPropNum` and the fused reads. An array's `length` is an own, non-configurable data property whose value is always `a.length`, so the result is the same. This helps loop conditions such as `i < recs.length`.
+
+Medians of 5 alternating A/B runs against main (`86648e7`), ms/op, `-benchtime=3x`, Apple Silicon.
+
+| Benchmark | before | after |
+|---|---:|---:|
+| ObjectAccess | 491.8 | 437.7 (-11.0%) |
+| NBody | 451.6 | 411.8 (-8.8%) |
+| StringConcat | 478.5 | 459.1 (-4.0%) |
+| SpectralNorm | 415.5 | 400.9 (-3.5%) |
+| JSON | 479.2 | 463.1 (-3.4%) |
+| Sorting | 449.3 | 437.3 (-2.7%) |
+| BinaryTrees | 415.4 | 405.3 (-2.4%) |
+| total (19) | 8,279 | 8,137 (-1.7%) |
+
+B/op and allocs/op are unchanged. Mandelbrot was +5.5% in the same runs (+3.6% in 12 more runs), but it has no property reads in its loops. A build of the same code with both switches off was as slow (337.3 vs 335.8 ms/op, 12 runs), so I put the difference down to code layout, as in the twenty-fifth pass.
+
+Compile cost (`BenchmarkRegOpsCompile`, median of 5): 7.62 → 7.94 µs; bytes (15,064) and allocs (206) are unchanged.
+
+Tests:
+- `TestRegPropDifferential`: 55 scripts give the same result with the two switches on and off. Receivers include own and inherited accessors, a Proxy, primitives, `null`/`undefined`, a dictionary-mode object, arrays (holes, `new Array(n)`, frozen, shortened, a subclass), `arguments`, a TypedArray, `this` in methods with arguments, shape changes after the cache warmed up, and a `let` receiver read before initialisation.
+- `TestRegPropEmitted`, and `TestRegPropOpCounts` (build tag `jswani_opcount`), which shows that the unfused getProp/getPropNum run only on cold first reads.
+
+Seven deliberately introduced bugs were caught: the receiver dropped by `regGetPropDup`, a wrong skip in `regGetPropNum`, `this` read from the wrong slot, a wrong array length (two variants), and the length path applied to any name. One more (ignoring the uninitialised-slot check) gives the same behaviour, because an empty value is never an object, so the replaced load still throws. Test262: 0 failed.
+
+Not done in this pass: built-in objects such as `Math` are `templatedObject`s, which the inline cache skips. `Math.sqrt` in NBody costs about 4% of CPU time on the slow path.
