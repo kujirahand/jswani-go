@@ -719,7 +719,7 @@ type getPropNum struct {
 
 func (g *getPropNum) exec(vm *vm) {
 	v := vm.stack[vm.sp-1]
-	if res, ok := g.load(v); ok {
+	if res, ok := g.loadFast(v); ok {
 		vm.sp--
 		vm.setFusedTmp(g.tmp, numericTmp(res))
 		vm.pc += g.skip

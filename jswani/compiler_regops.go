@@ -596,6 +596,11 @@ func fuseRegAt(code []instruction, i int) int {
 			return n
 		}
 	}
+	if enableRegProp {
+		if n := fuseRegPropAt(code, i); n > 0 {
+			return n
+		}
+	}
 	a, ok := regSrcOf(code[i])
 	if !ok {
 		return 0

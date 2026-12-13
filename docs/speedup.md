@@ -485,3 +485,8 @@ docs/benchmarks.md, "Ninth speedup pass (reverted)".
 
 - Preallocating `new Array(n)`, a fast path for element stores, and element reads and writes with register operands: FannkuchRedux **-16.7%**, NSieve -7.6% (allocation 181.9 MB → 36.5 MB/op).
 - Full record: "Twenty-fifth speedup pass" in docs/benchmarks.md.
+
+## Twenty-sixth pass: property reads with a register receiver (Issue #90 stage D)
+
+- Property reads whose receiver is a local, an argument or `this` are one instruction, and an array's `length` skips `getStr`: ObjectAccess **-11.0%**, NBody **-8.8%**, total -1.7% (medians of alternating A/B runs). Allocations are unchanged.
+- Full record: "Twenty-sixth speedup pass" in docs/benchmarks.md.

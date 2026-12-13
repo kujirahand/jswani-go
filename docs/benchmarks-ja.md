@@ -1700,3 +1700,38 @@ main（`e5cc60e`）との交互 A/B 5回の中央値（ms/op、`-benchtime=3x`�
 - `TestArrayPrealloc`
 
 4種類のわざと入れたバグ（穴への書き込み、添字の演算子の取り違え、`setElemFast` の穴の扱い、`objCount`）をすべて検出した。Test262 は PASS 39,244 / FAIL 0。
+
+## 高速化 第26弾: レジスタを受け手とするプロパティ読み出し（Issue #90 段階D）
+
+- 受け手がローカル変数・引数・`this` の名前付きプロパティ読み出しを1命令にしました（`enableRegProp`、`jswani/compiler_regprops.go`）。
+  - `R getProp n` → `regGetProp`（`o.x`）
+  - `R _dup getProp n` → `regGetPropDup`（`o.x op= v` の前半）
+  - `R getPropNum n` → `regGetPropNum`（数値式の中の `o.x`）
+
+  融合命令は、後ろに残した getProp のインラインキャッシュを使います。受け手のスロットが未初期化か、キャッシュに当たらないときは、置き換えたロードを実行し、そのあと元の getProp が実行されてキャッシュを埋めます。
+- 配列の `length` の名前付き読み出しは、`getStr` を通さずに `a.length` を返します（`enableArrayLengthFast`）。`getProp`、`getPropNum`、融合命令のすべてが対象です。配列の `length` は設定変更できない自身のデータプロパティで、値は常に `a.length` なので、結果は変わりません。`i < recs.length` のようなループ条件で効きます。
+
+main（`86648e7`）との交互 A/B 5回の中央値、ms/op、`-benchtime=3x`、Apple Silicon。
+
+| ベンチ | 前 | 後 |
+|---|---:|---:|
+| ObjectAccess | 491.8 | 437.7 (-11.0%) |
+| NBody | 451.6 | 411.8 (-8.8%) |
+| StringConcat | 478.5 | 459.1 (-4.0%) |
+| SpectralNorm | 415.5 | 400.9 (-3.5%) |
+| JSON | 479.2 | 463.1 (-3.4%) |
+| Sorting | 449.3 | 437.3 (-2.7%) |
+| BinaryTrees | 415.4 | 405.3 (-2.4%) |
+| 合計（19本） | 8,279 | 8,137 (-1.7%) |
+
+B/op と allocs/op は変わりません。同じ回で Mandelbrot が +5.5%（追加の12回では +3.6%）でしたが、Mandelbrot のループにはプロパティの読み出しがありません。同じコードで2つのスイッチを無効にしたビルドも同じく遅かった（337.3 対 335.8 ms/op、12回）ため、第25弾と同じく、コード配置による揺れと判断しました。
+
+コンパイル時のコスト（`BenchmarkRegOpsCompile`、5回の中央値）: 7.62 → 7.94 µs。バイト数（15,064）と割り当て回数（206）は不変です。
+
+テスト:
+- `TestRegPropDifferential`: スイッチの有効/無効で、55本のスクリプトの結果が一致することを確かめます。受け手は、自身と継承のアクセサ、Proxy、プリミティブ、`null`/`undefined`、辞書モードのオブジェクト、配列（穴あき、`new Array(n)`、凍結、短くしたもの、サブクラス）、`arguments`、TypedArray、引数のあるメソッドの `this` など。キャッシュが温まった後の形状の変化と、初期化前の `let` の受け手も含みます。
+- `TestRegPropEmitted` と、`TestRegPropOpCounts`（ビルドタグ `jswani_opcount`）。後者で、融合しない getProp/getPropNum が最初の読み出しでしか実行されないことを確かめます。
+
+わざと入れたバグ7種類（`regGetPropDup` の受け手の欠落、`regGetPropNum` の飛び先の誤り、`this` を別のスロットから読む、配列の長さの誤り2種類、`length` 以外の名前にも長さの経路を使う）を、すべて検出しました。もう1種類（未初期化スロットの確認を省く）は動作が変わりません。空の値はオブジェクトではないため、結局置き換えたロードが実行されて例外を投げるからです。Test262 は FAIL 0。
+
+今回やらなかったこと: `Math` などの組み込みオブジェクトは `templatedObject` で、インラインキャッシュの対象外です。NBody の `Math.sqrt` は遅い経路で CPU 時間の約4%を使っています。

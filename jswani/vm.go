@@ -3311,6 +3311,9 @@ type propIC struct {
 	name   unistring.String
 	cache  atomic.Pointer[icEntry]
 	misses atomic.Int32
+	// isLength is set by newGetProp for `length`, which loadFast also
+	// serves for arrays (Issue #90 round 26).
+	isLength bool
 }
 
 // icDataValue returns the value of the data property stored in the given slot of b. ok is false if the slot is
@@ -3414,12 +3417,13 @@ type getProp struct {
 func newGetProp(name unistring.String) *getProp {
 	g := &getProp{}
 	g.name = name
+	g.isLength = name == "length"
 	return g
 }
 
 func (g *getProp) exec(vm *vm) {
 	v := vm.stack[vm.sp-1]
-	if res, ok := g.load(v); ok {
+	if res, ok := g.loadFast(v); ok {
 		vm.stack[vm.sp-1] = res
 		vm.pc++
 		return
