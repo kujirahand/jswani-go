@@ -1506,21 +1506,48 @@ type propIterItem struct {
 	enumerable enumerableFlag
 }
 
+// The iterators below return their own next method after every item. A method value allocates a closure, so
+// each iterator creates it once (nextFn) and returns the same value for every item.
+
 type objectPropIter struct {
 	o         *baseObject
 	propNames []unistring.String
 	idx       int
+	nextFn    iterNextFunc
+}
+
+func (i *objectPropIter) iter() iterNextFunc {
+	if i.nextFn == nil {
+		i.nextFn = i.next
+	}
+	return i.nextFn
 }
 
 type recursivePropIter struct {
-	o    objectImpl
-	cur  iterNextFunc
-	seen map[unistring.String]struct{}
+	o      objectImpl
+	cur    iterNextFunc
+	seen   map[unistring.String]struct{}
+	nextFn iterNextFunc
+}
+
+func (i *recursivePropIter) iter() iterNextFunc {
+	if i.nextFn == nil {
+		i.nextFn = i.next
+	}
+	return i.nextFn
 }
 
 type enumerableIter struct {
 	o       *Object
 	wrapped iterNextFunc
+	nextFn  iterNextFunc
+}
+
+func (i *enumerableIter) iter() iterNextFunc {
+	if i.nextFn == nil {
+		i.nextFn = i.next
+	}
+	return i.nextFn
 }
 
 func (i *enumerableIter) next() (propIterItem, iterNextFunc) {
@@ -1549,7 +1576,7 @@ func (i *enumerableIter) next() (propIterItem, iterNextFunc) {
 				}
 			}
 		}
-		return item, i.next
+		return item, i.iter()
 	}
 }
 
@@ -1568,7 +1595,7 @@ func (i *recursivePropIter) next() (propIterItem, iterNextFunc) {
 		name := item.name.string()
 		if _, exists := i.seen[name]; !exists {
 			i.seen[name] = struct{}{}
-			return item, i.next
+			return item, i.iter()
 		}
 	}
 }
@@ -1580,8 +1607,8 @@ func enumerateRecursive(o *Object) iterNextFunc {
 			o:    o.self,
 			cur:  o.self.iterateStringKeys(),
 			seen: make(map[unistring.String]struct{}),
-		}).next,
-	}).next
+		}).iter(),
+	}).iter()
 }
 
 func (i *objectPropIter) next() (propIterItem, iterNextFunc) {
@@ -1590,7 +1617,7 @@ func (i *objectPropIter) next() (propIterItem, iterNextFunc) {
 		i.idx++
 		prop := i.o.ownProp(name)
 		if !isEmptyValue(prop) {
-			return propIterItem{name: valStr(stringValueFromRaw(name)), value: prop}, i.next
+			return propIterItem{name: valStr(stringValueFromRaw(name)), value: prop}, i.iter()
 		}
 	}
 	clearNamesCopyMarker(i.propNames)
@@ -1659,7 +1686,7 @@ func (o *baseObject) iterateStringKeys() iterNextFunc {
 	return (&objectPropIter{
 		o:         o,
 		propNames: propNames,
-	}).next
+	}).iter()
 }
 
 type objectSymbolIter struct {
@@ -1691,13 +1718,21 @@ func (o *baseObject) iterateSymbols() iterNextFunc {
 type objectAllPropIter struct {
 	o      *Object
 	curStr iterNextFunc
+	nextFn iterNextFunc
+}
+
+func (i *objectAllPropIter) iter() iterNextFunc {
+	if i.nextFn == nil {
+		i.nextFn = i.next
+	}
+	return i.nextFn
 }
 
 func (i *objectAllPropIter) next() (propIterItem, iterNextFunc) {
 	item, next := i.curStr()
 	if next != nil {
 		i.curStr = next
-		return item, i.next
+		return item, i.iter()
 	}
 	return i.o.self.iterateSymbols()()
 }
@@ -1706,7 +1741,7 @@ func (o *baseObject) iterateKeys() iterNextFunc {
 	return (&objectAllPropIter{
 		o:      o.val,
 		curStr: o.val.self.iterateStringKeys(),
-	}).next
+	}).iter()
 }
 
 func (o *baseObject) equal(objectImpl) bool {
@@ -2155,6 +2190,14 @@ func (ctx *objectExportCtx) putTyped(key *Object, typ reflect.Type, value interf
 type enumPropertiesIter struct {
 	o       *Object
 	wrapped iterNextFunc
+	nextFn  iterNextFunc
+}
+
+func (i *enumPropertiesIter) iter() iterNextFunc {
+	if i.nextFn == nil {
+		i.nextFn = i.next
+	}
+	return i.nextFn
 }
 
 func (i *enumPropertiesIter) next() (propIterItem, iterNextFunc) {
@@ -2174,7 +2217,7 @@ func (i *enumPropertiesIter) next() (propIterItem, iterNextFunc) {
 				item.value = prop.get(valObj(i.o))
 			}
 		}
-		return item, i.next
+		return item, i.iter()
 	}
 	return propIterItem{}, nil
 }
@@ -2185,8 +2228,8 @@ func iterateEnumerableProperties(o *Object) iterNextFunc {
 		wrapped: (&enumerableIter{
 			o:       o,
 			wrapped: o.self.iterateKeys(),
-		}).next,
-	}).next
+		}).iter(),
+	}).iter()
 }
 
 func iterateEnumerableStringProperties(o *Object) iterNextFunc {
@@ -2195,8 +2238,8 @@ func iterateEnumerableStringProperties(o *Object) iterNextFunc {
 		wrapped: (&enumerableIter{
 			o:       o,
 			wrapped: o.self.iterateStringKeys(),
-		}).next,
-	}).next
+		}).iter(),
+	}).iter()
 }
 
 type privateId struct {

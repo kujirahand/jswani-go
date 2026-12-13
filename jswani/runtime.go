@@ -600,9 +600,33 @@ func (r *Runtime) NewGoError(err error) *Object {
 	return e
 }
 
+// funcObjectAlloc, methodFuncAlloc, arrowFuncAlloc and nativeFuncAlloc let the Object and the function
+// share one allocation (see plainObject). Functions are created often (every closure, every resolving
+// function of a Promise), so this halves their allocation count.
+type funcObjectAlloc struct {
+	obj Object
+	f   funcObject
+}
+
+type methodFuncAlloc struct {
+	obj Object
+	f   methodFuncObject
+}
+
+type arrowFuncAlloc struct {
+	obj Object
+	f   arrowFuncObject
+}
+
+type nativeFuncAlloc struct {
+	obj Object
+	f   nativeFuncObject
+}
+
 func (r *Runtime) newFunc(name unistring.String, length int, strict bool) (f *funcObject) {
-	f = &funcObject{}
-	r.initBaseJsFunction(&f.baseJsFuncObject, strict)
+	p := new(funcObjectAlloc)
+	f = &p.f
+	r.initBaseJsFunctionObj(&f.baseJsFuncObject, &p.obj, strict)
 	f.val.self = f
 	f.init(name, intToValue(int64(length)))
 	return
@@ -666,7 +690,11 @@ func (r *Runtime) newClassFunc(name unistring.String, length int, proto *Object,
 }
 
 func (r *Runtime) initBaseJsFunction(f *baseJsFuncObject, strict bool) {
-	v := &Object{runtime: r}
+	r.initBaseJsFunctionObj(f, &Object{}, strict)
+}
+
+func (r *Runtime) initBaseJsFunctionObj(f *baseJsFuncObject, v *Object, strict bool) {
+	v.runtime = r
 
 	f.class = classFunction
 	f.val = v
@@ -676,8 +704,9 @@ func (r *Runtime) initBaseJsFunction(f *baseJsFuncObject, strict bool) {
 }
 
 func (r *Runtime) newMethod(name unistring.String, length int, strict bool) (f *methodFuncObject) {
-	f = &methodFuncObject{}
-	r.initBaseJsFunction(&f.baseJsFuncObject, strict)
+	p := new(methodFuncAlloc)
+	f = &p.f
+	r.initBaseJsFunctionObj(&f.baseJsFuncObject, &p.obj, strict)
 	f.val.self = f
 	f.init(name, intToValue(int64(length)))
 	return
@@ -708,8 +737,10 @@ func (r *Runtime) initArrowFunc(f *arrowFuncObject, strict bool) {
 }
 
 func (r *Runtime) newArrowFunc(name unistring.String, length int, strict bool) (f *arrowFuncObject) {
-	f = &arrowFuncObject{}
-	r.initArrowFunc(f, strict)
+	p := new(arrowFuncAlloc)
+	f = &p.f
+	r.initBaseJsFunctionObj(&f.baseJsFuncObject, &p.obj, strict)
+	f.newTarget = r.vm.newTarget
 	f.val.self = f
 	f.init(name, intToValue(int64(length)))
 	return
@@ -807,19 +838,20 @@ func (r *Runtime) newNativeFuncAndConstruct(v *Object, call func(call FunctionCa
 }
 
 func (r *Runtime) newNativeFunc(call func(FunctionCall) Value, name unistring.String, length int) *Object {
-	v := &Object{runtime: r}
+	return r.initNativeFunc(new(nativeFuncAlloc), call, name, length)
+}
 
-	f := &nativeFuncObject{
-		baseFuncObject: baseFuncObject{
-			baseObject: baseObject{
-				class:      classFunction,
-				val:        v,
-				extensible: true,
-				prototype:  r.getFunctionPrototype(),
-			},
-		},
-		f: call,
-	}
+// initNativeFunc is newNativeFunc with the storage given by the caller.
+func (r *Runtime) initNativeFunc(p *nativeFuncAlloc, call func(FunctionCall) Value, name unistring.String, length int) *Object {
+	v := &p.obj
+	v.runtime = r
+
+	f := &p.f
+	f.class = classFunction
+	f.val = v
+	f.extensible = true
+	f.prototype = r.getFunctionPrototype()
+	f.f = call
 	v.self = f
 	f.init(name, intToValue(int64(length)))
 	return v

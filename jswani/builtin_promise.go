@@ -82,14 +82,21 @@ func (p *Promise) toValue(r *Runtime) Value {
 	return valObj(promise)
 }
 
+// resolvingFunctions holds the shared state and both function objects made by createResolvingFunctions in
+// one allocation.
+type resolvingFunctions struct {
+	alreadyResolved bool
+	resolve, reject nativeFuncAlloc
+}
+
 func (p *Promise) createResolvingFunctions() (resolve, reject *Object) {
 	r := p.val.runtime
-	alreadyResolved := false
-	return p.val.runtime.newNativeFunc(func(call FunctionCall) Value {
-			if alreadyResolved {
+	rf := new(resolvingFunctions)
+	return r.initNativeFunc(&rf.resolve, func(call FunctionCall) Value {
+			if rf.alreadyResolved {
 				return _undefined
 			}
-			alreadyResolved = true
+			rf.alreadyResolved = true
 			resolution := call.Argument(0)
 			if resolution.SameAs(valObj(p.val)) {
 				return p.reject(valObj(r.NewTypeError("Promise self-resolution")))
@@ -110,11 +117,11 @@ func (p *Promise) createResolvingFunctions() (resolve, reject *Object) {
 			}
 			return p.fulfill(resolution)
 		}, "", 1),
-		p.val.runtime.newNativeFunc(func(call FunctionCall) Value {
-			if alreadyResolved {
+		r.initNativeFunc(&rf.reject, func(call FunctionCall) Value {
+			if rf.alreadyResolved {
 				return _undefined
 			}
-			alreadyResolved = true
+			rf.alreadyResolved = true
 			reason := call.Argument(0)
 			return p.reject(reason)
 		}, "", 1)
@@ -231,10 +238,27 @@ func (r *Runtime) newPromiseReactionJob(reaction *promiseReaction, argument Valu
 	}
 }
 
-func (r *Runtime) newPromise(proto *Object) *Promise {
-	o := &Object{runtime: r}
+// promiseAlloc lets the Object and the Promise share one allocation (see plainObject).
+type promiseAlloc struct {
+	obj Object
+	p   Promise
+}
 
-	po := &Promise{}
+// promiseWithCapability also holds the capability of a promise made by newPromiseCapability.
+type promiseWithCapability struct {
+	promiseAlloc
+	pcap promiseCapability
+}
+
+func (r *Runtime) newPromise(proto *Object) *Promise {
+	return r.initPromise(new(promiseAlloc), proto)
+}
+
+func (r *Runtime) initPromise(a *promiseAlloc, proto *Object) *Promise {
+	o := &a.obj
+	o.runtime = r
+
+	po := &a.p
 	po.class = classObject
 	po.val = o
 	po.extensible = true
@@ -280,56 +304,60 @@ func (r *Runtime) promiseProto_then(call FunctionCall) Value {
 }
 
 func (r *Runtime) newPromiseCapability(c *Object) *promiseCapability {
-	pcap := new(promiseCapability)
 	if c == r.getPromise() {
-		p := r.newPromise(r.getPromisePrototype())
+		a := new(promiseWithCapability)
+		pcap := &a.pcap
+		p := r.initPromise(&a.promiseAlloc, r.getPromisePrototype())
 		pcap.resolveObj, pcap.rejectObj = p.createResolvingFunctions()
 		pcap.promise = p.val
-	} else {
-		var resolve, reject Value
-		executor := r.newNativeFunc(func(call FunctionCall) Value {
-			if !isEmptyValue(resolve) {
-				panic(r.NewTypeError("resolve is already set"))
-			}
-			if !isEmptyValue(reject) {
-				panic(r.NewTypeError("reject is already set"))
-			}
-			if arg := call.Argument(0); !isUndefinedValue(arg) {
-				resolve = arg
-			}
-			if arg := call.Argument(1); !isUndefinedValue(arg) {
-				reject = arg
-			}
-			return Value{}
-		}, "", 2)
-		pcap.promise = r.toConstructor(valObj(c))([]Value{valObj(executor)}, c)
-		pcap.resolveObj = r.toObject(resolve)
-		r.toCallable(valObj(pcap.resolveObj)) // make sure it's callable
-		pcap.rejectObj = r.toObject(reject)
-		r.toCallable(valObj(pcap.rejectObj))
+		return pcap
 	}
+	pcap := new(promiseCapability)
+	var resolve, reject Value
+	executor := r.newNativeFunc(func(call FunctionCall) Value {
+		if !isEmptyValue(resolve) {
+			panic(r.NewTypeError("resolve is already set"))
+		}
+		if !isEmptyValue(reject) {
+			panic(r.NewTypeError("reject is already set"))
+		}
+		if arg := call.Argument(0); !isUndefinedValue(arg) {
+			resolve = arg
+		}
+		if arg := call.Argument(1); !isUndefinedValue(arg) {
+			reject = arg
+		}
+		return Value{}
+	}, "", 2)
+	pcap.promise = r.toConstructor(valObj(c))([]Value{valObj(executor)}, c)
+	pcap.resolveObj = r.toObject(resolve)
+	r.toCallable(valObj(pcap.resolveObj)) // make sure it's callable
+	pcap.rejectObj = r.toObject(reject)
+	r.toCallable(valObj(pcap.rejectObj))
 	return pcap
 }
 
+// thenReactions holds the reactions and handlers of one then() call in a single allocation.
+type thenReactions struct {
+	fulfill, reject             promiseReaction
+	onFulfilledCb, onRejectedCb jobCallback
+}
+
 func (r *Runtime) performPromiseThen(p *Promise, onFulfilled, onRejected Value, resultCapability *promiseCapability) Value {
-	var onFulfilledJobCallback, onRejectedJobCallback *jobCallback
+	rs := &thenReactions{}
+	rs.fulfill.capability = resultCapability
+	rs.fulfill.typ = promiseReactionFulfill
+	rs.reject.capability = resultCapability
+	rs.reject.typ = promiseReactionReject
 	if f, ok := assertCallable(onFulfilled); ok {
-		onFulfilledJobCallback = &jobCallback{callback: f}
+		rs.onFulfilledCb.callback = f
+		rs.fulfill.handler = &rs.onFulfilledCb
 	}
 	if f, ok := assertCallable(onRejected); ok {
-		onRejectedJobCallback = &jobCallback{callback: f}
+		rs.onRejectedCb.callback = f
+		rs.reject.handler = &rs.onRejectedCb
 	}
-	fulfillReaction := &promiseReaction{
-		capability: resultCapability,
-		typ:        promiseReactionFulfill,
-		handler:    onFulfilledJobCallback,
-	}
-	rejectReaction := &promiseReaction{
-		capability: resultCapability,
-		typ:        promiseReactionReject,
-		handler:    onRejectedJobCallback,
-	}
-	p.addReactions(fulfillReaction, rejectReaction)
+	p.addReactions(&rs.fulfill, &rs.reject)
 	if resultCapability == nil {
 		return _undefined
 	}

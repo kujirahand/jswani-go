@@ -59,7 +59,10 @@ type funcObjectImpl interface {
 type baseFuncObject struct {
 	baseObject
 
-	lenProp valueProperty
+	// lenProp and nameProp hold the initial "length" and "name" properties, so that they need no
+	// allocation of their own.
+	lenProp  valueProperty
+	nameProp valueProperty
 }
 
 type baseJsFuncObject struct {
@@ -560,7 +563,9 @@ func (f *baseFuncObject) init(name unistring.String, length Value) {
 	f.lenProp.value = length
 	f._put("length", valProp(&f.lenProp))
 
-	f._putProp("name", valStr(stringValueFromRaw(name)), false, false, true)
+	f.nameProp.configurable = true
+	f.nameProp.value = valStr(stringValueFromRaw(name))
+	f._put("name", valProp(&f.nameProp))
 }
 
 func hasInstance(val *Object, v Value) bool {
@@ -729,6 +734,15 @@ type asyncRunner struct {
 	promiseCap *promiseCapability
 	f          *Object
 	vmCall     func(*vm, int)
+
+	// onFulfilledCb and onRejectedCb are the handlers of every await of this runner. They are created on the
+	// first await, so that later awaits do not allocate the method values again.
+	onFulfilledCb, onRejectedCb jobCallback
+}
+
+// awaitReactions holds the two reactions of one await in a single allocation.
+type awaitReactions struct {
+	fulfill, reject promiseReaction
 }
 
 func (ar *asyncRunner) onFulfilled(call FunctionCall) Value {
@@ -771,15 +785,23 @@ func (ar *asyncRunner) step(res Value, done bool, ex *Exception) {
 		ar.onRejected(FunctionCall{Arguments: []Value{rex.val}})
 		return
 	}
-	promise.self.(*Promise).addReactions(&promiseReaction{
-		typ:         promiseReactionFulfill,
-		handler:     &jobCallback{callback: ar.onFulfilled},
-		asyncRunner: ar,
-	}, &promiseReaction{
-		typ:         promiseReactionReject,
-		handler:     &jobCallback{callback: ar.onRejected},
-		asyncRunner: ar,
-	})
+	if ar.onFulfilledCb.callback == nil {
+		ar.onFulfilledCb.callback = ar.onFulfilled
+		ar.onRejectedCb.callback = ar.onRejected
+	}
+	rs := &awaitReactions{
+		fulfill: promiseReaction{
+			typ:         promiseReactionFulfill,
+			handler:     &ar.onFulfilledCb,
+			asyncRunner: ar,
+		},
+		reject: promiseReaction{
+			typ:         promiseReactionReject,
+			handler:     &ar.onRejectedCb,
+			asyncRunner: ar,
+		},
+	}
+	promise.self.(*Promise).addReactions(&rs.fulfill, &rs.reject)
 }
 
 func (ar *asyncRunner) start(nArgs int) {

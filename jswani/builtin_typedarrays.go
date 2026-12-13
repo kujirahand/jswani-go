@@ -19,6 +19,8 @@ type typedArraySortCtx struct {
 	compare      func(FunctionCall) Value
 	needValidate bool
 	detached     bool
+	// args is reused for every call of compare (see arraySortCtx.args).
+	args [2]Value
 }
 
 func (ctx *typedArraySortCtx) Len() int {
@@ -41,10 +43,12 @@ func (ctx *typedArraySortCtx) Less(i, j int) bool {
 	if ctx.compare != nil {
 		x := ctx.ta.typedArray.get(offset + i)
 		y := ctx.ta.typedArray.get(offset + j)
+		ctx.args[0], ctx.args[1] = x, y
 		res := ctx.compare(FunctionCall{
 			This:      _undefined,
-			Arguments: []Value{x, y},
+			Arguments: ctx.args[:],
 		}).ToNumber()
+		ctx.args[0], ctx.args[1] = Value{}, Value{}
 		ctx.needValidate = true
 		if i, ok := asInt(res); ok {
 			return i < 0

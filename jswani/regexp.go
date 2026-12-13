@@ -18,7 +18,7 @@ type regexp2MatchCache struct {
 	posMap []int
 }
 
-// Not goroutine-safe. Use regexp2Wrapper.clone()
+// Not goroutine-safe. Use regexp2Wrapper.cloneInto()
 type regexp2Wrapper struct {
 	rx    *regexp2.Regexp
 	cache *regexp2MatchCache
@@ -37,15 +37,20 @@ func (r *regexp2Wrapper) groupNamesFor(groupCount int) []string {
 	if r.groupNamesDone {
 		return r.groupNames
 	}
-	names := make([]string, groupCount)
+	// The cache lives in each clone, so a regexp literal that is evaluated again starts empty. Look for a
+	// named group first, so that a pattern without one does not allocate the names.
 	named := false
-	for i := range groupCount {
-		names[i] = r.rx.GroupNameFromNumber(i)
-		if i > 0 && names[i] != "" {
+	for i := 1; i < groupCount; i++ {
+		if r.rx.GroupNameFromNumber(i) != "" {
 			named = true
+			break
 		}
 	}
 	if named {
+		names := make([]string, groupCount)
+		for i := range groupCount {
+			names[i] = r.rx.GroupNameFromNumber(i)
+		}
 		r.groupNames = names
 	}
 	r.groupNamesDone = true
@@ -96,9 +101,17 @@ func (p *regexpPattern) findAllSubmatchIndex(s String, start int, limit int, sti
 	return p.regexp2Wrapper.findAllSubmatchIndex(s, start, limit, sticky, p.unicode)
 }
 
+// regexpPatternAlloc lets a cloned regexpPattern and its regexp2Wrapper share one allocation.
+type regexpPatternAlloc struct {
+	p regexpPattern
+	w regexp2Wrapper
+}
+
 // clone creates a copy of the regexpPattern which can be used concurrently.
 func (p *regexpPattern) clone() *regexpPattern {
-	ret := &regexpPattern{
+	a := new(regexpPatternAlloc)
+	ret := &a.p
+	*ret = regexpPattern{
 		src:        p.src,
 		global:     p.global,
 		ignoreCase: p.ignoreCase,
@@ -108,7 +121,8 @@ func (p *regexpPattern) clone() *regexpPattern {
 		unicode:    p.unicode,
 	}
 	if p.regexp2Wrapper != nil {
-		ret.regexp2Wrapper = p.regexp2Wrapper.clone()
+		p.regexp2Wrapper.cloneInto(&a.w)
+		ret.regexp2Wrapper = &a.w
 	}
 	return ret
 }
@@ -460,8 +474,9 @@ func (r *regexp2Wrapper) findAllSubmatchIndex(s String, start, limit int, sticky
 	return r.findAllSubmatchIndexUTF16(strASCII(a), start, limit, sticky)
 }
 
-func (r *regexp2Wrapper) clone() *regexp2Wrapper {
-	return &regexp2Wrapper{
+// cloneInto makes ret a copy of r which can be used concurrently.
+func (r *regexp2Wrapper) cloneInto(ret *regexp2Wrapper) {
+	*ret = regexp2Wrapper{
 		rx:             r.rx,
 		groupNames:     r.groupNames,
 		groupNamesDone: r.groupNamesDone,
