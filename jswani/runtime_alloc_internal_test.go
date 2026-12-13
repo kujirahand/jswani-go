@@ -217,3 +217,35 @@ func TestRegexpLiteralCloneAndGroupNames(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+// TestPromiseResolvingFunctionsSettleOnce pins down that resolve and reject share one
+// alreadyResolved flag (createResolvingFunctions): whichever is called first wins, and a
+// later resolve must not even look at a thenable it is handed.
+func TestPromiseResolvingFunctionsSettleOnce(t *testing.T) {
+	r := New()
+	_, err := r.RunString(`
+		var log = [];
+		var thenCalled = [];
+		function thenable(name, val) { return { then: function (res) { thenCalled.push(name); res(val); } }; }
+		var res1, rej1;
+		var p1 = new Promise(function (res, rej) { res1 = res; rej1 = rej; });
+		rej1(new Error("first"));
+		res1(thenable("p1", 1));
+		p1.then(function (v) { log.push("p1-fulfilled"); }, function (e) { log.push("p1-" + e.message); });
+		var res2, rej2;
+		var p2 = new Promise(function (res, rej) { res2 = res; rej2 = rej; });
+		res2(thenable("p2", 2));
+		rej2(new Error("second"));
+		p2.then(function (v) { log.push("p2-" + v); }, function (e) { log.push("p2-rejected"); });
+		var out;
+		var chain = Promise.resolve();
+		for (var i = 0; i < 8; i++) { chain = chain.then(function () {}); }
+		chain.then(function () { out = log.join(",") + "|" + thenCalled.join(","); });
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := r.Get("out").String(), "p1-first,p2-2|p2"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
