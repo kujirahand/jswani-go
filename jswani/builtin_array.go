@@ -2095,6 +2095,9 @@ type sortable interface {
 type arraySortCtx struct {
 	obj     sortable
 	compare func(FunctionCall) Value
+	// args is reused for every call of compare, so that a comparison does not allocate. The callee copies
+	// the arguments (a JS function copies them onto the VM stack), as with the callbacks of forEach and map.
+	args [2]Value
 }
 
 func (a *arraySortCtx) sortCompare(x, y Value) int {
@@ -2123,10 +2126,12 @@ func (a *arraySortCtx) sortCompare(x, y Value) int {
 	}
 
 	if a.compare != nil {
+		a.args[0], a.args[1] = x, y
 		f := a.compare(FunctionCall{
 			This:      _undefined,
-			Arguments: []Value{x, y},
+			Arguments: a.args[:],
 		}).ToFloat()
+		a.args[0], a.args[1] = Value{}, Value{}
 		if f > 0 {
 			return 1
 		}

@@ -10,10 +10,18 @@ import (
 	"github.com/kujirahand/jswani-go/unistring"
 )
 
-func (r *Runtime) newRegexpObject(proto *Object) *regexpObject {
-	v := &Object{runtime: r}
+// regexpObjectAlloc lets the Object and the regexpObject share one allocation (see plainObject).
+type regexpObjectAlloc struct {
+	obj Object
+	o   regexpObject
+}
 
-	o := &regexpObject{}
+func (r *Runtime) newRegexpObject(proto *Object) *regexpObject {
+	a := new(regexpObjectAlloc)
+	v := &a.obj
+	v.runtime = r
+
+	o := &a.o
 	o.class = classRegExp
 	o.val = v
 	o.extensible = true

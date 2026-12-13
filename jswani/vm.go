@@ -727,6 +727,81 @@ func (vm *vm) newStash() {
 	vm.stashAllocs++
 }
 
+// newStashValues is newStash followed by stash.values = make([]Value, n), with the stash and a small values
+// array in one allocation.
+func (vm *vm) newStashValues(n uint32) {
+	s := allocStash(n)
+	s.outer = vm.stash
+	s.vm = vm
+	vm.stash = s
+	vm.stashAllocs++
+}
+
+// stashInlN holds a stash together with the storage for its values. The values slice is capped at its
+// length, so growing it (see stash.createBinding) moves it to its own array as before.
+type stashInl1 struct {
+	s stash
+	v [1]Value
+}
+
+type stashInl2 struct {
+	s stash
+	v [2]Value
+}
+
+type stashInl3 struct {
+	s stash
+	v [3]Value
+}
+
+type stashInl4 struct {
+	s stash
+	v [4]Value
+}
+
+type stashInl6 struct {
+	s stash
+	v [6]Value
+}
+
+type stashInl8 struct {
+	s stash
+	v [8]Value
+}
+
+// allocStash returns a new stash with n zeroed values. Up to 8 values share the stash's allocation.
+func allocStash(n uint32) *stash {
+	switch {
+	case n == 0:
+		return &stash{values: make([]Value, 0)}
+	case n == 1:
+		p := new(stashInl1)
+		p.s.values = p.v[:n:n]
+		return &p.s
+	case n == 2:
+		p := new(stashInl2)
+		p.s.values = p.v[:n:n]
+		return &p.s
+	case n == 3:
+		p := new(stashInl3)
+		p.s.values = p.v[:n:n]
+		return &p.s
+	case n == 4:
+		p := new(stashInl4)
+		p.s.values = p.v[:n:n]
+		return &p.s
+	case n <= 6:
+		p := new(stashInl6)
+		p.s.values = p.v[:n:n]
+		return &p.s
+	case n <= 8:
+		p := new(stashInl8)
+		p.s.values = p.v[:n:n]
+		return &p.s
+	}
+	return &stash{values: make([]Value, n)}
+}
+
 func (vm *vm) init() {
 	vm.sb = -1
 	vm.stash = &vm.r.global.stash
@@ -4890,8 +4965,7 @@ type enterBlock struct {
 
 func (e *enterBlock) exec(vm *vm) {
 	if e.stashSize > 0 {
-		vm.newStash()
-		vm.stash.values = make([]Value, e.stashSize)
+		vm.newStashValues(e.stashSize)
 		if len(e.names) > 0 {
 			vm.stash.names = e.names
 		}
@@ -4913,8 +4987,7 @@ type enterCatchBlock struct {
 }
 
 func (e *enterCatchBlock) exec(vm *vm) {
-	vm.newStash()
-	vm.stash.values = make([]Value, e.stashSize)
+	vm.newStashValues(e.stashSize)
 	if len(e.names) > 0 {
 		vm.stash.names = e.names
 	}
@@ -4972,10 +5045,9 @@ func (e *enterFunc) exec(vm *vm) {
 	// <- sp
 	sp := vm.sp
 	vm.sb = sp - vm.args - 1
-	vm.newStash()
+	vm.newStashValues(e.stashSize)
 	stash := vm.stash
 	stash.funcType = e.funcType
-	stash.values = make([]Value, e.stashSize)
 	if len(e.names) > 0 {
 		if e.extensible {
 			m := make(map[unistring.String]uint32, len(e.names))
@@ -5041,10 +5113,9 @@ type enterFunc1 struct {
 func (e *enterFunc1) exec(vm *vm) {
 	sp := vm.sp
 	vm.sb = sp - vm.args - 1
-	vm.newStash()
+	vm.newStashValues(e.stashSize)
 	stash := vm.stash
 	stash.funcType = e.funcType
-	stash.values = make([]Value, e.stashSize)
 	if len(e.names) > 0 {
 		if e.extensible {
 			m := make(map[unistring.String]uint32, len(e.names))
@@ -5088,10 +5159,9 @@ type enterFuncBody struct {
 
 func (e *enterFuncBody) exec(vm *vm) {
 	if e.stashSize > 0 || e.extensible {
-		vm.newStash()
+		vm.newStashValues(e.stashSize)
 		stash := vm.stash
 		stash.funcType = e.funcType
-		stash.values = make([]Value, e.stashSize)
 		if len(e.names) > 0 {
 			if e.extensible {
 				m := make(map[unistring.String]uint32, len(e.names))
@@ -6702,11 +6772,15 @@ type copyStash struct{}
 
 func (copyStash) exec(vm *vm) {
 	oldStash := vm.stash
-	newStash := &stash{
-		outer: oldStash.outer,
+	var newStash *stash
+	if len(oldStash.values) > 0 {
+		newStash = allocStash(uint32(len(oldStash.values)))
+		copy(newStash.values, oldStash.values)
+	} else {
+		newStash = &stash{}
 	}
+	newStash.outer = oldStash.outer
 	vm.stashAllocs++
-	newStash.values = append([]Value(nil), oldStash.values...)
 	newStash.names = oldStash.names
 	vm.stash = newStash
 	vm.pc++
