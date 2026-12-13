@@ -93,25 +93,29 @@ func regSrcOf(ins instruction) (regSrc, bool) {
 // deoptimising: the original load decides between undefined and a
 // ReferenceError.
 func (s *regSrc) get(vm *vm) (Value, bool) {
-	var v Value
+	// Normalize the offset once instead of issuing a slot load through
+	// each arm; keep argument defaulting and lexical fallback unchanged.
+	i := int(s.idx)
 	switch s.kind {
 	case rkConst:
 		return s.k, true
 	case rkLocal:
-		v = vm.stack[vm.sb+vm.args+int(s.idx)]
-	case rkLocal1, rkLex1:
-		v = vm.stack[vm.sb+int(s.idx)]
+		i += vm.args
 	case rkLex:
-		if s.idx <= 0 {
-			arg := int(-s.idx)
-			if arg > vm.args {
+		if i <= 0 {
+			i = -i
+			if i > vm.args {
 				return _undefined, true
 			}
-			v = vm.stack[vm.sb+arg]
 		} else {
-			v = vm.stack[vm.sb+vm.args+int(s.idx)]
+			i += vm.args
 		}
+	case rkLocal1, rkLex1:
+		// The offset is idx itself (no fallthrough to default).
+	default:
+		return Value{}, false
 	}
+	v := vm.stack[vm.sb+i]
 	return v, !isEmptyValue(v)
 }
 
