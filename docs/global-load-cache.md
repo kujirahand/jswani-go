@@ -76,3 +76,44 @@ Measured on Linux amd64 (AMD EPYC 9V74), Go 1.27.3, pinned to one CPU. Each oper
 | `with` | −7.86% | −6.98% |
 
 Every corrected collision pair was faster. Some accessor pairs were slower, so its median should not be cited as a stable gain. Regression tests cover invalidating a secondary entry, deletion followed by inheritance or redefinition, global lexical shadowing, and getters that replace their own property.
+
+## Follow-up on the 19 production benchmarks
+
+Using the same Go version and Linux environment as above, we compiled each workload with and without the cache in the same binary, warmed separate runtimes, and timed one run per side in seven alternating-order pairs. The table reports the median within-pair wall-time ratio as a percentage change. The geometric mean across the 19 medians is **-1.80%**.
+
+| Benchmark | Enabled vs. disabled |
+| --- | ---: |
+| array-ops | -0.48% |
+| async-promise | -8.94% |
+| binary-trees | -11.48% |
+| closure | -1.72% |
+| fannkuch-redux | -8.35% |
+| json | +2.06% |
+| mandelbrot | +0.41% |
+| map-set | +7.15% |
+| n-body | +6.05% |
+| nsieve | -3.71% |
+| object-access | +6.88% |
+| partial-sums | -14.48% |
+| recursive | +4.34% |
+| sorting | -9.68% |
+| spectral-norm | +3.42% |
+| string-concat | -9.32% |
+| string-large | -14.09% |
+| string-ops | +16.82% |
+| string-regexp | +7.89% |
+
+A separate 11-pair run measured PartialSums at -9.24% and NSieve at -1.39%. NSieve timing also fluctuated with both sides disabled. The instruction counts were 98 cache-load instructions in NSieve and 3,133,442 in PartialSums. We rechecked the main initially slower cases in ABBA / BAAB blocks, averaging two runs per side.
+
+| Recheck | Pairs | Enabled vs. disabled |
+| --- | ---: | ---: |
+| json | 7 | -2.56% |
+| map-set | 12 | +1.98% |
+| n-body | 12 | -3.00% |
+| object-access | 5 | +1.12% |
+| recursive | 9 | -1.84% |
+| spectral-norm | 5 | -1.70% |
+| string-ops | 5 | -5.88% |
+| string-regexp | 5 | -7.76% |
+
+StringRegexp executes only three affected instructions; its disabled/disabled control showed within-pair wall-time changes from -8.33% to +22.81%. Individual timing ratios are observations on this machine, not guaranteed improvements or regressions on other systems.
