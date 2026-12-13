@@ -29,31 +29,26 @@ func stageENumber(e compiledExpr) (float64, bool) {
 // A zero width rejects the whole tree. In particular, don't try to hold
 // these registers across a call, property access, await or assignment.
 func planStageE(e compiledExpr) stageEShape {
-	switch e := e.(type) {
-	case *compiledIdentifierExpr:
+	if _, ok := e.(*compiledIdentifierExpr); ok {
 		return stageEShape{width: 1}
-	case *compiledLiteral:
-		if _, ok := stageENumber(e); ok {
-			return stageEShape{width: 1}
-		}
-	case *compiledUnaryExpr:
-		if !e.postfix && (e.operator == token.PLUS || e.operator == token.MINUS) {
-			return planStageE(e.operand)
-		}
-	case *compiledBinaryExpr:
-		if !isNumericArithOp(e.operator) {
-			break
-		}
-		l, r := planStageE(e.left), planStageE(e.right)
+	}
+	if _, ok := stageENumber(e); ok {
+		return stageEShape{width: 1}
+	}
+	if u, ok := e.(*compiledUnaryExpr); ok && !u.postfix && (u.operator == token.PLUS || u.operator == token.MINUS) {
+		return planStageE(u.operand)
+	}
+	if b, ok := e.(*compiledBinaryExpr); ok && isNumericArithOp(b.operator) {
+		l, r := planStageE(b.left), planStageE(b.right)
 		if l.width == 0 || r.width == 0 {
-			break
+			return stageEShape{}
 		}
-		_, li := stageENumber(e.left)
-		_, ri := stageENumber(e.right)
+		_, li := stageENumber(b.left)
+		_, ri := stageENumber(b.right)
 		// Both-immediate subtrees keep the compiler's existing treatment.
 		if li != ri {
 			if li {
-				l, r = r, l
+				return stageEShape{width: r.width, direct: true}
 			}
 			return stageEShape{width: l.width, direct: true}
 		}
@@ -66,8 +61,7 @@ func planStageE(e compiledExpr) stageEShape {
 // sequence. In the two-register case, keep the existing adjacent
 // register op so slot/load/store specialisations can still match it.
 func emitStageE(c *compiler, e compiledExpr, dst uint32) {
-	switch e := e.(type) {
-	case *compiledBinaryExpr:
+	if e, ok := e.(*compiledBinaryExpr); ok {
 		left, li := stageENumber(e.left)
 		right, ri := stageENumber(e.right)
 		op := stageEBinOp(e.operator)
@@ -95,7 +89,9 @@ func emitStageE(c *compiler, e compiledExpr, dst uint32) {
 		case '/':
 			c.emit(_nDiv{idx: dst})
 		}
-	case *compiledUnaryExpr:
+		return
+	}
+	if e, ok := e.(*compiledUnaryExpr); ok {
 		emitStageE(c, e.operand, dst)
 		e.addSrcMap()
 		if e.operator == token.MINUS {
@@ -103,11 +99,11 @@ func emitStageE(c *compiler, e compiledExpr, dst uint32) {
 		} else {
 			c.emit(_nPlus{idx: dst})
 		}
-	default:
-		// Binding resolution, TDZ checks and any global getter are exactly
-		// the same as the legacy numeric expression path.
-		emitNumericRec(c, e, dst)
+		return
 	}
+	// Binding resolution, TDZ checks and any global getter are exactly
+	// the same as the legacy numeric expression path.
+	emitNumericRec(c, e, dst)
 }
 
 func stageEBinOp(t token.Token) byte {

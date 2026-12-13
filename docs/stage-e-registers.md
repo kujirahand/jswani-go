@@ -48,3 +48,21 @@ JSWANI_STAGE_E=1 /tmp/jswani-compare.test -test.run '^$' -test.bench '^Benchmark
 
 Fewer VM dispatches do not by themselves establish lower wall time or
 performance parity with the QuickJS interpreter.
+
+### Measured first slice
+
+Linux amd64 (EPYC 9V74), Go 1.27.3, one pinned CPU, GOMAXPROCS=1. Nine
+alternating ON/OFF pairs, one iteration per run; QuickJS interpreter (no JIT)
+medians from five separate runs. All 19 benchmark fixture outputs matched
+QuickJS with Stage E enabled.
+
+| Fixture | jswani OFF median | jswani ON median | Median paired time change | QuickJS median |
+| --- | ---: | ---: | ---: | ---: |
+| Mandelbrot | 677.71 ms | 640.85 ms | −6.01% | 169.35 ms |
+| NBody | 1,103.75 ms | 1,089.55 ms | −0.25% | 175.09 ms |
+
+Mandelbrot ran faster in six of nine pairs; individual pairs ranged from
+−32.5% to +30.3%. Both fixtures kept the same allocations per run. A separate
+compile-only corpus benchmark observed 4.70 ms OFF vs 5.71 ms ON (five runs
+each, noisy). This is not sufficient evidence to change the default. In
+particular, the median Mandelbrot run still took 3.78× the QuickJS time.
