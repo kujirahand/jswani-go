@@ -1449,6 +1449,38 @@ func TestNew(t *testing.T) {
 	testScript(SCRIPT, intToValue(42), t)
 }
 
+func TestPlainConstructorPrototypeLookup(t *testing.T) {
+	const script = `
+		function C(v) { this.v = v; }
+		function make(v) { return new C(v); }
+
+		// The first construction materializes the lazy own property.
+		var first = make(1);
+		var orig = C.prototype;
+		var desc = Object.getOwnPropertyDescriptor(C, "prototype");
+		assert.sameValue(Object.getPrototypeOf(first), orig);
+		assert.sameValue(orig.constructor, C);
+		assert.sameValue(desc.value, orig);
+		assert.sameValue(desc.writable, true);
+		assert.sameValue(desc.enumerable, false);
+		assert.sameValue(desc.configurable, false);
+
+		var replacement = { marker: 7 };
+		C.prototype = replacement;
+		var next = make(2);
+		assert.sameValue(Object.getPrototypeOf(next), replacement);
+		assert.sameValue(next.v, 2);
+		assert.sameValue(next.marker, 7);
+		assert.sameValue(Object.getPrototypeOf(first), orig);
+
+		Object.defineProperty(C, "prototype", {value: 0, writable: false});
+		assert.sameValue(C.prototype, 0);
+		assert.sameValue(Object.getPrototypeOf(make(3)), Object.prototype);
+		assert.sameValue(Object.getPrototypeOf(Reflect.construct(C, [4])), Object.prototype);
+	`
+	testScriptWithTestLib(script, _undefined, t)
+}
+
 func TestStringConstructor(t *testing.T) {
 	const SCRIPT = `
 	function F() {
