@@ -15,7 +15,7 @@ type globalLoadCache struct {
 
 type globalLoadEntry struct {
 	name unistring.String
-	prop Value // raw property, so in-place data descriptor writes stay visible
+	prop Value // raw descriptor, never the result of invoking a getter
 }
 
 func globalLoadSlot(name unistring.String) uint8 {
@@ -23,12 +23,15 @@ func globalLoadSlot(name unistring.String) uint8 {
 	for i := 0; i < len(name); i++ {
 		hash = hash*31 + uint32(name[i])
 	}
-	return uint8(hash & (globalLoadCacheSize - 1))
+	return uint8((hash ^ hash>>8 ^ hash>>16) & (globalLoadCacheSize - 1))
 }
 
 func (c *globalLoadCache) invalidate(name unistring.String) {
-	e := &c.entries[globalLoadSlot(name)]
-	if e.name == name {
+	slot := globalLoadSlot(name)
+	if e := &c.entries[slot]; e.name == name {
+		*e = globalLoadEntry{}
+	}
+	if e := &c.entries[slot^(globalLoadCacheSize/2)]; e.name == name {
 		*e = globalLoadEntry{}
 	}
 }
@@ -52,11 +55,19 @@ func (n *loadGlobalCached) exec(vm *vm) {
 		return
 	}
 	if c := r.globalLoads; c != nil {
-		e := &c.entries[n.slot&(globalLoadCacheSize-1)]
+		slot := n.slot & (globalLoadCacheSize - 1)
+		e := &c.entries[slot]
+		if e.name != n.name {
+			e = &c.entries[slot^(globalLoadCacheSize/2)]
+		}
 		if e.name == n.name {
 			v := e.prop
 			if p, ok := asProp(v); ok {
-				v = p.value
+				if p.getterFunc != nil {
+					n.pushGetter(vm, c.owner, p)
+					return
+				}
+				v = nilSafe(p.value)
 			}
 			vm.push(v)
 			vm.pc++
@@ -64,6 +75,16 @@ func (n *loadGlobalCached) exec(vm *vm) {
 		}
 	}
 	n.miss(vm)
+}
+
+func (n *loadGlobalCached) pushGetter(vm *vm, o *templatedObject, p *valueProperty) {
+	v := p.get(valObj(o.val))
+	if isEmptyValue(v) {
+		vm.throw(vm.r.newReferenceError(n.name))
+		return
+	}
+	vm.push(v)
+	vm.pc++
 }
 
 func (n *loadGlobalCached) miss(vm *vm) {
@@ -89,15 +110,19 @@ func (n *loadGlobalCached) getObjectBinding(vm *vm) Value {
 	own := o.getOwnPropStr(n.name)
 	if isEmptyValue(own) {
 		o.materialiseProto()
-	} else if p, wrapped := asProp(own); !wrapped || !p.accessor && !isEmptyValue(p.value) {
+	} else {
 		c := r.globalLoads
 		if c == nil {
 			c = &globalLoadCache{owner: o}
 			r.globalLoads = c
 		}
-		c.entries[n.slot] = globalLoadEntry{name: n.name, prop: own}
-		if wrapped {
-			return p.value
+		slot := n.slot
+		if c.entries[slot].name != "" {
+			slot ^= globalLoadCacheSize / 2
+		}
+		c.entries[slot] = globalLoadEntry{name: n.name, prop: own}
+		if p, ok := asProp(own); ok {
+			return p.get(valObj(o.val))
 		}
 		return own
 	}

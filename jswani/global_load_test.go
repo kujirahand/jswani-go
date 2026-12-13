@@ -189,3 +189,81 @@ func BenchmarkGlobalLoadCache(b *testing.B) {
 		})
 	}
 }
+
+func TestGlobalLoadCacheCollisionInvalidatesEitherSlot(t *testing.T) {
+	r := New()
+	if globalLoadSlot("a") != globalLoadSlot("A") {
+		t.Fatal("test names must collide")
+	}
+	v, err := r.RunString(`
+		globalThis.a = 1;
+		globalThis.A = 2;
+		function read() { return [a, A].join(","); }
+		read();
+	`)
+	if err != nil || v.String() != "1,2" {
+		t.Fatalf("warmup: %v, %v", v, err)
+	}
+	if r.globalLoads == nil {
+		t.Fatal("cache was not constructed")
+	}
+	slot := globalLoadSlot("a")
+	if r.globalLoads.entries[slot].name != "a" ||
+		r.globalLoads.entries[slot^(globalLoadCacheSize/2)].name != "A" {
+		t.Fatal("colliding names should both remain cached")
+	}
+	v, err = r.RunString(`
+		globalThis.a = 10;
+		Object.defineProperty(globalThis, "A", {get() {return this.a + 1}, configurable: true});
+		const first = read();
+		delete globalThis.A;
+		Object.setPrototypeOf(globalThis, {A: 20});
+		const second = read();
+		[first, second].join(";");
+	`)
+	if err != nil || v.String() != "10,11;10,20" {
+		t.Fatalf("mutation: %v, %v", v, err)
+	}
+	v, err = r.RunString(`globalThis.A = 22; read();`)
+	if err != nil || v.String() != "10,22" {
+		t.Fatalf("recreate: %v, %v", v, err)
+	}
+	v, err = r.RunString(`
+		let before;
+		try { read(); } catch(e) { before = e.name; }
+		let A = 30;
+		[before, read()].join(";");
+	`)
+	if err != nil || v.String() != "ReferenceError;10,30" {
+		t.Fatalf("lexical shadow: %v, %v", v, err)
+	}
+}
+
+func TestGlobalLoadCacheAccessorCanReplaceItself(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("cache=%t", enabled), func(t *testing.T) {
+			old := enableGlobalLoadCache
+			enableGlobalLoadCache = enabled
+			t.Cleanup(func() { enableGlobalLoadCache = old })
+			v, err := New().RunString(`
+				var calls = 0;
+				Object.defineProperty(globalThis, "target", {
+					configurable: true,
+					get() {
+						if (this !== globalThis) throw new Error("receiver");
+						++calls;
+						if (calls === 2) {
+							Object.defineProperty(globalThis, "target", {value: 42});
+						}
+						return calls;
+					}
+				});
+				function read() { return target; }
+				[read(), read(), read(), calls].join(",");
+			`)
+			if err != nil || v.String() != "1,2,42,2" {
+				t.Fatalf("got %v, %v", v, err)
+			}
+		})
+	}
+}
