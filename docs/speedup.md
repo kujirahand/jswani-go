@@ -490,3 +490,8 @@ docs/benchmarks.md, "Ninth speedup pass (reverted)".
 
 - Property reads whose receiver is a local, an argument or `this` are one instruction, and an array's `length` skips `getStr`: ObjectAccess **-11.0%**, NBody **-8.8%**, total -1.7% (medians of alternating A/B runs). Allocations are unchanged.
 - Full record: "Twenty-sixth speedup pass" in docs/benchmarks.md.
+
+## Twenty-seventh pass: inline cache for built-in objects and string length (Issue #90)
+
+- Reads such as `Math.sqrt` are served by the inline cache, keyed on the object and a counter of changes to its own properties, and `s.length` on a string skips the wrapper: PartialSums **-9.6%**, StringOps **-9.5%**, StringConcat -7.5%, total -1.7% (medians of alternating A/B runs).
+- Full record: "Twenty-seventh speedup pass" in docs/benchmarks.md.
