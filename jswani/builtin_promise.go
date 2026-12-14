@@ -36,6 +36,7 @@ type jobCallback struct {
 type promiseCapability struct {
 	promise               *Object
 	resolveObj, rejectObj *Object
+	resolved              bool // Only for internal capabilities without JS functions.
 }
 
 type promiseReaction struct {
@@ -97,25 +98,7 @@ func (p *Promise) createResolvingFunctions() (resolve, reject *Object) {
 				return _undefined
 			}
 			rf.alreadyResolved = true
-			resolution := call.Argument(0)
-			if resolution.SameAs(valObj(p.val)) {
-				return p.reject(valObj(r.NewTypeError("Promise self-resolution")))
-			}
-			if obj, ok := asObject(resolution); ok {
-				var thenAction Value
-				ex := r.vm.try(func() {
-					thenAction = obj.self.getStr("then", Value{})
-				})
-				if ex != nil {
-					return p.reject(ex.val)
-				}
-				if call, ok := assertCallable(thenAction); ok {
-					job := r.newPromiseResolveThenableJob(p, resolution, &jobCallback{callback: call})
-					r.enqueuePromiseJob(job)
-					return _undefined
-				}
-			}
-			return p.fulfill(resolution)
+			return p.resolveValue(call.Argument(0))
 		}, "", 1),
 		r.initNativeFunc(&rf.reject, func(call FunctionCall) Value {
 			if rf.alreadyResolved {
@@ -125,6 +108,29 @@ func (p *Promise) createResolvingFunctions() (resolve, reject *Object) {
 			reason := call.Argument(0)
 			return p.reject(reason)
 		}, "", 1)
+}
+
+// The caller must claim the resolving pair before any thenable lookup.
+func (p *Promise) resolveValue(resolution Value) Value {
+	r := p.val.runtime
+	if resolution.SameAs(valObj(p.val)) {
+		return p.reject(valObj(r.NewTypeError("Promise self-resolution")))
+	}
+	if obj, ok := asObject(resolution); ok {
+		var thenAction Value
+		ex := r.vm.try(func() {
+			thenAction = obj.self.getStr("then", Value{})
+		})
+		if ex != nil {
+			return p.reject(ex.val)
+		}
+		if call, ok := assertCallable(thenAction); ok {
+			job := r.newPromiseResolveThenableJob(p, resolution, &jobCallback{callback: call})
+			r.enqueuePromiseJob(job)
+			return _undefined
+		}
+	}
+	return p.fulfill(resolution)
 }
 
 func (p *Promise) reject(reason Value) Value {
@@ -303,12 +309,20 @@ func (r *Runtime) promiseProto_then(call FunctionCall) Value {
 	panic(r.NewTypeError("Method Promise.prototype.then called on incompatible receiver %s", r.objectproto_toString(FunctionCall{This: valObj(thisObj)})))
 }
 
+// Use real function objects whenever the resolving pair can escape to JS.
+func (r *Runtime) exposedPromiseCapability(c *Object) *promiseCapability {
+	pcap := r.newPromiseCapability(c)
+	if pcap.resolveObj == nil {
+		pcap.resolveObj, pcap.rejectObj = pcap.promise.self.(*Promise).createResolvingFunctions()
+	}
+	return pcap
+}
+
 func (r *Runtime) newPromiseCapability(c *Object) *promiseCapability {
 	if c == r.getPromise() {
 		a := new(promiseWithCapability)
 		pcap := &a.pcap
 		p := r.initPromise(&a.promiseAlloc, r.getPromisePrototype())
-		pcap.resolveObj, pcap.rejectObj = p.createResolvingFunctions()
 		pcap.promise = p.val
 		return pcap
 	}
@@ -414,10 +428,24 @@ func (r *Runtime) promiseProto_finally(call FunctionCall) Value {
 }
 
 func (pcap *promiseCapability) resolve(result Value) {
+	if pcap.resolveObj == nil {
+		if !pcap.resolved {
+			pcap.resolved = true
+			pcap.promise.self.(*Promise).resolveValue(nilSafe(result))
+		}
+		return
+	}
 	pcap.promise.runtime.toCallable(valObj(pcap.resolveObj))(FunctionCall{This: _undefined, Arguments: []Value{result}})
 }
 
 func (pcap *promiseCapability) reject(reason Value) {
+	if pcap.resolveObj == nil {
+		if !pcap.resolved {
+			pcap.resolved = true
+			pcap.promise.self.(*Promise).reject(nilSafe(reason))
+		}
+		return
+	}
 	pcap.promise.runtime.toCallable(valObj(pcap.rejectObj))(FunctionCall{This: _undefined, Arguments: []Value{reason}})
 }
 
@@ -432,7 +460,7 @@ func (pcap *promiseCapability) try(f func()) bool {
 
 func (r *Runtime) promise_all(call FunctionCall) Value {
 	c := r.toObject(call.This)
-	pcap := r.newPromiseCapability(c)
+	pcap := r.exposedPromiseCapability(c)
 
 	pcap.try(func() {
 		promiseResolve := r.toCallable(c.self.getStr("resolve", Value{}))
@@ -513,7 +541,7 @@ func (r *Runtime) promise_allSettled(call FunctionCall) Value {
 
 func (r *Runtime) promise_any(call FunctionCall) Value {
 	c := r.toObject(call.This)
-	pcap := r.newPromiseCapability(c)
+	pcap := r.exposedPromiseCapability(c)
 
 	pcap.try(func() {
 		promiseResolve := r.toCallable(c.self.getStr("resolve", Value{}))
@@ -551,7 +579,7 @@ func (r *Runtime) promise_any(call FunctionCall) Value {
 
 func (r *Runtime) promise_race(call FunctionCall) Value {
 	c := r.toObject(call.This)
-	pcap := r.newPromiseCapability(c)
+	pcap := r.exposedPromiseCapability(c)
 
 	pcap.try(func() {
 		promiseResolve := r.toCallable(c.self.getStr("resolve", Value{}))
@@ -592,7 +620,7 @@ func (r *Runtime) promise_try(call FunctionCall) Value {
 }
 
 func (r *Runtime) promise_withResolvers(call FunctionCall) Value {
-	pcap := r.newPromiseCapability(r.toObject(call.This))
+	pcap := r.exposedPromiseCapability(r.toObject(call.This))
 	obj := r.NewObject()
 	obj.self._putProp("promise", valObj(pcap.promise), true, true, true)
 	obj.self._putProp("resolve", valObj(pcap.resolveObj), true, true, true)

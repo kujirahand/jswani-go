@@ -1469,12 +1469,16 @@ func (vm *vm) storeStack1Lex(s int) {
 	vm.pc++
 }
 
-func (vm *vm) initStack(s int) {
+func (vm *vm) initStackValue(s int, v Value) {
 	if s <= 0 {
-		vm.stack[vm.sb-s] = vm.stack[vm.sp-1]
+		vm.stack[vm.sb-s] = v
 	} else {
-		vm.stack[vm.sb+vm.args+s] = vm.stack[vm.sp-1]
+		vm.stack[vm.sb+vm.args+s] = v
 	}
+}
+
+func (vm *vm) initStack(s int) {
+	vm.initStackValue(s, vm.stack[vm.sp-1])
 	vm.pc++
 }
 
@@ -3769,29 +3773,33 @@ type getElemLocal struct {
 	recvBinding, idxBinding *binding
 }
 
-func (g *getElemLocal) exec(vm *vm) {
+func (g *getElemLocal) read(vm *vm) (Value, bool) {
 	v, ok := loadLocalSlot(vm, g.recv)
 	if !ok {
-		return
+		return Value{}, false
 	}
 	key, ok := loadLocalSlot(vm, g.idx)
 	if !ok {
-		return
+		return Value{}, false
 	}
 	if arr, i, ok := plainArrayElem(v, key); ok {
-		vm.push(arr.values[i])
-		vm.pc++
-		return
+		return arr.values[i], true
 	}
 	// Generic path, identical to _getElem.
 	obj := v.baseObject(vm.r)
 	if obj == nil {
 		vm.throw(vm.r.NewTypeError("Cannot read property '%s' of undefined", key))
-		return
+		return Value{}, false
 	}
 	propName := toPropertyKey(key)
-	vm.push(nilSafe(obj.get(propName, v)))
-	vm.pc++
+	return nilSafe(obj.get(propName, v)), true
+}
+
+func (g *getElemLocal) exec(vm *vm) {
+	if v, ok := g.read(vm); ok {
+		vm.push(v)
+		vm.pc++
+	}
 }
 
 // setElemLocal is a fused `a[i] = v` write where both a and i are plain
@@ -3818,7 +3826,17 @@ func (s *setElemLocal) exec(vm *vm) {
 		// Overwrite of an existing plain data element: the final write of
 		// arrayObject._setOwnIdx (strict and sloppy alike).
 		arr.values[i] = val
-	} else if s.strict {
+		if s.pop {
+			vm.sp--
+		}
+		vm.pc++
+		return
+	}
+	s.storeSlow(vm, recv, key, val)
+}
+
+func (s *setElemLocal) storeSlow(vm *vm, recv, key, val Value) {
+	if s.strict {
 		// Identical to _setElemStrict(P).
 		propName := toPropertyKey(key)
 		if receiverObj, ok := asObject(recv); ok {

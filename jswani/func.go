@@ -620,7 +620,9 @@ func (f *nativeFuncObject) assertCallable() (func(FunctionCall) Value, bool) {
 
 func (f *nativeFuncObject) vmCall(vm *vm, n int) {
 	if f.f != nil {
-		vm.pushCtx()
+		// Native code does not execute numeric instructions. Re-entry into
+		// JavaScript pushes its own frame before touching numeric slots.
+		vm.pushCtxSlim()
 		vm.prg = nil
 		vm.sb = vm.sp - n // so that [sb-1] points to the callee
 		ret := f.f(FunctionCall{

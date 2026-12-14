@@ -2,6 +2,7 @@ package jswani
 
 import (
 	"os"
+	"reflect"
 	"testing"
 )
 
@@ -252,6 +253,95 @@ func TestLoadStackPairSemantics(t *testing.T) {
 		}
 		if on != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.name, on, tc.want)
+		}
+	}
+}
+
+func TestStackConsumers(t *testing.T) {
+	cases := []struct {
+		name, src, want string
+		op              instruction
+	}{
+		{"callee", `var o={x:3,get f(){return function(){return this.x}}}; return o.f();`, "3", stackCallee{}},
+		{"store", `var a=[1],i=0,v=42; a[i]=v; return a[0];`, "42", stackStore{}},
+		{"branch", `var a=[false,true],n=0; for(var i=0;i<2;i++){if(a[i])n+=i+1}return n;`, "2", elemJumpFalse{}},
+		{"init", `var a=[19],i=0; var val=a[i]; return val;`, "19", elemInit{}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := MustCompile("pair.js", "(function(){"+tc.src+"})()", false)
+			found := false
+			p.walkPrograms(func(p *Program) {
+				for _, op := range p.code {
+					if reflect.TypeOf(op) == reflect.TypeOf(tc.op) {
+						found = true
+					}
+				}
+			})
+			if !found {
+				t.Errorf("missing %T", tc.op)
+			}
+			v, err := New().RunProgram(p)
+			if err != nil || v.String() != tc.want {
+				t.Fatalf("got %v, %v", v, err)
+			}
+		})
+	}
+}
+
+func TestStackConsumerFallbacks(t *testing.T) {
+	for _, src := range []string{
+		`var a=[0],i=0; a[i]=true; return a[0] && (a[i]=3)===3;`,
+		`var a=[],i=0,v=42,n; Object.defineProperty(a,0,{set(x){n=x}}); a[i]=v; return n===42;`,
+		`var a=[1],i=0; Object.defineProperty(a,0,{get(){throw 7}}); try{if(a[i])return false}catch(e){return e===7}`,
+		`var o=null; try{o.f()}catch(e){return e instanceof TypeError}`,
+		`var a=[1],i=0; Object.defineProperty(a,0,{get(){throw 7}}); try{var x=a[i]}catch(e){return e===7}`,
+	} {
+		v, err := New().RunString("(function(){" + src + "})()")
+		if err != nil || !v.ToBoolean() {
+			t.Errorf("%s: %v %v", src, v, err)
+		}
+	}
+}
+
+func TestIterationValueMutation(t *testing.T) {
+	for _, method := range []string{"forEach", "map", "filter", "reduce"} {
+		src := `(function(){
+            var a=[1,2,3,4,5], seen=[];
+            Object.setPrototypeOf(a,{2:30});
+            function visit(v,i){
+                seen.push(v);
+                if(i===0){
+                    Object.defineProperty(a,1,{get(){return 20}});
+                    delete a[2];
+                    a.length=4;
+                    a[3]=40;
+                    a[1000000]=9;
+                }
+            }
+            var method="` + method + `";
+            Array.prototype[method].call(a,method==="reduce"?function(acc,v,i){visit(v,i)}:visit,0);
+            return seen.join(",");
+        })()`
+		v, err := New().RunString(src)
+		if err != nil || v.String() != "1,20,30,40" {
+			t.Errorf("%s: %v %v", method, v, err)
+		}
+	}
+}
+
+func TestDiscardedStoreSkipsStack(t *testing.T) {
+	r := New()
+	a := r.NewArray(false)
+	dst := &setElemLocal{recv: localSlotRef{idx: 1}, idx: localSlotRef{idx: 2}, pop: true}
+	for _, op := range []instruction{&setElemLocalK{orig: dst, v: valueTrue}, stackStore{3, dst}} {
+		if err := a.Set("0", false); err != nil {
+			t.Fatal(err)
+		}
+		m := vm{r: r, stack: valueStack{_undefined, valObj(a), valInt(0), valueTrue, valueFalse}, sp: 4}
+		op.exec(&m)
+		if m.pc != 2 || m.sp != 4 || m.stack[4].ToBoolean() || !a.Get("0").ToBoolean() {
+			t.Fatalf("%T: expected a direct overwrite without a temporary push", op)
 		}
 	}
 }
