@@ -11,6 +11,17 @@ In particular, we focus on the following areas:
 - Actively adopting the latest JavaScript specifications
 - Improving execution speed
 
+## Performance compared with goja
+
+On an Apple M4 running Go 1.27.3, jswani ran [19 benchmarks](benchmarks/README.md) **about 2.14× as fast as goja** in both runs. For each run, we summed the time per operation (ms/op) across the suite for each engine and divided goja’s total by jswani’s.
+
+| Run | jswani total | goja total | Speedup |
+|---|---:|---:|---:|
+| 1 | 6,746.70 ms | 14,469.00 ms | 2.1446× |
+| 2 | 6,717.20 ms | 14,383.96 ms | 2.1414× |
+
+Results vary by workload and environment. See [how to reproduce the measurements and which optimizations contributed](docs/stack-fuse.md).
+
 ## Highlights of v0.0.1
 
 The first release, [v0.0.1](https://github.com/kujirahand/jswani-go/releases/tag/v0.0.1), is out. Compared with the original sobek, its standout points are:
