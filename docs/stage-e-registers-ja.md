@@ -2,6 +2,8 @@
 
 [English](stage-e-registers.md)
 
+[数値ブロックとの併用計測と既定値の判断（#119）](stage-e-blocks-119-ja.md)
+
 本体への実装と実行・コンパイル計測の要約は
 [Issue 91](issue91-optimizations-ja.md)を参照してください。
 

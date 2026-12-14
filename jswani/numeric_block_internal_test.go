@@ -182,6 +182,12 @@ func TestNumericBlockBound(t *testing.T) {
 }
 
 func TestNumericBlockChain(t *testing.T) {
+	// Stage E immediates are not consumed by numeric blocks (#119), so pin it
+	// off to keep this test independent of JSWANI_STAGE_E.
+	prior := enableStageE
+	enableStageE = false
+	defer func() { enableStageE = prior }()
+
 	for _, tc := range []struct{ arg, want string }{
 		{"3", "5,17,0"},
 		{"{valueOf(){calls++;return 3}}", "5,17,1"},

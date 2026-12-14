@@ -37,6 +37,7 @@ func TestOpCounts(t *testing.T) {
 			t.Fatalf("run %s: %v", file, err)
 		}
 		counts := jswani.OpCounts()
+		t.Logf("result %s %q", file, vm.Get("__result").String())
 
 		// Issue #35 call-path counters: prove the fast construct path
 		// and the slim context switch are actually exercised by the
