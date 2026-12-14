@@ -2,6 +2,8 @@
 
 [English](issue91-optimizations.md)
 
+[小さな遅延の再検証（#120）](slowdowns-120-ja.md)
+
 ## 結果
 
 数値式と初回プロパティ書き込みの高速経路は既定で有効です。以下はmain `99668da`と

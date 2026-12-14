@@ -2,6 +2,8 @@
 
 [日本語](issue91-optimizations-ja.md)
 
+[Re-check of the small slowdowns (#120)](slowdowns-120.md)
+
 ## Results
 
 The numeric-expression and first-property-write fast paths are enabled by
