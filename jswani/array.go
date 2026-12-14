@@ -361,10 +361,7 @@ func (a *arrayObject) expand(idx uint32) bool {
 		// The sparse-migration check comes first: whether the array
 		// should become sparse depends on the index and the density,
 		// not on whether the backing array happens to have spare
-		// capacity. Checking only in the realloc branch would make
-		// the decision depend on the growth history (the append-based
-		// growth below rounds capacity up, which would otherwise
-		// suppress migration that used to happen).
+		// capacity. Both growth policies can leave spare slots.
 		if idx > 4096 && (a.objCount == 0 || idx/uint32(a.objCount) > 10) {
 			//log.Println("Switching standard->sparse")
 			sa := &sparseArrayObject{
@@ -385,6 +382,14 @@ func (a *arrayObject) expand(idx uint32) bool {
 		}
 		if targetLen <= uint32(cap(a.values)) {
 			a.values = a.values[:targetLen]
+		} else if c := cap(a.values); c >= 2048 && c < 1<<20 && int(targetLen) <= c+c/2 {
+			// Grow medium dense arrays by 50%, rounding up to 512 slots.
+			// Leave small arrays and very large reservations to append.
+			const quantum = 512
+			next := (c + c/2 + quantum - 1) &^ (quantum - 1)
+			values := make([]Value, int(targetLen), next)
+			copy(values, a.values)
+			a.values = values
 		} else {
 			tl := int(targetLen)
 			// Grow through append (runtime growslice) instead of
