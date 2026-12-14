@@ -561,6 +561,7 @@ func (p *Program) fuseRegOps() {
 	}
 	p.regFused = true
 	p.fuseNumericBlocks()
+	p.fuseNumStackBin()
 	code := p.code
 	if enableNumSpecialize {
 		// Before the register fusion, which would otherwise take the
