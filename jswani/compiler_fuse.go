@@ -100,9 +100,13 @@ func fuseAt(code []instruction, i int) int {
 		}
 	case *getProp:
 		if tn, ok := at(i + 1).(_toNum); ok {
-			// Copying propIC shares its atomic cache pointer, so the
-			// inline cache recorded so far carries over.
-			code[i] = &getPropNum{propIC: first.propIC, tmp: tn.idx, skip: 1}
+			// Copy atomic contents rather than copying the atomic containers.
+			next := &getPropNum{tmp: tn.idx, skip: 1}
+			next.name, next.isLength = first.name, first.isLength
+			next.cache.Store(first.cache.Load())
+			next.misses.Store(first.misses.Load())
+			next.tcache.Store(first.tcache.Load())
+			code[i] = next
 			return 1
 		}
 	case call:

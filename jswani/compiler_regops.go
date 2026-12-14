@@ -560,6 +560,7 @@ func (p *Program) fuseRegOps() {
 		return
 	}
 	p.regFused = true
+	p.fuseNumericBlocks()
 	code := p.code
 	if enableNumSpecialize {
 		// Before the register fusion, which would otherwise take the

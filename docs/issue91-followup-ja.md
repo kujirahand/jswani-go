@@ -2,6 +2,9 @@
 
 [English](issue91-followup.md)
 
+本書は実装前の`2e940c5`時点の調査記録です。本体への実装と最新の変更前後の比較は
+[本体の高速化](issue91-optimizations-ja.md)を参照してください。
+
 ## 最新mainの統合結果
 
 19本の実行時間中央値の合計は **jswani 9,640.29 ms**、goja 19,193.51 ms、

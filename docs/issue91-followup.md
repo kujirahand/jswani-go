@@ -2,6 +2,9 @@
 
 [日本語](issue91-followup-ja.md)
 
+This is the pre-implementation investigation at `2e940c5`. For the actual engine
+changes and newest before/after results, see [production optimisations](issue91-optimizations.md).
+
 ## Integrated main results
 
 The sum of the 19 execution medians is **9,640.29 ms for jswani**, 19,193.51 ms

@@ -1,0 +1,99 @@
+=== RUN   TestCompareProgramsRun
+=== RUN   TestCompareProgramsRun/binary-trees.js
+=== RUN   TestCompareProgramsRun/fannkuch-redux.js
+=== RUN   TestCompareProgramsRun/mandelbrot.js
+=== RUN   TestCompareProgramsRun/n-body.js
+=== RUN   TestCompareProgramsRun/nsieve.js
+=== RUN   TestCompareProgramsRun/partial-sums.js
+=== RUN   TestCompareProgramsRun/recursive.js
+=== RUN   TestCompareProgramsRun/spectral-norm.js
+=== RUN   TestCompareProgramsRun/string-concat.js
+=== RUN   TestCompareProgramsRun/string-ops.js
+=== RUN   TestCompareProgramsRun/string-regexp.js
+=== RUN   TestCompareProgramsRun/object-access.js
+=== RUN   TestCompareProgramsRun/sorting.js
+=== RUN   TestCompareProgramsRun/array-ops.js
+=== RUN   TestCompareProgramsRun/string-large.js
+=== RUN   TestCompareProgramsRun/json.js
+=== RUN   TestCompareProgramsRun/closure.js
+=== RUN   TestCompareProgramsRun/map-set.js
+=== RUN   TestCompareProgramsRun/async-promise.js
+--- PASS: TestCompareProgramsRun (33.11s)
+    --- PASS: TestCompareProgramsRun/binary-trees.js (1.70s)
+    --- PASS: TestCompareProgramsRun/fannkuch-redux.js (0.90s)
+    --- PASS: TestCompareProgramsRun/mandelbrot.js (2.15s)
+    --- PASS: TestCompareProgramsRun/n-body.js (2.14s)
+    --- PASS: TestCompareProgramsRun/nsieve.js (1.66s)
+    --- PASS: TestCompareProgramsRun/partial-sums.js (1.53s)
+    --- PASS: TestCompareProgramsRun/recursive.js (1.06s)
+    --- PASS: TestCompareProgramsRun/spectral-norm.js (1.44s)
+    --- PASS: TestCompareProgramsRun/string-concat.js (1.85s)
+    --- PASS: TestCompareProgramsRun/string-ops.js (1.75s)
+    --- PASS: TestCompareProgramsRun/string-regexp.js (1.82s)
+    --- PASS: TestCompareProgramsRun/object-access.js (1.57s)
+    --- PASS: TestCompareProgramsRun/sorting.js (1.59s)
+    --- PASS: TestCompareProgramsRun/array-ops.js (1.87s)
+    --- PASS: TestCompareProgramsRun/string-large.js (2.23s)
+    --- PASS: TestCompareProgramsRun/json.js (2.29s)
+    --- PASS: TestCompareProgramsRun/closure.js (2.01s)
+    --- PASS: TestCompareProgramsRun/map-set.js (1.55s)
+    --- PASS: TestCompareProgramsRun/async-promise.js (2.03s)
+=== RUN   TestIssue91KnownResults
+=== RUN   TestIssue91KnownResults/jswani/binary-trees.js
+=== RUN   TestIssue91KnownResults/jswani/async-promise.js
+=== RUN   TestIssue91KnownResults/goja/binary-trees.js
+=== RUN   TestIssue91KnownResults/goja/async-promise.js
+=== RUN   TestIssue91KnownResults/quickjs/binary-trees.js
+=== RUN   TestIssue91KnownResults/quickjs/async-promise.js
+--- PASS: TestIssue91KnownResults (3.78s)
+    --- PASS: TestIssue91KnownResults/jswani/binary-trees.js (0.54s)
+    --- PASS: TestIssue91KnownResults/jswani/async-promise.js (0.73s)
+    --- PASS: TestIssue91KnownResults/goja/binary-trees.js (1.09s)
+    --- PASS: TestIssue91KnownResults/goja/async-promise.js (0.94s)
+    --- PASS: TestIssue91KnownResults/quickjs/binary-trees.js (0.14s)
+    --- PASS: TestIssue91KnownResults/quickjs/async-promise.js (0.33s)
+=== RUN   TestIssue91TreePhases
+=== RUN   TestIssue91TreePhases/jswani/EmptyConstruct
+=== RUN   TestIssue91TreePhases/jswani/ConstructTwoFields
+=== RUN   TestIssue91TreePhases/jswani/FirstWrites
+=== RUN   TestIssue91TreePhases/jswani/Overwrite
+=== RUN   TestIssue91TreePhases/jswani/BuildOnly
+=== RUN   TestIssue91TreePhases/jswani/TraverseOnly
+=== RUN   TestIssue91TreePhases/jswani/BuildAndTraverse
+=== RUN   TestIssue91TreePhases/goja/EmptyConstruct
+=== RUN   TestIssue91TreePhases/goja/ConstructTwoFields
+=== RUN   TestIssue91TreePhases/goja/FirstWrites
+=== RUN   TestIssue91TreePhases/goja/Overwrite
+=== RUN   TestIssue91TreePhases/goja/BuildOnly
+=== RUN   TestIssue91TreePhases/goja/TraverseOnly
+=== RUN   TestIssue91TreePhases/goja/BuildAndTraverse
+=== RUN   TestIssue91TreePhases/quickjs/EmptyConstruct
+=== RUN   TestIssue91TreePhases/quickjs/ConstructTwoFields
+=== RUN   TestIssue91TreePhases/quickjs/FirstWrites
+=== RUN   TestIssue91TreePhases/quickjs/Overwrite
+=== RUN   TestIssue91TreePhases/quickjs/BuildOnly
+=== RUN   TestIssue91TreePhases/quickjs/TraverseOnly
+=== RUN   TestIssue91TreePhases/quickjs/BuildAndTraverse
+--- PASS: TestIssue91TreePhases (0.56s)
+    --- PASS: TestIssue91TreePhases/jswani/EmptyConstruct (0.01s)
+    --- PASS: TestIssue91TreePhases/jswani/ConstructTwoFields (0.02s)
+    --- PASS: TestIssue91TreePhases/jswani/FirstWrites (0.02s)
+    --- PASS: TestIssue91TreePhases/jswani/Overwrite (0.02s)
+    --- PASS: TestIssue91TreePhases/jswani/BuildOnly (0.04s)
+    --- PASS: TestIssue91TreePhases/jswani/TraverseOnly (0.02s)
+    --- PASS: TestIssue91TreePhases/jswani/BuildAndTraverse (0.02s)
+    --- PASS: TestIssue91TreePhases/goja/EmptyConstruct (0.03s)
+    --- PASS: TestIssue91TreePhases/goja/ConstructTwoFields (0.05s)
+    --- PASS: TestIssue91TreePhases/goja/FirstWrites (0.05s)
+    --- PASS: TestIssue91TreePhases/goja/Overwrite (0.06s)
+    --- PASS: TestIssue91TreePhases/goja/BuildOnly (0.05s)
+    --- PASS: TestIssue91TreePhases/goja/TraverseOnly (0.07s)
+    --- PASS: TestIssue91TreePhases/goja/BuildAndTraverse (0.05s)
+    --- PASS: TestIssue91TreePhases/quickjs/EmptyConstruct (0.00s)
+    --- PASS: TestIssue91TreePhases/quickjs/ConstructTwoFields (0.00s)
+    --- PASS: TestIssue91TreePhases/quickjs/FirstWrites (0.01s)
+    --- PASS: TestIssue91TreePhases/quickjs/Overwrite (0.01s)
+    --- PASS: TestIssue91TreePhases/quickjs/BuildOnly (0.01s)
+    --- PASS: TestIssue91TreePhases/quickjs/TraverseOnly (0.00s)
+    --- PASS: TestIssue91TreePhases/quickjs/BuildAndTraverse (0.01s)
+PASS

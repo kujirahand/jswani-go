@@ -1,0 +1,26 @@
+{
+  "returncode": 0,
+  "packages": {
+    "github.com/kujirahand/jswani-go/ast": "skip",
+    "github.com/kujirahand/jswani-go/benchmarks": "pass",
+    "github.com/kujirahand/jswani-go/benchmarks/tools/benchcsv": "pass",
+    "github.com/kujirahand/jswani-go/benchmarks/tools/benchmd": "pass",
+    "github.com/kujirahand/jswani-go/benchmarks/tools/benchview": "pass",
+    "github.com/kujirahand/jswani-go/cmd/jswani": "pass",
+    "github.com/kujirahand/jswani-go/examples/fizzbuzz": "pass",
+    "github.com/kujirahand/jswani-go/examples/hello": "pass",
+    "github.com/kujirahand/jswani-go/file": "pass",
+    "github.com/kujirahand/jswani-go/internal/ftoa": "pass",
+    "github.com/kujirahand/jswani-go/internal/ftoa/internal/fast": "skip",
+    "github.com/kujirahand/jswani-go/jswani": "pass",
+    "github.com/kujirahand/jswani-go/jswani/tests": "pass",
+    "github.com/kujirahand/jswani-go/parser": "pass",
+    "github.com/kujirahand/jswani-go/token": "skip",
+    "github.com/kujirahand/jswani-go/unistring": "pass"
+  },
+  "test262_including_parent_subtests": {
+    "pass": 39242,
+    "skip": 7967
+  },
+  "failures": []
+}

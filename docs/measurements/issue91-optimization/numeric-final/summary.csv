@@ -1,0 +1,5 @@
+benchmark,off_ms,on_ms,paired_percent,faster_pairs,off_bytes,on_bytes,off_allocs,on_allocs
+BenchmarkMandelbrot/jswani,326.232889,235.356056,-26.030008069388888,5,2762,2762,15,15
+BenchmarkNBody/jswani,411.529389,381.942278,-7.18954995459632,5,10920,10920,96,96
+BenchmarkPartialSums/jswani,404.982819,339.661528,-16.003239448987994,5,15872,15872,132,132
+BenchmarkSpectralNorm/jswani,408.819403,391.355208,-1.4826116003268552,4,117997,117997,105,105

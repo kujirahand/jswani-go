@@ -1,0 +1,2 @@
+benchmark,off_ms,on_ms,paired_percent,faster_pairs,off_bytes,on_bytes,off_allocs,on_allocs
+BenchmarkIssue91Compile/jswani,1.87574,1.961168,3.831767729002955,0,1960470,2096220,29891,31599

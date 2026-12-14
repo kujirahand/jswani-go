@@ -8,6 +8,10 @@ import (
 )
 
 func TestStageEMandelbrot(t *testing.T) {
+	// Isolate Stage E from the newer whole-expression numeric block pass.
+	oldBlocks := enableNumericBlocks
+	enableNumericBlocks = false
+	t.Cleanup(func() { enableNumericBlocks = oldBlocks })
 	setStageEMode(t, false, true)
 	src, err := os.ReadFile("../benchmarks/mandelbrot.js")
 	if err != nil {

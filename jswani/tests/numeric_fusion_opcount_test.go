@@ -35,6 +35,14 @@ func TestNumericFusionOpCounts(t *testing.T) {
 		for (var i = 0; i < 20; i++) {
 			total += esc(-0.5, 0.1);
 		}
+		// Single-operator expressions intentionally keep exercising the legacy
+		// fused instructions even when larger trees become numeric blocks.
+		function smallStep(x, n) {
+			var value=x, limit=n;
+			while (value*value<limit) {value=value*1.1;}
+			return value;
+		}
+		total+=smallStep(1,4);
 		total;
 	`)
 	if err != nil {

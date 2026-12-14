@@ -1,0 +1,2 @@
+ok  	github.com/kujirahand/jswani-go/jswani	26.110s
+ok  	github.com/kujirahand/jswani-go/jswani/tests	0.190s

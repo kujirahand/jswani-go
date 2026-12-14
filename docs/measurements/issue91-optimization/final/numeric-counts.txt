@@ -1,0 +1,10 @@
+=== RUN   TestNumericBlockCounts
+    numeric_block_opcount_internal_test.go:43: mandelbrot on=false total=67916128 numericBlock=0
+    numeric_block_opcount_internal_test.go:43: mandelbrot on=true total=31808350 numericBlock=11875526
+    numeric_block_opcount_internal_test.go:43: partial-sums on=false total=62670390 numericBlock=0
+    numeric_block_opcount_internal_test.go:43: partial-sums on=true total=36819510 numericBlock=5483520
+    numeric_block_opcount_internal_test.go:43: n-body on=false total=64225307 numericBlock=0
+    numeric_block_opcount_internal_test.go:43: n-body on=true total=61345307 numericBlock=720000
+--- PASS: TestNumericBlockCounts (6.40s)
+PASS
+ok  	github.com/kujirahand/jswani-go/jswani	6.520s
