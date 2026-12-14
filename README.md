@@ -1,5 +1,7 @@
 # jswani - A Pure Go JavaScript Engine
 
+[日本語版はこちら](README-ja.md)
+
 A JavaScript engine written in Go, developed for [asagao-browser](https://github.com/kujirahand/asagao-browser).
 
 This project is based on [grafana/sobek](https://github.com/grafana/sobek) with various improvements.
@@ -8,6 +10,18 @@ In particular, we focus on the following areas:
 
 - Actively adopting the latest JavaScript specifications
 - Improving execution speed
+
+## Highlights of v0.0.1
+
+The first release, [v0.0.1](https://github.com/kujirahand/jswani-go/releases/tag/v0.0.1), is out. Compared with the original sobek, its standout points are:
+
+- **Faster execution: 4.26x on Mandelbrot, 1.8x on average across the benchmark suite** — achieved through numeric fast paths, instruction fusion, register-operand instructions, inline caches for property reads, and a hand-written JSON scanner
+- **More efficient memory use** — a new value representation (a 16-byte tagged struct instead of an interface) and reduced object/runtime allocations cut total allocations by 73.2%, with individual benchmarks down by as much as 97.6% (Sorting allocs)
+- **Latest specifications** — `Array.fromAsync`, async generators, and `for await...of` are supported, with Test262 at **39,243 passes / 0 failures (83.1%)**
+
+Note that some API compatibility with sobek has been lost in the process: `Value` is now a struct, not an interface. See the [migration guide](docs/value-migration.md) for the conversions required, and the [release notes](https://github.com/kujirahand/jswani-go/releases/tag/v0.0.1) for the full list of changes.
+
+Speedup work is ongoing — see Issues [#90](https://github.com/kujirahand/jswani-go/issues/90) and [#91](https://github.com/kujirahand/jswani-go/issues/91).
 
 ## License
 
