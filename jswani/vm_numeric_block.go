@@ -53,6 +53,12 @@ func (b *numericBlock) exec(vm *vm) {
 		}
 		registers[op.dst] = f
 	}
+	// Commit only after every input has passed its guard. Each slot
+	// write advances pc, already included in the combined skip count.
+	for _, w := range b.writes {
+		vm.setNumSlot(w.slot, valFloatRaw(registers[w.reg]))
+	}
+	vm.pc -= len(b.writes)
 	f := registers[b.result]
 	if b.finish == blockCompare {
 		right := registers[b.right]

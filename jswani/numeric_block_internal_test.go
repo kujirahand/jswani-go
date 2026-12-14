@@ -94,6 +94,12 @@ func TestNumericBlockEmission(t *testing.T) {
 
 func TestNumericBlockDifferential(t *testing.T) {
 	cases := []string{
+		`function f(x){var a=x*x+1;var b=a*a+2;a=b*b+3;var c=a*a+b;return [a,b,c].join()}f(2)`,
+		`function f(x){var a=x*x+1;var b=x*x+2;a=b;if(a*a+b*b>5)return a;return b}f(2)`,
+		`function f(x){var a=2;try{a=a*a+1;var b=a*x+2}catch(e){return e.name+a}}f(Symbol())`,
+		`function f(){var a=2;try{a=a*a+1;var b=a*x+2;let x=3}catch(e){return e.name+a}}f()`,
+		`function f(x){var a=2;if(x)a=a*a+1;var b=a*a+2;return b} [f(true),f(false)].join()`,
+		`function f(x){var a=x*x+1;` + strings.Repeat("a=a*a-1;", 40) + `return a}f(0)`,
 		`function f(x,y){var a=x*x-y*y+x;return a} f(1.5,2.25)`,
 		`function f(x,y){var a=x*x-y*y+x;return String(a)} [f(3),f(3,2,99)].join('|')`,
 		`function f(){'use strict';var a=this*this+2*this;return a}f.call(3)`,
@@ -171,6 +177,36 @@ func TestNumericBlockBound(t *testing.T) {
 		v, err := New().RunProgram(compileBlockTest(t, src, on))
 		if err != nil || v.String() != "161" {
 			t.Fatalf("on=%v: %v %v", on, v, err)
+		}
+	}
+}
+
+func TestNumericBlockChain(t *testing.T) {
+	for _, tc := range []struct{ arg, want string }{
+		{"3", "5,17,0"},
+		{"{valueOf(){calls++;return 3}}", "5,17,1"},
+	} {
+		src := `var calls=0; function f(y){
+ var a=2;
+ a=a*a+1;
+ var b=a*y+2;
+ return [a,b,calls].join(',');
+ } f(` + tc.arg + `)`
+		p := compileBlockTest(t, src, true)
+		merged := false
+		p.walkPrograms(func(q *Program) {
+			for _, ins := range q.code {
+				if b, ok := ins.(*numericBlock); ok && len(b.writes) > 0 {
+					merged = true
+				}
+			}
+		})
+		if !merged {
+			t.Fatal("expected a merged assignment")
+		}
+		got, err := New().RunProgram(p)
+		if err != nil || got.String() != tc.want {
+			t.Fatalf("%s: got %v, %v", tc.arg, got, err)
 		}
 	}
 }
