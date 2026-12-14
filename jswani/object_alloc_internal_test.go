@@ -11,7 +11,7 @@ var plainObjectSink []*baseObject
 func TestPlainObjectAllocs(t *testing.T) {
 	r := New()
 	proto := r.global.ObjectPrototype
-	one, two := intToValue(1), intToValue(2)
+	one, two, three := intToValue(1), intToValue(2), intToValue(3)
 
 	const n = 100
 	sink := make([]*baseObject, n)
@@ -20,6 +20,7 @@ func TestPlainObjectAllocs(t *testing.T) {
 			o := r.newBaseObject(proto, classObject)
 			o._put("a", one)
 			o._put("b", two)
+			o._put("c", three)
 			sink[i] = o
 		}
 	}
@@ -40,13 +41,16 @@ func TestPlainObjectAllocs(t *testing.T) {
 		if got := o.val.Get("b"); !got.StrictEquals(two) {
 			t.Fatalf("b = %v", got)
 		}
+		if got := o.val.Get("c"); !got.StrictEquals(three) {
+			t.Fatalf("c = %v", got)
+		}
 	}
 }
 
 func TestPlainObjectMoreThanInlineSlots(t *testing.T) {
 	r := New()
 	o := r.newBaseObject(r.global.ObjectPrototype, classObject)
-	names := []string{"a", "b", "c", "d", "e", "f"}
+	names := []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}
 	for i, name := range names {
 		if err := o.val.Set(name, i); err != nil {
 			t.Fatal(err)
@@ -55,16 +59,58 @@ func TestPlainObjectMoreThanInlineSlots(t *testing.T) {
 	if o.dict() {
 		t.Fatal("object should still be in shape mode")
 	}
-	if len(o.slots) != len(names) {
-		t.Fatalf("len(slots) = %d, want %d", len(o.slots), len(names))
+	if o.slotCount() != len(names) {
+		t.Fatalf("len(slots) = %d, want %d", o.slotCount(), len(names))
 	}
 	for i, name := range names {
 		if got := o.val.Get(name).ToInteger(); got != int64(i) {
 			t.Fatalf("%s = %d, want %d", name, got, i)
 		}
 	}
-	if got := o.val.Keys(); len(got) != len(names) || got[0] != "a" || got[5] != "f" {
+	if got := o.val.Keys(); len(got) != len(names) || got[0] != "a" || got[len(got)-1] != "i" {
 		t.Fatalf("keys = %v", got)
+	}
+}
+
+func TestPlainObjectOverflowDeleteAndDemote(t *testing.T) {
+	r := New()
+	o := r.newBaseObject(r.global.ObjectPrototype, classObject)
+	for i, key := range []string{"a", "b", "c", "d", "e"} {
+		if err := o.val.Set(key, i+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if o.dict() || o.overflow == nil || len(o.overflow.slots) != 2 {
+		t.Fatal("fourth and fifth property should use shape overflow")
+	}
+	for _, key := range []string{"e", "d", "c"} {
+		if err := o.val.Delete(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if o.dict() || o.slotCount() != 2 ||
+		!isEmptyValue(o.overflow.slots[0]) || !isEmptyValue(o.overflow.slots[1]) {
+		t.Fatal("last-property deletes should clear slots across the inline boundary")
+	}
+	for i, key := range []string{"c", "d", "e"} {
+		if err := o.val.Set(key, i+30); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := o.val.Delete("b"); err != nil {
+		t.Fatal(err)
+	}
+	if !o.dict() || o.overflow != nil || o.slotCount() != 0 {
+		t.Fatal("dictionary conversion should drop the shape and its overflow")
+	}
+	keys := o.val.Keys()
+	for i, key := range []string{"a", "c", "d", "e"} {
+		if len(keys) != 4 || keys[i] != key {
+			t.Fatalf("property order after dictionary conversion: %v", keys)
+		}
+		if got, want := o.val.Get(key).ToInteger(), [...]int64{1, 30, 31, 32}[i]; got != want {
+			t.Fatalf("%s = %d, want %d", key, got, want)
+		}
 	}
 }
 
@@ -83,8 +129,8 @@ func TestPlainObjectDictionaryMode(t *testing.T) {
 	if !o.dict() {
 		t.Fatal("object should be in dictionary mode")
 	}
-	if o.slots != nil {
-		t.Fatal("slots must be nil in dictionary mode")
+	if o.slotCount() != 0 || o.overflow != nil {
+		t.Fatal("shape slots must be empty in dictionary mode")
 	}
 	if err := o.val.Set("d", 3); err != nil {
 		t.Fatal(err)
@@ -176,43 +222,61 @@ func TestArraySparseMigrationKeepsProperties(t *testing.T) {
 	v, err := r.RunString(`
 		var a = [1, 2, 3];
 		a.foo = "bar";
+		a.pad1 = 1;
+		a.pad2 = 2;
+		a.spill = 3;
 		a[100000] = 1;
+		a.spill += 3;
 		a.baz = 7;
 		var s = a.foo + a.baz + a.length;
 		a.length = 3;
 		a.length = 5;
-		s += ":" + a.foo + a.baz + a.length;
+		s += ":" + a.foo + a.baz + a.length + ":" + a.spill;
 		s
 	`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := v.String(), "bar7100001:bar75"; got != want {
+	if got, want := v.String(), "bar7100001:bar75:6"; got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
 
-// relocateInline must re-point a copied baseObject's slots at the copy's own
-// inline storage: after the standard <-> sparse array migration copies a
-// baseObject by value, writes through the copy must not land in the source.
-func TestRelocateInlineAfterCopy(t *testing.T) {
+func TestArraySparseMigrationWhileEnumeratingOverflow(t *testing.T) {
+	r := New()
+	v, err := r.RunString(`
+		var a = [1];
+		a.a = 1;
+		a.b = 2;
+		a.c = 3;
+		a.d = 4;
+		a.e = 5;
+		var keys = [];
+		for (var k in a) {
+			keys.push(k);
+			if (k === "0") {
+				a[100000] = 1;
+				delete a.e;
+			}
+		}
+		keys.join(",")
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := v.String(), "0,a,b,c,d"; got != want {
+		t.Fatalf("keys = %q, want %q", got, want)
+	}
+}
+
+// A dense/sparse array migration copies the inline values into a new implementation.
+func TestInlineSlotsAfterCopy(t *testing.T) {
 	r := New()
 	src := r.newBaseObject(r.global.ObjectPrototype, classObject)
-	if err := src.val.Set("a", 1); err != nil {
-		t.Fatal(err)
-	}
-	if err := src.val.Set("b", 2); err != nil {
-		t.Fatal(err)
-	}
+	src._put("a", intToValue(1))
 	cp := *src
-	cp.relocateInline(src)
-	if len(cp.slots) > 0 && &cp.slots[0] != &cp.inl[0] {
-		t.Fatal("copied slots do not point at the copy's inline storage")
-	}
-	// Write through the copy's slots directly (cp.val still points at src's
-	// Object, whose self is src, so going through it would not touch cp).
-	cp.slots[0] = intToValue(10)
-	if src.slots[0].StrictEquals(intToValue(10)) {
+	*cp.shapeSlot(0) = intToValue(10)
+	if !src.shapeSlot(0).StrictEquals(intToValue(1)) {
 		t.Fatal("write through the copy leaked into the source's inline storage")
 	}
 }
@@ -227,8 +291,10 @@ func TestArraySparseToStandardMigration(t *testing.T) {
 		for (var i = 0; i < 1030; i++) a[i * 10] = i;
 		a.foo = "bar";
 		a.baz = 7;
+		a.overflow = 15;
 		a[5] = 999;
 		a.foo = "quux";
+		a.overflow += 6;
 		a
 	`)
 	if err != nil {
@@ -243,6 +309,9 @@ func TestArraySparseToStandardMigration(t *testing.T) {
 	}
 	if got := o.Get("baz").ToInteger(); got != 7 {
 		t.Fatalf("baz = %d, want 7", got)
+	}
+	if got := o.Get("overflow").ToInteger(); got != 21 {
+		t.Fatalf("overflow = %d, want 21", got)
 	}
 	if got := o.Get("5").ToInteger(); got != 999 {
 		t.Fatalf("a[5] = %d, want 999", got)

@@ -332,11 +332,9 @@ func (a *sparseArrayObject) expand(idx uint32) bool {
 				length:         a.length,
 				propValueCount: a.propValueCount,
 			}
-			ar.baseObject.relocateInline(&a.baseObject)
 			ar.setValuesFromSparse(a.items, int(idx))
 			ar.val.self = ar
 			ar.lengthProp.writable = a.lengthProp.writable
-			// ar owns the storage now (its slots no longer alias a's inline slots)
 			ar._put("length", valProp(&ar.lengthProp))
 			return false
 		}

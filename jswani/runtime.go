@@ -555,7 +555,6 @@ func (r *Runtime) newBaseObject(proto *Object, class objectClass) *baseObject {
 	p.base.class = class
 	p.base.extensible = true
 	p.base.prototype = proto
-	p.base.init()
 	return &p.base
 }
 
