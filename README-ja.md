@@ -22,6 +22,17 @@ Apple M4・Go 1.27.3 で[19本のベンチマーク](benchmarks/README-ja.md)を
 
 実行環境やプログラムによって速度比は変わります。[計測の再現手順と高速化の詳細](docs/stack-fuse-ja.md)を参照してください。
 
+## v0.0.3 の目立ったポイント
+
+3番目のリリース [v0.0.3](https://github.com/kujirahand/jswani-go/releases/tag/v0.0.3) も性能改善に絞ったリリースで、公開 API の変更はありません。
+
+- **命令融合の追加** — フレーム変数への単演算子の数値代入文（`k += i` など）を4命令から1命令 `numStackBin` に融合しました（#122、PR #131）。NSieve の命令数は −32.2%、実行時間は VM 計測で約 −19.5% です。さらに `setElemLocalK` と `loadStackPair` の2パターン（#133、PR #134）で、nsieve の命令数がさらに −21.4%、fannkuch-redux が −9.0% になりました
+- **スタック・配列・ネイティブ呼び出し・Promise の軽量化**（#133、PR #135）— 比較と条件分岐、プロパティ書き込みを隣接する演算と融合し、密配列への要素代入では不要なスタック操作を省き、ネイティブ呼び出しに軽量フレームを使い、内部用 Promise では外部に渡さない解決・拒否関数を作らないようにしました。上記の融合と合わせて、19本ベンチマークの合計は **goja の約2.14倍** になりました（上記の比較節を参照）
+- **計測作法の文書化**（PR #134）— 交互ラウンド＋順序入れ替え、比の中央値で判定する A/B 計測の手順を [docs/benchmark-method-ja.md](docs/benchmark-method-ja.md) にまとめ、小さな高速化と計測ノイズを区別できるようにしました
+- **バグ修正** — `Array.fromAsync` が穴あき配列の空値を仕様どおり `undefined` に変換するようになりました。Test262 で検出した問題です（PR #135）
+
+v0.0.2 以降の変更点の全リストは [リリースノート](https://github.com/kujirahand/jswani-go/releases/tag/v0.0.3) を参照してください。
+
 ## v0.0.1 の目立ったポイント
 
 最初のリリース [v0.0.1](https://github.com/kujirahand/jswani-go/releases/tag/v0.0.1) を公開しました。元の sobek と比べた目立ったポイントは次のとおりです。
