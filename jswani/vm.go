@@ -2932,7 +2932,7 @@ func (ic *setIC) store(v, val Value) (ok bool) {
 		return false
 	}
 	b, isBase := o.self.(*baseObject)
-	if !isBase || b.dict() {
+	if !isBase || b.dictionary {
 		return false
 	}
 	if b.shape != e.shape {
@@ -2956,7 +2956,7 @@ func (ic *setIC) recordStore(v Value) {
 		return
 	}
 	b, isBase := o.self.(*baseObject)
-	if !isBase || b.dict() || b.shape == nil {
+	if !isBase || b.dictionary || b.shape == nil {
 		return
 	}
 	if ic.misses.Load() >= icMaxMisses {
@@ -3438,7 +3438,7 @@ func (ic *propIC) load(v Value) (res Value, ok bool) {
 		return Value{}, false
 	}
 	b, isBase := o.self.(*baseObject)
-	if !isBase || b.dict() || b.shape != e.shape {
+	if !isBase || b.dictionary || b.shape != e.shape {
 		return Value{}, false
 	}
 	for i := 0; i < e.depth; i++ {
@@ -3449,7 +3449,7 @@ func (ic *propIC) load(v Value) (res Value, ok bool) {
 		// A link in dictionary mode has shape == nil and dict() true, so the dict check is essential;
 		// a nil shape with values == nil is the legitimate empty shape.
 		b, isBase = p.self.(*baseObject)
-		if !isBase || b.dict() || b.shape != e.protos[i] {
+		if !isBase || b.dictionary || b.shape != e.protos[i] {
 			return Value{}, false
 		}
 	}
@@ -3468,7 +3468,7 @@ func (ic *propIC) record(v Value) {
 		ic.recordTmpl(o)
 		return
 	}
-	if b.dict() {
+	if b.dictionary {
 		return
 	}
 	if ic.misses.Load() >= icMaxMisses {
@@ -3489,7 +3489,7 @@ func (ic *propIC) record(v Value) {
 			return
 		}
 		b, isBase = p.self.(*baseObject)
-		if !isBase || b.dict() {
+		if !isBase || b.dictionary {
 			return
 		}
 		e.protos[d] = b.shape

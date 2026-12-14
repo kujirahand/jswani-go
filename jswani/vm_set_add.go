@@ -41,7 +41,7 @@ func (ic *setIC) addStore(b *baseObject, val Value) bool {
 			p = t.prototype
 		} else {
 			t, ok := p.self.(*baseObject)
-			if !ok || t.dict() || t.shape != g.shape {
+			if !ok || t.dictionary || t.shape != g.shape {
 				return false
 			}
 			p = t.prototype
@@ -57,7 +57,7 @@ func (ic *setIC) addStore(b *baseObject, val Value) bool {
 }
 
 func (ic *setIC) recordAdd(b *baseObject, before *shape) {
-	if b.dict() || !b.extensible || b.shape == nil || b.shape == before || b.shape.n > len(b.inl) || ic.misses.Load() >= icMaxMisses {
+	if b.dictionary || !b.extensible || b.shape == nil || b.shape == before || b.shape.n > len(b.inl) || ic.misses.Load() >= icMaxMisses {
 		return
 	}
 	n := 0
@@ -91,7 +91,7 @@ func (ic *setIC) recordAdd(b *baseObject, before *shape) {
 		g := &e.prototypes[e.depth]
 		switch t := p.self.(type) {
 		case *baseObject:
-			if t.dict() || t.shape.lookup(ic.name) >= 0 {
+			if t.dictionary || t.shape.lookup(ic.name) >= 0 {
 				return
 			}
 			g.shape = t.shape
