@@ -14,18 +14,13 @@ type setObject struct {
 
 type setIterObject struct {
 	baseObject
-	iter *orderedMapIter
+	iter orderedMapIter
 	kind iterationKind
 }
 
 func (o *setIterObject) nextResult(_ Value) (Value, bool) {
-	if o.iter == nil {
-		return _undefined, false
-	}
-
 	entry := o.iter.next()
 	if entry == nil {
-		o.iter = nil
 		return _undefined, false
 	}
 
@@ -463,7 +458,7 @@ func (r *Runtime) createSetIterator(setValue Value, kind iterationKind) Value {
 	o := &Object{runtime: r}
 
 	si := &setIterObject{
-		iter: setObj.m.newIter(),
+		iter: orderedMapIter{m: setObj.m},
 		kind: kind,
 	}
 	si.class = classObject

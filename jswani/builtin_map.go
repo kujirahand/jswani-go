@@ -13,18 +13,13 @@ type mapObject struct {
 
 type mapIterObject struct {
 	baseObject
-	iter *orderedMapIter
+	iter orderedMapIter
 	kind iterationKind
 }
 
 func (o *mapIterObject) nextResult(Value) (Value, bool) {
-	if o.iter == nil {
-		return _undefined, false
-	}
-
 	entry := o.iter.next()
 	if entry == nil {
-		o.iter = nil
 		return _undefined, false
 	}
 
@@ -293,7 +288,7 @@ func (r *Runtime) createMapIterator(mapValue Value, kind iterationKind) Value {
 	o := &Object{runtime: r}
 
 	mi := &mapIterObject{
-		iter: mapObj.m.newIter(),
+		iter: orderedMapIter{m: mapObj.m},
 		kind: kind,
 	}
 	mi.class = classObject
