@@ -1,0 +1,33 @@
+File: compare.test
+Type: cpu
+Time: 2026-12-14 10:15:09 JST
+Duration: 6.91s, Total samples = 5.85s (84.68%)
+Showing nodes accounting for 4.79s, 81.88% of 5.85s total
+Dropped 90 nodes (cum <= 0.03s)
+Showing top 25 nodes out of 100
+      flat  flat%   sum%        cum   cum%
+     1.23s 21.03% 21.03%      1.23s 21.03%  runtime.kevent
+     1.16s 19.83% 40.85%      1.16s 19.83%  runtime.madvise
+     0.58s  9.91% 50.77%      0.63s 10.77%  runtime.tryDeferToSpanScan
+     0.36s  6.15% 56.92%      3.24s 55.38%  github.com/kujirahand/jswani-go/jswani.(*vm).run
+     0.29s  4.96% 61.88%      1.03s 17.61%  runtime.wbBufFlush1
+     0.13s  2.22% 64.10%      1.04s 17.78%  gcWriteBarrier
+     0.11s  1.88% 65.98%      0.18s  3.08%  runtime.findObject
+     0.08s  1.37% 67.35%      0.15s  2.56%  runtime.mallocgcSmallScanNoHeader
+     0.08s  1.37% 68.72%      0.13s  2.22%  runtime.mapaccess2_faststr
+     0.07s  1.20% 69.91%      0.38s  6.50%  github.com/kujirahand/jswani-go/jswani.(*vm).restoreCtx (inline)
+     0.07s  1.20% 71.11%      0.07s  1.20%  github.com/kujirahand/jswani-go/jswani.isEmptyValue (inline)
+     0.06s  1.03% 72.14%      0.06s  1.03%  github.com/kujirahand/jswani-go/jswani.(*regCmpJumpK).exec
+     0.06s  1.03% 73.16%      0.12s  2.05%  github.com/kujirahand/jswani-go/jswani.(*regUndefStash).exec
+     0.06s  1.03% 74.19%      0.06s  1.03%  runtime.spanOf (inline)
+     0.06s  1.03% 75.21%      0.07s  1.20%  runtime.typePointers.next
+     0.05s  0.85% 76.07%      0.40s  6.84%  github.com/kujirahand/jswani-go/jswani.(*vm).enterFuncObject
+     0.05s  0.85% 76.92%      0.08s  1.37%  internal/runtime/maps.(*Map).getWithKeySmall
+     0.04s  0.68% 77.61%      0.04s  0.68%  github.com/kujirahand/jswani-go/jswani.(*baseObject).dict (inline)
+     0.04s  0.68% 78.29%      0.60s 10.26%  github.com/kujirahand/jswani-go/jswani.(*vm).popCtx
+     0.04s  0.68% 78.97%      0.06s  1.03%  github.com/kujirahand/jswani-go/jswani.Value.StrictEquals
+     0.04s  0.68% 79.66%      0.05s  0.85%  github.com/kujirahand/jswani-go/jswani.loadStack.exec
+     0.04s  0.68% 80.34%      0.12s  2.05%  runtime.findRunnable
+     0.03s  0.51% 80.85%      0.04s  0.68%  github.com/kujirahand/jswani-go/jswani.(*regBin).exec
+     0.03s  0.51% 81.37%      0.43s  7.35%  github.com/kujirahand/jswani-go/jswani.(*vm).callDirect
+     0.03s  0.51% 81.88%      0.69s 11.79%  github.com/kujirahand/jswani-go/jswani._ret.exec

@@ -1,0 +1,14 @@
+{
+  "commit": "99668dab83c1c77f04a4735db1cf7ddf9b2819bb",
+  "go": "go version go1.27.3 darwin/arm64",
+  "platform": {
+    "system": "Darwin",
+    "release": "27.2.0",
+    "machine": "arm64"
+  },
+  "GOMAXPROCS": 1,
+  "stage_e_default": 0,
+  "temporary_directory": "/var/folders/ny/g5lwdcg12hx6wsmdnrbxxqww0000gn/T/jswani-91-jjipeilb",
+  "compare_sha256": "5fff705c9548719a5ba58d5e6e1dfae86f2eb795c80610a835a2ac939eed6b05",
+  "cpu": "Apple M4"
+}

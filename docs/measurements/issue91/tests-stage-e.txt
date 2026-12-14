@@ -1,0 +1,16 @@
+?   	github.com/kujirahand/jswani-go/ast	[no test files]
+ok  	github.com/kujirahand/jswani-go/benchmarks	10.082s
+ok  	github.com/kujirahand/jswani-go/benchmarks/tools/benchcsv	0.059s
+ok  	github.com/kujirahand/jswani-go/benchmarks/tools/benchmd	0.056s
+ok  	github.com/kujirahand/jswani-go/benchmarks/tools/benchview	0.124s
+ok  	github.com/kujirahand/jswani-go/cmd/jswani	0.127s
+ok  	github.com/kujirahand/jswani-go/examples/fizzbuzz	0.152s
+ok  	github.com/kujirahand/jswani-go/examples/hello	0.118s
+ok  	github.com/kujirahand/jswani-go/file	0.101s
+ok  	github.com/kujirahand/jswani-go/internal/ftoa	0.048s
+?   	github.com/kujirahand/jswani-go/internal/ftoa/internal/fast	[no test files]
+ok  	github.com/kujirahand/jswani-go/jswani	3.881s
+ok  	github.com/kujirahand/jswani-go/jswani/tests	0.199s
+ok  	github.com/kujirahand/jswani-go/parser	0.125s
+?   	github.com/kujirahand/jswani-go/token	[no test files]
+ok  	github.com/kujirahand/jswani-go/unistring	0.061s

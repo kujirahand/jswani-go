@@ -1,0 +1,26 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/kujirahand/jswani-go/benchmarks/compare
+cpu: Apple M4
+BenchmarkIssue91Tree/EmptyConstruct/quickjs 	       3	   2253236 ns/op	 3150317 B/op	   32813 allocs/op
+BenchmarkIssue91Tree/EmptyConstruct/goja    	       3	  13077361 ns/op	12838480 B/op	  228833 allocs/op
+BenchmarkIssue91Tree/EmptyConstruct/jswani  	       3	   7106764 ns/op	 4721362 B/op	   32794 allocs/op
+BenchmarkIssue91Tree/ConstructTwoFields/quickjs         	       3	   2644028 ns/op	 2625696 B/op	   32811 allocs/op
+BenchmarkIssue91Tree/ConstructTwoFields/goja            	       3	  22667430 ns/op	23848186 B/op	  327135 allocs/op
+BenchmarkIssue91Tree/ConstructTwoFields/jswani          	       3	  12914486 ns/op	 4721765 B/op	   32801 allocs/op
+BenchmarkIssue91Tree/FirstWrites/quickjs                	       3	   1149361 ns/op	    2269 B/op	      31 allocs/op
+BenchmarkIssue91Tree/FirstWrites/goja                   	       3	  11985597 ns/op	11790248 B/op	  195842 allocs/op
+BenchmarkIssue91Tree/FirstWrites/jswani                 	       3	   7276403 ns/op	     664 B/op	      11 allocs/op
+BenchmarkIssue91Tree/Overwrite/quickjs                  	       3	    857014 ns/op	    2045 B/op	      27 allocs/op
+BenchmarkIssue91Tree/Overwrite/goja                     	       3	   8908723 ns/op	  780528 B/op	   97541 allocs/op
+BenchmarkIssue91Tree/Overwrite/jswani                   	       3	   3680111 ns/op	     306 B/op	       5 allocs/op
+BenchmarkIssue91Tree/BuildOnly/quickjs                  	       3	   2867056 ns/op	 2102816 B/op	   32805 allocs/op
+BenchmarkIssue91Tree/BuildOnly/goja                     	       3	  20690125 ns/op	17831904 B/op	  229383 allocs/op
+BenchmarkIssue91Tree/BuildOnly/jswani                   	       3	  13439083 ns/op	 4201245 B/op	   32787 allocs/op
+BenchmarkIssue91Tree/TraverseOnly/quickjs               	       3	   1064889 ns/op	    1653 B/op	      18 allocs/op
+BenchmarkIssue91Tree/TraverseOnly/goja                  	       3	   6215111 ns/op	    4192 B/op	     261 allocs/op
+BenchmarkIssue91Tree/TraverseOnly/jswani                	       3	   7657375 ns/op	    3469 B/op	      21 allocs/op
+BenchmarkIssue91Tree/BuildAndTraverse/quickjs           	       3	   3951306 ns/op	 2104424 B/op	   32813 allocs/op
+BenchmarkIssue91Tree/BuildAndTraverse/goja              	       3	  30758069 ns/op	17833944 B/op	  229637 allocs/op
+BenchmarkIssue91Tree/BuildAndTraverse/jswani            	       3	  19326417 ns/op	 4202549 B/op	   32801 allocs/op
+PASS

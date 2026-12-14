@@ -1,0 +1,8 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/kujirahand/jswani-go/benchmarks/compare
+cpu: Apple M4
+BenchmarkIssue91Compile/jswani         	       3	   1840139 ns/op	 1959341 B/op	   29892 allocs/op
+BenchmarkIssue91Compile/goja           	       3	   1596472 ns/op	 1858226 B/op	   28296 allocs/op
+BenchmarkIssue91Compile/quickjs        	       3	   1048917 ns/op	  837626 B/op	    3387 allocs/op
+PASS

@@ -1,0 +1,24 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/kujirahand/jswani-go/benchmarks/compare
+cpu: Apple M4
+BenchmarkBinaryTrees/jswani         	       3	 610239694 ns/op	172680861 B/op	 1349080 allocs/op
+BenchmarkFannkuchRedux/jswani       	       3	 256890764 ns/op	   10546 B/op	      90 allocs/op
+BenchmarkMandelbrot/jswani          	       3	 296055292 ns/op	    2762 B/op	      15 allocs/op
+BenchmarkNBody/jswani               	       3	 386517472 ns/op	   10920 B/op	      96 allocs/op
+BenchmarkNSieve/jswani              	       3	 296974458 ns/op	36462994 B/op	     325 allocs/op
+BenchmarkPartialSums/jswani         	       3	 379302708 ns/op	   15872 B/op	     132 allocs/op
+BenchmarkRecursive/jswani           	       3	 304948819 ns/op	  274984 B/op	      30 allocs/op
+BenchmarkSpectralNorm/jswani        	       3	 376833028 ns/op	  117997 B/op	     105 allocs/op
+BenchmarkStringConcat/jswani        	       3	 625120722 ns/op	210827330 B/op	 1677192 allocs/op
+BenchmarkStringOps/jswani           	       3	 558113458 ns/op	179230090 B/op	 1089101 allocs/op
+BenchmarkStringRegexp/jswani        	       3	 621396847 ns/op	596886314 B/op	 4431863 allocs/op
+BenchmarkObjectAccess/jswani        	       3	 451898514 ns/op	141911352 B/op	  975475 allocs/op
+BenchmarkSorting/jswani             	       3	 415215597 ns/op	 6005717 B/op	   52983 allocs/op
+BenchmarkArrayOps/jswani            	       3	 681612153 ns/op	316959093 B/op	 2186855 allocs/op
+BenchmarkStringLarge/jswani         	       3	 696250986 ns/op	736002546 B/op	   77310 allocs/op
+BenchmarkJSON/jswani                	       3	 545039458 ns/op	397284280 B/op	 3439164 allocs/op
+BenchmarkClosure/jswani             	       3	 734607930 ns/op	615888666 B/op	 3076915 allocs/op
+BenchmarkMapSet/jswani              	       3	 673486958 ns/op	210186154 B/op	 2452475 allocs/op
+BenchmarkAsyncPromise/jswani        	       3	 650033514 ns/op	1068698442 B/op	 9559381 allocs/op
+PASS

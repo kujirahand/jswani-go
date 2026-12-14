@@ -1,0 +1,13 @@
+=== RUN   TestIssue91P0
+=== RUN   TestIssue91P0/Mandelbrot/Value
+=== RUN   TestIssue91P0/Mandelbrot/Raw
+=== RUN   TestIssue91P0/NSieve/Value
+=== RUN   TestIssue91P0/NSieve/Raw
+--- PASS: TestIssue91P0 (1.71s)
+    --- PASS: TestIssue91P0/Mandelbrot/Value (0.57s)
+    --- PASS: TestIssue91P0/Mandelbrot/Raw (0.27s)
+    --- PASS: TestIssue91P0/NSieve/Value (0.49s)
+    --- PASS: TestIssue91P0/NSieve/Raw (0.39s)
+=== RUN   TestIssue91P0Interrupt
+--- PASS: TestIssue91P0Interrupt (0.00s)
+PASS

@@ -1,0 +1,62 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/kujirahand/jswani-go/benchmarks/compare
+cpu: Apple M4
+BenchmarkBinaryTrees/jswani         	       3	 613255445 ns/op	172680858 B/op	 1349080 allocs/op
+BenchmarkBinaryTrees/goja           	       3	 978349819 ns/op	734057608 B/op	 9469007 allocs/op
+BenchmarkBinaryTrees/quickjs        	       3	 135114694 ns/op	86360773 B/op	 1349130 allocs/op
+BenchmarkFannkuchRedux/jswani       	       3	 250369708 ns/op	   10546 B/op	      90 allocs/op
+BenchmarkFannkuchRedux/goja         	       3	 570703917 ns/op	 3461280 B/op	  430068 allocs/op
+BenchmarkFannkuchRedux/quickjs      	       3	  59228903 ns/op	   20272 B/op	     146 allocs/op
+BenchmarkMandelbrot/jswani          	       3	 345491361 ns/op	    2762 B/op	      15 allocs/op
+BenchmarkMandelbrot/goja            	       3	1852743361 ns/op	738303680 B/op	92287365 allocs/op
+BenchmarkMandelbrot/quickjs         	       3	  58237320 ns/op	   14952 B/op	     134 allocs/op
+BenchmarkNBody/jswani               	       3	 383015194 ns/op	   10920 B/op	      96 allocs/op
+BenchmarkNBody/goja                 	       3	1595686361 ns/op	467158920 B/op	58392872 allocs/op
+BenchmarkNBody/quickjs              	       3	  65369111 ns/op	   37992 B/op	     301 allocs/op
+BenchmarkNSieve/jswani              	       3	 307939194 ns/op	36463000 B/op	     326 allocs/op
+BenchmarkNSieve/goja                	       3	1073281375 ns/op	527613648 B/op	22350880 allocs/op
+BenchmarkNSieve/quickjs             	       3	  80330014 ns/op	36458242 B/op	     291 allocs/op
+BenchmarkPartialSums/jswani         	       3	 393323153 ns/op	   15872 B/op	     132 allocs/op
+BenchmarkPartialSums/goja           	       3	1007718181 ns/op	259490666 B/op	32433199 allocs/op
+BenchmarkPartialSums/quickjs        	       3	  80315542 ns/op	   23498 B/op	     176 allocs/op
+BenchmarkRecursive/jswani           	       3	 302688250 ns/op	  274984 B/op	      30 allocs/op
+BenchmarkRecursive/goja             	       3	 564852514 ns/op	 6231896 B/op	  747836 allocs/op
+BenchmarkRecursive/quickjs          	       3	 158757597 ns/op	  147016 B/op	     317 allocs/op
+BenchmarkSpectralNorm/jswani        	       3	 388337986 ns/op	  117997 B/op	     105 allocs/op
+BenchmarkSpectralNorm/goja          	       3	 905123250 ns/op	228480528 B/op	28506201 allocs/op
+BenchmarkSpectralNorm/quickjs       	       3	  72958820 ns/op	  129013 B/op	     216 allocs/op
+BenchmarkStringConcat/jswani        	       3	 663892472 ns/op	210827528 B/op	 1677193 allocs/op
+BenchmarkStringConcat/goja          	       3	 990727972 ns/op	553306482 B/op	20376206 allocs/op
+BenchmarkStringConcat/quickjs       	       3	 169935042 ns/op	94451853 B/op	  751030 allocs/op
+BenchmarkStringOps/jswani           	       3	 529577208 ns/op	179145253 B/op	 1089074 allocs/op
+BenchmarkStringOps/goja             	       3	 973403000 ns/op	471788538 B/op	22917791 allocs/op
+BenchmarkStringOps/quickjs          	       3	 180771222 ns/op	197247706 B/op	 2212646 allocs/op
+BenchmarkStringRegexp/jswani        	       3	 628418028 ns/op	596885613 B/op	 4431852 allocs/op
+BenchmarkStringRegexp/goja          	       3	 851055195 ns/op	1025124693 B/op	15429715 allocs/op
+BenchmarkStringRegexp/quickjs       	       3	 277697000 ns/op	206324797 B/op	 1380260 allocs/op
+BenchmarkObjectAccess/jswani        	       3	 447827875 ns/op	141911362 B/op	  975475 allocs/op
+BenchmarkObjectAccess/goja          	       3	 895014639 ns/op	446448656 B/op	19939773 allocs/op
+BenchmarkObjectAccess/quickjs       	       3	 162973444 ns/op	136852722 B/op	  671204 allocs/op
+BenchmarkSorting/jswani             	       3	 435598153 ns/op	 6005720 B/op	   52983 allocs/op
+BenchmarkSorting/goja               	       3	 985028222 ns/op	238524189 B/op	18171666 allocs/op
+BenchmarkSorting/quickjs            	       3	 136191889 ns/op	17665936 B/op	   26878 allocs/op
+BenchmarkArrayOps/jswani            	       3	 681310153 ns/op	316959093 B/op	 2186854 allocs/op
+BenchmarkArrayOps/goja              	       3	 876748361 ns/op	703263088 B/op	18289649 allocs/op
+BenchmarkArrayOps/quickjs           	       3	 235071792 ns/op	234347848 B/op	  493477 allocs/op
+BenchmarkStringLarge/jswani         	       3	 705061153 ns/op	736000712 B/op	   77305 allocs/op
+BenchmarkStringLarge/goja           	       3	1047503208 ns/op	1259742029 B/op	22491078 allocs/op
+BenchmarkStringLarge/quickjs        	       3	 416434014 ns/op	793422896 B/op	 4620952 allocs/op
+BenchmarkJSON/jswani                	       3	 537953306 ns/op	397284322 B/op	 3439165 allocs/op
+BenchmarkJSON/goja                  	       3	1437750931 ns/op	1383324810 B/op	34152367 allocs/op
+BenchmarkJSON/quickjs               	       3	 224785431 ns/op	426231730 B/op	 1351177 allocs/op
+BenchmarkClosure/jswani             	       3	 703206500 ns/op	615888653 B/op	 3076913 allocs/op
+BenchmarkClosure/goja               	       3	 936046125 ns/op	1331759341 B/op	21107036 allocs/op
+BenchmarkClosure/quickjs            	       3	 337791930 ns/op	469129970 B/op	 2353961 allocs/op
+BenchmarkMapSet/jswani              	       3	 696547111 ns/op	210186162 B/op	 2452476 allocs/op
+BenchmarkMapSet/goja                	       3	 705600750 ns/op	357235824 B/op	12672990 allocs/op
+BenchmarkMapSet/quickjs             	       3	 170379736 ns/op	184390629 B/op	  187111 allocs/op
+BenchmarkAsyncPromise/jswani        	       3	 676331958 ns/op	1068698376 B/op	 9559382 allocs/op
+BenchmarkAsyncPromise/goja          	       3	 937843528 ns/op	1895186381 B/op	29556523 allocs/op
+BenchmarkAsyncPromise/quickjs       	       3	 323437500 ns/op	448064040 B/op	 5217878 allocs/op
+PASS

@@ -2,6 +2,9 @@
 
 [日本語](register-operand-load-ja.md)
 
+For the six-program isolated A/B follow-up on integrated main, see
+[Issue 91](issue91-followup.md).
+
 This follow-up to [#91](https://github.com/kujirahand/jswani-go/issues/91) keeps the
 existing VM and instruction stream. In `regSrc.get`, the operand kind determines
 an offset, then all frame-based reads share a single slot access. Constants and

@@ -1,0 +1,32 @@
+File: compare.test
+Type: alloc_space
+Time: 2026-12-14 10:15:32 JST
+Showing nodes accounting for 2208.19MB, 99.85% of 2211.53MB total
+Dropped 43 nodes (cum <= 11.06MB)
+Showing top 25 nodes out of 43
+      flat  flat%   sum%        cum   cum%
+ 1285.84MB 58.14% 58.14%  1285.84MB 58.14%  github.com/kujirahand/jswani-go/jswani.(*arrayObject).expand
+  328.52MB 14.85% 73.00%   328.52MB 14.85%  github.com/kujirahand/jswani-go/jswani.(*concatString).Concat
+  328.31MB 14.85% 87.84%   328.31MB 14.85%  strings.(*Builder).WriteString (inline)
+  124.52MB  5.63% 93.47%   124.52MB  5.63%  internal/bytealg.MakeNoZero
+   80.50MB  3.64% 97.11%       97MB  4.39%  github.com/kujirahand/jswani-go/jswani.(*Runtime).stringproto_concat
+   37.50MB  1.70% 98.81%    37.50MB  1.70%  github.com/kujirahand/jswani-go/jswani.asciiString.Concat
+      23MB  1.04% 99.85%       23MB  1.04%  internal/strconv.FormatInt
+         0     0% 99.85%  2208.69MB 99.87%  github.com/kujirahand/jswani-go/benchmarks/compare.benchProgram.func1
+         0     0% 99.85%  2208.19MB 99.85%  github.com/kujirahand/jswani-go/jswani.(*Runtime).RunProgram
+         0     0% 99.85%   328.31MB 14.85%  github.com/kujirahand/jswani-go/jswani.(*Runtime).arrayproto_join
+         0     0% 99.85%  1285.84MB 58.14%  github.com/kujirahand/jswani-go/jswani.(*Runtime).arrayproto_push
+         0     0% 99.85%    27.01MB  1.22%  github.com/kujirahand/jswani-go/jswani.(*Runtime).stringproto_charCodeAt
+         0     0% 99.85%    27.51MB  1.24%  github.com/kujirahand/jswani-go/jswani.(*Runtime).stringproto_repeat
+         0     0% 99.85%    27.01MB  1.22%  github.com/kujirahand/jswani-go/jswani.(*StringBuilder).Grow
+         0     0% 99.85%   328.31MB 14.85%  github.com/kujirahand/jswani-go/jswani.(*StringBuilder).WriteString
+         0     0% 99.85%  1285.84MB 58.14%  github.com/kujirahand/jswani-go/jswani.(*arrayObject)._setOwnIdx
+         0     0% 99.85%  1285.84MB 58.14%  github.com/kujirahand/jswani-go/jswani.(*arrayObject).setOwnIdx
+         0     0% 99.85%    27.01MB  1.22%  github.com/kujirahand/jswani-go/jswani.(*concatString).CharAt
+         0     0% 99.85%    27.01MB  1.22%  github.com/kujirahand/jswani-go/jswani.(*concatString).flatten
+         0     0% 99.85%    27.01MB  1.22%  github.com/kujirahand/jswani-go/jswani.(*concatString).writeTo
+         0     0% 99.85%  1771.67MB 80.11%  github.com/kujirahand/jswani-go/jswani.(*nativeFuncObject).vmCall
+         0     0% 99.85%   366.02MB 16.55%  github.com/kujirahand/jswani-go/jswani.(*vm).numericBinary
+         0     0% 99.85%   366.02MB 16.55%  github.com/kujirahand/jswani-go/jswani.(*vm).numericBinaryVals
+         0     0% 99.85%  2208.19MB 99.85%  github.com/kujirahand/jswani-go/jswani.(*vm).run
+         0     0% 99.85%  2208.19MB 99.85%  github.com/kujirahand/jswani-go/jswani.(*vm).runTry

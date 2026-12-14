@@ -1,0 +1,35 @@
+File: compare.test
+Type: cpu
+Time: 2026-12-14 10:15:17 JST
+Duration: 7.75s, Total samples = 3.41s (44.03%)
+Active filters:
+   focus=jswani.*vm.*run
+Showing nodes accounting for 1.30s, 38.12% of 3.41s total
+Dropped 95 nodes (cum <= 0.02s)
+Showing top 25 nodes out of 173
+      flat  flat%   sum%        cum   cum%
+         0     0%     0%      3.41s   100%  github.com/kujirahand/jswani-go/benchmarks/compare.benchProgram.func1
+         0     0%     0%      3.41s   100%  github.com/kujirahand/jswani-go/jswani.(*Runtime).RunProgram
+     0.23s  6.74%  6.74%      3.41s   100%  github.com/kujirahand/jswani-go/jswani.(*vm).run
+         0     0%  6.74%      3.41s   100%  github.com/kujirahand/jswani-go/jswani.(*vm).runTry
+         0     0%  6.74%      3.41s   100%  github.com/kujirahand/jswani-go/jswani.(*vm).runTryInner
+         0     0%  6.74%      3.41s   100%  testing.(*B).runN
+         0     0%  6.74%      3.10s 90.91%  testing.(*B).launch
+     0.01s  0.29%  7.04%      1.92s 56.30%  github.com/kujirahand/jswani-go/jswani.call.exec
+     0.05s  1.47%  8.50%      1.90s 55.72%  github.com/kujirahand/jswani-go/jswani.(*nativeFuncObject).vmCall
+         0     0%  8.50%      0.94s 27.57%  runtime.systemstack
+     0.18s  5.28% 13.78%      0.89s 26.10%  gcWriteBarrier
+         0     0% 13.78%      0.77s 22.58%  runtime.wbBufFlush
+         0     0% 13.78%      0.77s 22.58%  runtime.wbBufFlush.func1
+     0.22s  6.45% 20.23%      0.77s 22.58%  runtime.wbBufFlush1
+     0.43s 12.61% 32.84%      0.48s 14.08%  runtime.tryDeferToSpanScan
+     0.01s  0.29% 33.14%      0.47s 13.78%  github.com/kujirahand/jswani-go/jswani.(*orderedMap).set
+     0.04s  1.17% 34.31%      0.42s 12.32%  github.com/kujirahand/jswani-go/jswani.(*vm).popCtx
+         0     0% 34.31%      0.39s 11.44%  github.com/kujirahand/jswani-go/jswani.(*Runtime).mapProto_set
+     0.01s  0.29% 34.60%      0.39s 11.44%  github.com/kujirahand/jswani-go/jswani.(*getPropCallee).exec
+     0.05s  1.47% 36.07%      0.39s 11.44%  github.com/kujirahand/jswani-go/jswani.(*vm).pushCtx
+     0.02s  0.59% 36.66%      0.34s  9.97%  github.com/kujirahand/jswani-go/jswani.(*orderedMap).insert
+         0     0% 36.66%      0.31s  9.09%  testing.(*B).run1.func1
+     0.03s  0.88% 37.54%      0.25s  7.33%  github.com/kujirahand/jswani-go/jswani.(*baseObject).getStr
+     0.02s  0.59% 38.12%      0.25s  7.33%  github.com/kujirahand/jswani-go/jswani.(*orderedMap).lookup
+         0     0% 38.12%      0.24s  7.04%  github.com/kujirahand/jswani-go/jswani.(*Runtime).mapProto_forEach
