@@ -298,54 +298,72 @@ func (r *regexp2Wrapper) findAllSubmatchIndexUTF16(s String, start, limit int, s
 	if est > 256 {
 		est = 256
 	}
-	results := make([]regexpResult, 0, est)
-	flat := make([]int, 0, est*2)
+	if limit > 0 && limit < est {
+		est = limit
+	}
+	// A compiled pattern has a fixed number of capture slots. Keep ranges
+	// in bounded chunks so growth never copies already collected offsets.
+	var chunks [][]int
+	var flat []int
 	var names []string
+	var width, count int
 	err := r.rx.FindRunesMatches(runes, start, func(match regexp2.MatchView) bool {
-		var result regexpResult
-		if groupCount := match.GroupCount(); groupCount > 1 {
-			if names == nil {
-				names = r.groupNamesFor(groupCount)
+		pos, length, _ := match.GroupRange(0)
+		if sticky {
+			if pos != start {
+				return false
+			}
+			if length == 0 {
+				start = advanceStringIndex(s, start, false)
+			} else {
+				start = pos + length
+			}
+		}
+		if width == 0 {
+			groups := match.GroupCount()
+			width = 2 * groups
+			if groups > 1 {
+				names = r.groupNamesFor(groups)
 				if names == nil {
 					names = emptyGroupNames
 				}
 			}
-			base := len(flat)
-			for i := range groupCount {
-				if startPos, length, ok := match.GroupRange(i); ok {
-					flat = append(flat, startPos, startPos+length)
-				} else {
-					flat = append(flat, -1, 0)
-				}
-			}
-			result.indexes = flat[base:len(flat):len(flat)]
-			result.groups = names
-		} else {
-			// Reading the whole-match interval directly avoids materialising
-			// Group objects which the callers would not use anyway.
-			base := len(flat)
-			startPos, length, _ := match.GroupRange(0)
-			flat = append(flat, startPos, startPos+length)
-			result.indexes = flat[base:len(flat):len(flat)]
 		}
-
-		if sticky && len(result.indexes) > 1 {
-			if result.indexes[0] != start {
-				return false
+		if cap(flat)-len(flat) < width {
+			if len(flat) > 0 {
+				chunks = append(chunks, flat)
 			}
-			if result.indexes[0] == result.indexes[1] {
-				start = advanceStringIndex(s, start, false)
+			flat = make([]int, 0, max(width, min(est*width, 8192)))
+			est = min(est*2, 4096)
+		}
+		flat = append(flat, pos, pos+length)
+		for i := 1; i < width/2; i++ {
+			if p, n, ok := match.GroupRange(i); ok {
+				flat = append(flat, p, p+n)
 			} else {
-				start = result.indexes[1]
+				flat = append(flat, -1, 0)
 			}
 		}
-
-		results = append(results, result)
+		count++
 		limit--
 		return limit > 0
 	})
 	if err != nil {
 		panic(rangeError(err.Error()))
+	}
+	// Allocate the slice headers once, after the match count is known.
+	results := make([]regexpResult, count)
+	if len(chunks) > 0 {
+		chunks = append(chunks, flat)
+		flat = nil
+	}
+	for i := range results {
+		if len(flat) == 0 {
+			flat = chunks[0]
+			chunks = chunks[1:]
+		}
+		results[i] = regexpResult{indexes: flat[:width:width], groups: names}
+		flat = flat[width:]
 	}
 	return results
 }
