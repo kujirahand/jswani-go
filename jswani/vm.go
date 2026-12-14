@@ -444,11 +444,11 @@ type vm struct {
 	callStack []context
 	// numCapture mirrors context.numCapture for the current activation.
 	numCapture int32
-	iterStack []iterStackItem
-	refStack  []ref
-	tryStack  []tryFrame
-	newTarget Value
-	result    Value
+	iterStack  []iterStackItem
+	refStack   []ref
+	tryStack   []tryFrame
+	newTarget  Value
+	result     Value
 
 	// fusedTmp holds the in-flight products of fused (a*b)+/-X instructions of the
 	// current activation. It is saved/restored with the context and reset on
@@ -457,6 +457,9 @@ type vm struct {
 	// design: _mulToTmp always writes a slot before its combine reads it).
 	fusedTmp   []Value
 	fusedSpare []Value
+	// numericRegs is scratch space for a bounded pure expression. Blocks do
+	// not call JS after their guards pass, so this window needs no context swap.
+	numericRegs [numericBlockRegisters]float64
 	// slotGen runs parallel to fusedTmp and records, per index, the
 	// activation epoch that last wrote a numeric local slot there
 	// (Issue #21 PR-2). Entries from other epochs read as undefined,
@@ -1888,7 +1891,7 @@ func (t _mulToTmp) exec(vm *vm) {
 	}
 	if af, ok := numericFloat(a); ok {
 		if bf, ok := numericFloat(b); ok {
-			vm.setFusedTmp(t.idx, valFloatRaw(af * bf))
+			vm.setFusedTmp(t.idx, valFloatRaw(af*bf))
 			return
 		}
 	}
@@ -2913,6 +2916,7 @@ func (p getPropRefRecvStrict) exec(vm *vm) {
 // only slots that hold a plain Value (default attributes data property), see store and recordStore.
 type setIC struct {
 	propIC
+	addCache atomic.Pointer[addICEntry]
 }
 
 // store writes val to the cached slot of v if v is a plain shape mode object whose shape matches and whose slot
@@ -2928,8 +2932,11 @@ func (ic *setIC) store(v, val Value) (ok bool) {
 		return false
 	}
 	b, isBase := o.self.(*baseObject)
-	if !isBase || b.dict() || b.shape != e.shape {
+	if !isBase || b.dict() {
 		return false
+	}
+	if b.shape != e.shape {
+		return ic.addStore(b, val)
 	}
 	slot := b.shapeSlot(e.slot)
 	if isEmptyValue(*slot) {
@@ -2985,8 +2992,16 @@ func sameObject(receiver, o Value) bool {
 func (ic *setIC) setPropSlow(vm *vm, receiver, val Value, throw bool) {
 	propName := ic.name
 	if receiverObj, ok := asObject(receiver); ok {
+		var before *shape
+		b, plain := receiverObj.self.(*baseObject)
+		if enablePropertyAdds && plain {
+			before = b.shape
+		}
 		receiverObj.self.setOwnStr(propName, val, throw)
 		ic.recordStore(receiver)
+		if enablePropertyAdds && plain {
+			ic.recordAdd(b, before)
+		}
 	} else {
 		base := receiver.ToObject(vm.r)
 		base.setStr(propName, val, receiver, throw)
@@ -7628,7 +7643,7 @@ func (r *getPrivateRefId) exec(vm *vm) {
 }
 
 func (y *yieldMarker) exec(vm *vm) {
-	vm.pc = -vm.pc // this will terminate the run loop
+	vm.pc = -vm.pc      // this will terminate the run loop
 	vm.push(mkYield(y)) // marker so the caller knows it's a yield, not a return
 }
 

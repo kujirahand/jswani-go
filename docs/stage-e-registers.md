@@ -2,6 +2,9 @@
 
 [日本語](stage-e-registers-ja.md)
 
+For the production changes and execution/compilation measurement summary, see
+[Issue 91](issue91-optimizations.md).
+
 This is the first increment of Stage E, not a general register allocator for the
 whole VM. It extends the existing numeric expression path. The compiler plans a
 fixed window of activation-local scratch registers from the expression tree, then

@@ -193,6 +193,16 @@ const maxValueAssertions = 79
 func TestReprGuardValueAssertions(t *testing.T) {
 	total := 0
 	scanSources(t, func(file string, n int, line string) {
+		// These exact switches inspect instruction or object-implementation
+		// interfaces, never Value. Keep the representation cap unchanged and
+		// continue counting every other assertion, including in these files.
+		trimmed := strings.TrimSpace(line)
+		if file == "compiler_numeric_block.go" && (trimmed == "switch code[start].(type) {" || trimmed == "switch t := code[pc].(type) {" || trimmed == "switch l := t.inner.(type) {") {
+			return
+		}
+		if file == "vm_set_add.go" && trimmed == "switch t := p.self.(type) {" {
+			return
+		}
 		total += len(reValueAssert.FindAllString(line, -1))
 	})
 	if total > maxValueAssertions {

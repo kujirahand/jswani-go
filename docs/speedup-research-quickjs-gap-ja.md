@@ -2,6 +2,9 @@
 
 [English version](speedup-research-quickjs-gap.md)
 
+本体への実装と2026-12-14の計測結果の要約は
+[Issue 91](issue91-optimizations-ja.md)を参照してください。以下は過去の計測値です。
+
 `just bench` の合計で jswani は go-quickjs（v0.46.0、JIT なし）の約4倍遅い
 （9,814 ms vs 2,433 ms）。差は数値ループ系で最大（FannkuchRedux / Mandelbrot /
 NBody / NSieve で約8〜10倍）、文字列・正規表現系で最小（約2〜2.6倍）。

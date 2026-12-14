@@ -2,6 +2,9 @@
 
 [English](register-operand-load.md)
 
+本体への実装と計測結果の要約は
+[Issue 91](issue91-optimizations-ja.md)を参照してください。
+
 [Issue #91](https://github.com/kujirahand/jswani-go/issues/91) の追加検証。
 VM や命令列は変更せず、`regSrc.get` でオペランドの種別からオフセットを
 計算した後、フレーム上のスロット読み出しを共通化する。定数と省略された
