@@ -2,8 +2,8 @@
 
 [日本語](register-operand-load-ja.md)
 
-For the six-program isolated A/B follow-up on integrated main, see
-[Issue 91](issue91-followup.md).
+For the production changes and a summary of the measurements, see
+[Issue 91](issue91-optimizations.md).
 
 This follow-up to [#91](https://github.com/kujirahand/jswani-go/issues/91) keeps the
 existing VM and instruction stream. In `regSrc.get`, the operand kind determines

@@ -1,7 +1,0 @@
-goos: darwin
-goarch: arm64
-pkg: github.com/kujirahand/jswani-go/jswani
-cpu: Apple M4
-BenchmarkIssue91P0/Mandelbrot/Value   	       3	 292402958 ns/op	       0 B/op	       0 allocs/op
-BenchmarkIssue91P0/NSieve/Value       	       3	 225190111 ns/op	36459770 B/op	     291 allocs/op
-PASS

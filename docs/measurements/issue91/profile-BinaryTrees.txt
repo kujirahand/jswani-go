@@ -1,6 +1,0 @@
-goos: darwin
-goarch: arm64
-pkg: github.com/kujirahand/jswani-go/benchmarks/compare
-cpu: Apple M4
-BenchmarkBinaryTrees/jswani         	      10	 615437775 ns/op	172682622 B/op	 1349060 allocs/op
-PASS

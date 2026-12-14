@@ -2,8 +2,8 @@
 
 [English](stage-e-registers.md)
 
-統合後のmainでの19本の実行・コンパイルの追試は
-[Issue 91](issue91-followup-ja.md)を参照してください。
+本体への実装と実行・コンパイル計測の要約は
+[Issue 91](issue91-optimizations-ja.md)を参照してください。
 
 段階Eの最初の実装です。VM全体をレジスタ方式にするのではなく、既存の数値式の
 コンパイル経路を拡張しました。式の木から関数呼び出しごとに必要な一時レジスタの

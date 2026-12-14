@@ -1,3 +1,0 @@
-benchmark,off_ms,on_ms,paired_percent,faster_pairs,off_bytes,on_bytes,off_allocs,on_allocs
-BenchmarkBinaryTrees/jswani,623.119722,541.659167,-12.439167844265997,5,172680864,172680624,1349080,1349073
-BenchmarkObjectAccess/jswani,465.049764,456.311264,0.020999314953407122,2,141911360,141911045,975475,975469

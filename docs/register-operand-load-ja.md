@@ -2,8 +2,8 @@
 
 [English](register-operand-load.md)
 
-統合後のmainでの6本の単独A/B追試は
-[Issue 91](issue91-followup-ja.md)を参照してください。
+本体への実装と計測結果の要約は
+[Issue 91](issue91-optimizations-ja.md)を参照してください。
 
 [Issue #91](https://github.com/kujirahand/jswani-go/issues/91) の追加検証。
 VM や命令列は変更せず、`regSrc.get` でオペランドの種別からオフセットを

@@ -2,8 +2,8 @@
 
 [English version](speedup-research-quickjs-gap.md)
 
-2026-12-14のmain統合計測と手書きレジスタP0は
-[Issue 91の追試](issue91-followup-ja.md)を参照してください。以下は過去の計測値です。
+本体への実装と2026-12-14の計測結果の要約は
+[Issue 91](issue91-optimizations-ja.md)を参照してください。以下は過去の計測値です。
 
 `just bench` の合計で jswani は go-quickjs（v0.46.0、JIT なし）の約4倍遅い
 （9,814 ms vs 2,433 ms）。差は数値ループ系で最大（FannkuchRedux / Mandelbrot /

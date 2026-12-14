@@ -1,1 +1,0 @@
-ok  	github.com/kujirahand/jswani-go/jswani	1.334s

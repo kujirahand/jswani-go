@@ -2,8 +2,8 @@
 
 [日本語版](speedup-research-quickjs-gap-ja.md)
 
-For the integrated main measurements and handwritten register P0 from 2026-12-14,
-see the [Issue 91 follow-up](issue91-followup.md). The figures below are historical.
+For the production changes and the 2026-12-14 measurement summary, see
+[Issue 91](issue91-optimizations.md). The figures below are historical.
 
 In the `just bench` total, jswani is about 4x slower than go-quickjs (v0.46.0,
 JIT off): 9,814 ms vs 2,433 ms. The gap is largest on numeric loops
