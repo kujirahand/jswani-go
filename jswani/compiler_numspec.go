@@ -33,6 +33,15 @@ func (t *_nConstSkip) exec(vm *vm) {
 
 func specialiseNumeric(code []instruction) {
 	for i, ins := range code {
+		if c, ok := ins.(captureNum); ok {
+			code[i] = directCapture(c)
+			if local, ok := code[i].(captureLocal); ok {
+				if op := followingBinary(code, i, c.tmp); op != 0 {
+					code[i] = captureBinary{local, op}
+				}
+			}
+			continue
+		}
 		if o, ok := ins.(_nOp3); ok {
 			if s := specialiseNOp3(o); s != nil {
 				code[i] = s
@@ -47,8 +56,81 @@ func specialiseNumeric(code []instruction) {
 		}
 		if l, ok := ins.(loadVal); ok && i+1 < len(code) && isIntOrFloat(l.v) {
 			if tn, ok := code[i+1].(_toNum); ok {
-				code[i] = &_nConstSkip{v: numericTmp(l.v), idx: tn.idx}
+				k := _nConstSkip{v: numericTmp(l.v), idx: tn.idx}
+				if op := followingBinary(code, i, tn.idx); op != 0 {
+					code[i] = &constBinary{k, op}
+				} else {
+					code[i] = &k
+				}
 			}
 		}
+	}
+}
+
+// Resolve the final binding after numeric blocks have consumed their inputs.
+// Keep the original _toNum at pc+1 for independent branch targets.
+type captureLocal struct {
+	ref localSlotRef
+	tmp uint32
+}
+
+func (c captureLocal) exec(vm *vm) {
+	if v, ok := loadLocalSlot(vm, c.ref); ok {
+		vm.pc++
+		vm.setFusedTmp(c.tmp, numericTmp(v))
+	}
+}
+
+func directCapture(c captureNum) instruction {
+	var ref localSlotRef
+	if l, ok := c.inner.(loadStack); ok {
+		ref = localSlotRef{int32(l), localStack}
+	} else if l, ok := c.inner.(loadStackLex); ok {
+		ref = localSlotRef{int32(l), localStackLex}
+	} else if l, ok := c.inner.(loadStack1); ok {
+		ref = localSlotRef{int32(l), localStack1}
+	} else if l, ok := c.inner.(loadStack1Lex); ok {
+		ref = localSlotRef{int32(l), localStack1Lex}
+	} else if l, ok := c.inner.(loadStash); ok {
+		ref = localSlotRef{int32(l), localStash}
+	} else if l, ok := c.inner.(loadStashLex); ok {
+		ref = localSlotRef{int32(l), localStashLex}
+	} else {
+		return c
+	}
+	return captureLocal{ref, c.tmp}
+}
+
+// A right operand followed immediately by the arithmetic consuming it.
+// Write the temporary even on the fast path to preserve the full VM state.
+func followingBinary(code []instruction, i int, tmp uint32) byte {
+	if i+2 < len(code) && tmp > 0 {
+		if op, idx, ok := binOpOf(code[i+2]); ok && idx == tmp-1 {
+			return op
+		}
+	}
+	return 0
+}
+
+type constBinary struct {
+	k  _nConstSkip
+	op byte
+}
+
+func (c *constBinary) exec(vm *vm) {
+	c.k.exec(vm)
+	vm.numericBinary(c.k.idx-1, c.op)
+}
+
+type captureBinary struct {
+	src captureLocal
+	op  byte
+}
+
+func (c captureBinary) exec(vm *vm) {
+	if v, ok := loadLocalSlot(vm, c.src.ref); ok {
+		vm.pc++
+		vm.setFusedTmp(c.src.tmp, numericTmp(v))
+		vm.numericBinary(c.src.tmp-1, c.op)
 	}
 }

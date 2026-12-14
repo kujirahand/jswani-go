@@ -249,3 +249,55 @@ func TestPromiseResolvingFunctionsSettleOnce(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+func TestInternalPromiseCapability(t *testing.T) {
+	r := New()
+	c := r.newPromiseCapability(r.getPromise())
+	if c.resolveObj != nil || c.rejectObj != nil {
+		t.Fatal("internal resolving functions escaped")
+	}
+	if err := r.Set("reenter", func() { c.reject(valInt(99)) }); err != nil {
+		t.Fatal(err)
+	}
+	obj, err := r.RunString(`({get then(){reenter();return undefined}})`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.resolve(obj)
+	c.reject(valInt(100))
+	p := c.promise.self.(*Promise)
+	if p.State() != PromiseStateFulfilled || !p.Result().SameAs(obj) {
+		t.Fatal("reentrant rejection won")
+	}
+
+	_, err = r.RunString(`
+        var events=[];
+        var pair=Promise.withResolvers();
+        pair.promise.then(x=>events.push(x));
+        pair.resolve(1);pair.reject(2);
+        Promise.resolve({get then(){throw 3}}).catch(x=>events.push(x));
+        var cyclic=Promise.resolve().then(()=>cyclic);
+        cyclic.catch(e=>events.push(e instanceof TypeError));
+        Promise.resolve({then(ok,bad){ok(4);bad(5)}}).then(x=>events.push(x));
+        var out;
+        Promise.resolve().then(()=>{}).then(()=>{out=events.join(",")});
+    `)
+	if err != nil || r.Get("out").String() != "1,3,true,4" {
+		t.Fatalf("%v, %v", r.Get("out"), err)
+	}
+}
+
+func TestInternalPromiseEmptyArgument(t *testing.T) {
+	r := New()
+	for _, reject := range []bool{false, true} {
+		c := r.newPromiseCapability(r.getPromise())
+		if reject {
+			c.reject(Value{})
+		} else {
+			c.resolve(Value{})
+		}
+		if !isUndefinedValue(c.promise.self.(*Promise).Result()) {
+			t.Fatal("empty argument must become undefined")
+		}
+	}
+}

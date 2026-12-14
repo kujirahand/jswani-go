@@ -810,6 +810,18 @@ func (r *Runtime) arrayproto_some(call FunctionCall) Value {
 	return valueFalse
 }
 
+// Callback code may resize the array, install accessors or switch to
+// sparse storage. Recheck the receiver and slot on every iteration.
+func iterationValue(o *Object, idx valueInt) Value {
+	if arr, ok := o.self.(*arrayObject); ok && uint64(idx) < uint64(len(arr.values)) {
+		v := arr.values[idx]
+		if _, prop := asProp(v); !prop && !isEmptyValue(v) {
+			return v
+		}
+	}
+	return o.self.getIdx(idx, Value{})
+}
+
 func (r *Runtime) arrayproto_forEach(call FunctionCall) Value {
 	o := call.This.ToObject(r)
 	length := toLength(o.self.getStr("length", Value{}))
@@ -820,7 +832,7 @@ func (r *Runtime) arrayproto_forEach(call FunctionCall) Value {
 	}
 	for k := int64(0); k < length; k++ {
 		idx := valueInt(k)
-		if val := o.self.getIdx(idx, Value{}); !isEmptyValue(val) {
+		if val := iterationValue(o, idx); !isEmptyValue(val) {
 			fc.Arguments[0] = val
 			fc.Arguments[1] = valInt(int64(idx))
 			callbackFn(fc)
@@ -843,7 +855,7 @@ func (r *Runtime) arrayproto_map(call FunctionCall) Value {
 			values := make([]Value, length)
 			for k := int64(0); k < length; k++ {
 				idx := valueInt(k)
-				if val := o.self.getIdx(idx, Value{}); !isEmptyValue(val) {
+				if val := iterationValue(o, idx); !isEmptyValue(val) {
 					fc.Arguments[0] = val
 					fc.Arguments[1] = valInt(int64(idx))
 					values[k] = callbackFn(fc)
@@ -855,7 +867,7 @@ func (r *Runtime) arrayproto_map(call FunctionCall) Value {
 	}
 	for k := int64(0); k < length; k++ {
 		idx := valueInt(k)
-		if val := o.self.getIdx(idx, Value{}); !isEmptyValue(val) {
+		if val := iterationValue(o, idx); !isEmptyValue(val) {
 			fc.Arguments[0] = val
 			fc.Arguments[1] = valInt(int64(idx))
 			createDataPropertyOrThrow(a, valInt(int64(idx)), callbackFn(fc))
@@ -879,7 +891,7 @@ func (r *Runtime) arrayproto_filter(call FunctionCall) Value {
 				var values []Value
 				for k := int64(0); k < length; k++ {
 					idx := valueInt(k)
-					if val := o.self.getIdx(idx, Value{}); !isEmptyValue(val) {
+					if val := iterationValue(o, idx); !isEmptyValue(val) {
 						fc.Arguments[0] = val
 						fc.Arguments[1] = valInt(int64(idx))
 						if callbackFn(fc).ToBoolean() {
@@ -895,7 +907,7 @@ func (r *Runtime) arrayproto_filter(call FunctionCall) Value {
 		to := int64(0)
 		for k := int64(0); k < length; k++ {
 			idx := valueInt(k)
-			if val := o.self.getIdx(idx, Value{}); !isEmptyValue(val) {
+			if val := iterationValue(o, idx); !isEmptyValue(val) {
 				fc.Arguments[0] = val
 				fc.Arguments[1] = valInt(int64(idx))
 				if callbackFn(fc).ToBoolean() {
@@ -928,7 +940,7 @@ func (r *Runtime) arrayproto_reduce(call FunctionCall) Value {
 		} else {
 			for ; k < length; k++ {
 				idx := valueInt(k)
-				if val := o.self.getIdx(idx, Value{}); !isEmptyValue(val) {
+				if val := iterationValue(o, idx); !isEmptyValue(val) {
 					fc.Arguments[0] = val
 					break
 				}
@@ -942,7 +954,7 @@ func (r *Runtime) arrayproto_reduce(call FunctionCall) Value {
 
 		for ; k < length; k++ {
 			idx := valueInt(k)
-			if val := o.self.getIdx(idx, Value{}); !isEmptyValue(val) {
+			if val := iterationValue(o, idx); !isEmptyValue(val) {
 				fc.Arguments[1] = val
 				fc.Arguments[2] = valInt(int64(idx))
 				fc.Arguments[0] = callbackFn(fc)

@@ -577,6 +577,7 @@ func (p *Program) fuseRegOps() {
 	threadLoopEnds(code)
 	p.fuseSetElemLocalK()
 	p.fuseLoadStackPair()
+	p.fuseStackConsumers()
 }
 
 func fuseRegAt(code []instruction, i int) int {
