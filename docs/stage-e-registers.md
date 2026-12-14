@@ -2,6 +2,8 @@
 
 [日本語](stage-e-registers-ja.md)
 
+[Numeric block interaction and default decision (#119)](stage-e-blocks-119.md)
+
 For the production changes and execution/compilation measurement summary, see
 [Issue 91](issue91-optimizations.md).
 
