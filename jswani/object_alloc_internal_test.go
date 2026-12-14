@@ -80,7 +80,7 @@ func TestPlainObjectOverflowDeleteAndDemote(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if o.dict() || o.overflow == nil || len(o.overflow.slots) != 2 {
+	if o.dict() || o.val.aux.overflow == nil || len(o.val.aux.overflow.slots) != 2 {
 		t.Fatal("fourth and fifth property should use shape overflow")
 	}
 	for _, key := range []string{"e", "d", "c"} {
@@ -89,7 +89,7 @@ func TestPlainObjectOverflowDeleteAndDemote(t *testing.T) {
 		}
 	}
 	if o.dict() || o.slotCount() != 2 ||
-		!isEmptyValue(o.overflow.slots[0]) || !isEmptyValue(o.overflow.slots[1]) {
+		!isEmptyValue(o.val.aux.overflow.slots[0]) || !isEmptyValue(o.val.aux.overflow.slots[1]) {
 		t.Fatal("last-property deletes should clear slots across the inline boundary")
 	}
 	for i, key := range []string{"c", "d", "e"} {
@@ -100,7 +100,7 @@ func TestPlainObjectOverflowDeleteAndDemote(t *testing.T) {
 	if err := o.val.Delete("b"); err != nil {
 		t.Fatal(err)
 	}
-	if !o.dict() || o.overflow != nil || o.slotCount() != 0 {
+	if !o.dict() || o.val.aux.overflow != nil || o.slotCount() != 0 {
 		t.Fatal("dictionary conversion should drop the shape and its overflow")
 	}
 	keys := o.val.Keys()
@@ -129,7 +129,7 @@ func TestPlainObjectDictionaryMode(t *testing.T) {
 	if !o.dict() {
 		t.Fatal("object should be in dictionary mode")
 	}
-	if o.slotCount() != 0 || o.overflow != nil {
+	if o.slotCount() != 0 || o.val.aux.overflow != nil {
 		t.Fatal("shape slots must be empty in dictionary mode")
 	}
 	if err := o.val.Set("d", 3); err != nil {
@@ -152,13 +152,13 @@ func TestPlainObjectDictionaryMode(t *testing.T) {
 func TestPlainObjectSymbolsAndPrivateElements(t *testing.T) {
 	r := New()
 	o := r.newBaseObject(r.global.ObjectPrototype, classObject)
-	if o.extra != nil {
+	if o.extra() != nil {
 		t.Fatal("extra must be allocated lazily")
 	}
 	if err := o.val.Set("x", 1); err != nil {
 		t.Fatal(err)
 	}
-	if o.extra != nil {
+	if o.extra() != nil {
 		t.Fatal("string properties in shape mode must not allocate extra")
 	}
 
@@ -166,7 +166,7 @@ func TestPlainObjectSymbolsAndPrivateElements(t *testing.T) {
 	if err := o.val.SetSymbol(sym, 42); err != nil {
 		t.Fatal(err)
 	}
-	if o.extra == nil || o.dict() {
+	if o.extra() == nil || o.dict() {
 		t.Fatal("a symbol property needs extra but keeps shape mode")
 	}
 	if got := o.val.GetSymbol(sym).ToInteger(); got != 42 {
@@ -322,4 +322,103 @@ func TestArraySparseToStandardMigration(t *testing.T) {
 	if got := o.Get("length").ToInteger(); got != 10291 {
 		t.Fatalf("length = %d, want 10291", got)
 	}
+}
+
+func TestObjectAuxTransitions(t *testing.T) {
+	testScript(`
+ const sym = Symbol(), wm = new WeakMap();
+ for (const first of ["weak", "overflow", "symbol"]) {
+   const o = {a:1,b:2,c:3};
+   if (first === "weak") wm.set(o, 42);
+   if (first === "symbol") o[sym] = 99;
+   o.d = 4; o.e = 5; o.f = 6; o.g = 7;
+   if (first !== "weak") wm.set(o, 42);
+   if (first !== "symbol") o[sym] = 99;
+   Object.setPrototypeOf(o, {x:8});
+   delete o.b;
+   o.b = 9;
+   if (o.x !== 8 || o.d !== 4 || o.g !== 7 || o[sym] !== 99 ||
+       wm.get(o) !== 42 || Object.keys(o).join() !== "a,c,d,e,f,g,b")
+     throw Error(first);
+ }
+ const arr = [];
+ wm.set(arr, 123);
+ arr.x=1; arr.y=2; arr.z=3; arr.w=4;
+ arr[100000]=5;
+ delete arr.y;
+ wm.get(arr)===123 && arr.w===4 && arr[100000]===5;
+ `, valueTrue, t)
+}
+
+func TestObjectAuxRelease(t *testing.T) {
+	r := New()
+	for _, count := range []int{4, 7} {
+		o := r.newBaseObject(r.global.ObjectPrototype, classObject)
+		for _, name := range []string{"a", "b", "c", "d", "e", "f", "g"}[:count] {
+			if err := o.val.Set(name, r.NewObject()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		overflow := o.val.aux.overflow
+		if count == 7 && !overflow.inl[0].IsZero() {
+			t.Fatal("spill retained a stale reference")
+		}
+		o.toDict()
+		if overflow.slots != nil || !overflow.inl[0].IsZero() {
+			t.Fatal("dictionary retained stale storage")
+		}
+		if !o.val.Get("d").ToBoolean() {
+			t.Fatal("lost property on dictionary conversion")
+		}
+	}
+}
+
+func TestObjectAuxDictionaryAfterArrayMigration(t *testing.T) {
+	testScript(`
+ const a=[0]; a.a=1; a.b=2; a.c=3; a.d=4; a.e=5;
+ const seen=[];
+ for(const name in a){
+   seen.push(name);
+   if(name==="a"){
+     a[100000]=6;
+     delete a.d;
+   }
+ }
+ seen.join(",")==="0,a,b,c,e" && a.e===5 && !("d" in a);
+ `, valueTrue, t)
+}
+
+func TestObjectAuxDictionaryCache(t *testing.T) {
+	testScript(`
+ const proto={x:1};
+ function read(o){return o.x}
+ function write(o){o.x=3}
+ for(let i=0;i<20;i++){
+   const o=Object.create(proto);
+   if(read(o)!==1)throw Error("prototype");
+   write(o);
+ }
+ const o=Object.create(proto);
+ o.a=1;o.x=2;delete o.a;
+ if(read(o)!==2)throw Error("dictionary shadow");
+ write(o);
+ o.x===3 && Object.keys(o).join()==="x";
+ `, valueTrue, t)
+}
+
+func TestObjectAuxEnumerationHint(t *testing.T) {
+	testScript(`
+ function make(){
+   const obj={get a(){delete this.b; this.c=3;return 1},b:2};
+   Object.defineProperty(obj,"hidden",{value:4});
+   return obj;
+ }
+ const values=Object.values(make());
+ const entries=Object.entries(make());
+ values.push(5);
+ const big={};
+ for(let i=0;i<1100;i++)big["p"+i]=i;
+ values.join()==="1,5" && JSON.stringify(entries)==='[["a",1]]' &&
+ Object.entries(big).length===1100 && Object.values(big)[1099]===1099;
+ `, valueTrue, t)
 }

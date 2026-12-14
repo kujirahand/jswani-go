@@ -99,10 +99,15 @@ type Object struct {
 	self    objectImpl
 	runtime *Runtime
 
-	// As Go does not have ephemerons, the only way to ensure the correct WeakMap semantics is to make the
-	// value reachable only through the key. This unfortunately bumps the size of Object from 24 to 32 bytes,
-	// but I could not find a better alternative.
+	// Keep optional state on the stable identity across array migrations.
+	aux *objectAux
+}
+
+type objectAux struct {
+	// The weak-map value must remain reachable through its key.
 	weakMapRefs *weakMapRefs
+	extra       *objectExtra
+	overflow    *shapeOverflow
 }
 
 type iterNextFunc func() (propIterItem, iterNextFunc)
@@ -283,6 +288,8 @@ type objectImpl interface {
 type baseObject struct {
 	class      objectClass
 	extensible bool
+	// Plain-object caches read this flag without following aux.
+	dictionary bool
 	val        *Object
 	prototype  *Object
 
@@ -296,12 +303,7 @@ type baseObject struct {
 	shape *shape
 
 	// The first three slots live directly in the object; larger shapes use overflow.
-	inl      [3]Value
-	overflow *shapeOverflow
-
-	// extra holds the rarely used state. It is allocated lazily (see ensureExtra) and may exist in shape mode
-	// (for symbol properties and private elements).
-	extra *objectExtra
+	inl [3]Value
 }
 
 // shapeOverflow is independently allocated at the fourth slot. The next three
@@ -382,22 +384,28 @@ func (f ConstructorCall) Argument(idx int) Value {
 
 func (o *baseObject) init() {
 	o.clearShapeSlots()
-	if o.extra != nil {
-		o.extra.values = nil
+	if x := o.extra(); x != nil {
+		x.values = nil
+		o.dictionary = false
 	}
 }
 
 // dict reports whether the object is in dictionary mode.
 func (o *baseObject) dict() bool {
-	return o.extra != nil && o.extra.values != nil
+	// Array iterators may still refer to a pre-migration copy.
+	if o.class == classArray {
+		x := o.extra()
+		return x != nil && x.values != nil
+	}
+	return o.dictionary
 }
 
 // symVals returns the symbol-keyed properties, or nil if there are none.
 func (o *baseObject) symVals() *orderedMap {
-	if o.extra == nil {
-		return nil
+	if x := o.extra(); x != nil {
+		return x.symValues
 	}
-	return o.extra.symValues
+	return nil
 }
 
 // ensureSymVals returns the symbol-keyed properties, creating them if necessary.
@@ -412,18 +420,32 @@ func (o *baseObject) ensureSymVals() *orderedMap {
 // idxProps returns the number of array-index property names at the front of the property order. It is only
 // meaningful after ensurePropOrder or fixPropOrder, and is always 0 in shape mode (which never holds index names).
 func (o *baseObject) idxProps() int {
-	if o.extra == nil {
-		return 0
+	if x := o.extra(); x != nil {
+		return x.idxPropCount
 	}
-	return o.extra.idxPropCount
+	return 0
 }
 
-// ensureExtra returns the extra state, allocating it if necessary.
-func (o *baseObject) ensureExtra() *objectExtra {
-	if o.extra == nil {
-		o.extra = &objectExtra{}
+// Reading optional property state must not allocate.
+func (o *baseObject) extra() *objectExtra {
+	if o.val.aux == nil {
+		return nil
 	}
-	return o.extra
+	return o.val.aux.extra
+}
+
+func (o *baseObject) ensureExtra() *objectExtra {
+	if o.val.aux == nil {
+		p := new(struct {
+			objectAux
+			data objectExtra
+		})
+		p.extra = &p.data
+		o.val.aux = &p.objectAux
+	} else if o.val.aux.extra == nil {
+		o.val.aux.extra = new(objectExtra)
+	}
+	return o.val.aux.extra
 }
 
 // slotCount is determined by the shape, including for objects with overflow.
@@ -440,7 +462,7 @@ func (o *baseObject) shapeSlot(i int) *Value {
 	if uint(i) < uint(len(o.inl)) {
 		return &o.inl[i]
 	}
-	return &o.overflow.slots[i-len(o.inl)]
+	return &o.val.aux.overflow.slots[i-len(o.inl)]
 }
 
 func (o *baseObject) clearShapeSlots() {
@@ -448,7 +470,12 @@ func (o *baseObject) clearShapeSlots() {
 		clear(o.inl[:])
 	}
 	o.shape = nil
-	o.overflow = nil
+	if aux := o.val.aux; aux != nil && aux.overflow != nil {
+		// Co-allocated storage remains reachable through aux after demotion.
+		clear(aux.overflow.inl[:])
+		aux.overflow.slots = nil
+		aux.overflow = nil
+	}
 }
 
 // initDict puts the object in dictionary mode from the start (used by template-based objects, whose property
@@ -456,6 +483,7 @@ func (o *baseObject) clearShapeSlots() {
 func (o *baseObject) initDict() {
 	o.clearShapeSlots()
 	o.ensureExtra().values = make(map[unistring.String]Value)
+	o.dictionary = true
 }
 
 // The own* methods below (together with _delete, _put and the property order helpers) are the only
@@ -483,6 +511,7 @@ func (o *baseObject) toDict() {
 	}
 	x := o.ensureExtra()
 	x.values = values
+	o.dictionary = true
 	x.propNames = names
 	x.lastSortedPropLen, x.idxPropCount = 0, 0
 	o.clearShapeSlots()
@@ -492,7 +521,7 @@ func (o *baseObject) toDict() {
 // holding nil (a "white hole" left by a deleted template property).
 func (o *baseObject) ownGet(name unistring.String) (v Value, exists bool) {
 	if o.dict() {
-		v, exists = o.extra.values[name]
+		v, exists = o.extra().values[name]
 		return
 	}
 	if i := o.shape.lookup(name); i >= 0 {
@@ -504,7 +533,7 @@ func (o *baseObject) ownGet(name unistring.String) (v Value, exists bool) {
 // ownProp returns the raw own string-keyed slot, or nil if there is none.
 func (o *baseObject) ownProp(name unistring.String) Value {
 	if o.dict() {
-		return o.extra.values[name]
+		return o.extra().values[name]
 	}
 	if i := o.shape.lookup(name); i >= 0 {
 		return *o.shapeSlot(i)
@@ -522,7 +551,7 @@ func (o *baseObject) ownSet(name unistring.String, v Value) {
 		}
 		o.toDict()
 	}
-	o.extra.values[name] = v
+	o.extra().values[name] = v
 }
 
 // ownAdd stores v in the slot of name and appends name to the property order. The property must not exist.
@@ -533,7 +562,7 @@ func (o *baseObject) ownAdd(name unistring.String, v Value) {
 		}
 		o.toDict()
 	}
-	x := o.extra
+	x := o.extra()
 	x.values[name] = v
 	names := copyNamesIfNeeded(x.propNames, 1)
 	x.propNames = append(names, name)
@@ -556,17 +585,29 @@ func (o *baseObject) addSlot(name unistring.String, v Value) bool {
 	if uint(n) < uint(len(o.inl)) {
 		o.inl[n] = v
 	} else {
-		if o.overflow == nil {
-			overflow := new(shapeOverflow)
-			overflow.slots = overflow.inl[:0]
-			o.overflow = overflow
+		if o.val.aux == nil {
+			p := new(struct {
+				objectAux
+				data shapeOverflow
+			})
+			p.overflow = &p.data
+			o.val.aux = &p.objectAux
+		} else if o.val.aux.overflow == nil {
+			o.val.aux.overflow = new(shapeOverflow)
 		}
-		overflow := o.overflow
+		overflow := o.val.aux.overflow
+		if overflow.slots == nil {
+			overflow.slots = overflow.inl[:0]
+		}
 		i := n - len(o.inl)
 		if i < len(overflow.slots) {
 			overflow.slots[i] = v
 		} else {
 			overflow.slots = append(overflow.slots, v)
+			if i == len(overflow.inl) {
+				// The backing slice has moved away from the embedded slots.
+				clear(overflow.inl[:])
+			}
 		}
 	}
 	o.shape = next
@@ -577,7 +618,7 @@ func (o *baseObject) addSlot(name unistring.String, v Value) bool {
 // The result must not be modified.
 func (o *baseObject) ownNames() []unistring.String {
 	if o.dict() {
-		return o.extra.propNames
+		return o.extra().propNames
 	}
 	if o.shape == nil {
 		return nil
@@ -588,7 +629,7 @@ func (o *baseObject) ownNames() []unistring.String {
 // ownNameAt returns the name at position i of the property order.
 func (o *baseObject) ownNameAt(i int) unistring.String {
 	if o.dict() {
-		return o.extra.propNames[i]
+		return o.extra().propNames[i]
 	}
 	return o.shape.names[i]
 }
@@ -597,8 +638,8 @@ func (o *baseObject) ownNameAt(i int) unistring.String {
 // In shape mode they are immutable (len == cap), so nothing has to be done.
 func (o *baseObject) ownNamesForIter() []unistring.String {
 	if o.dict() {
-		o.extra.propNames = prepareNamesForCopy(o.extra.propNames)
-		return o.extra.propNames
+		o.extra().propNames = prepareNamesForCopy(o.extra().propNames)
+		return o.extra().propNames
 	}
 	return o.ownNames()
 }
@@ -606,15 +647,15 @@ func (o *baseObject) ownNamesForIter() []unistring.String {
 // ownInitNames sets the property order to a copy of names unless it has already been initialised.
 func (o *baseObject) ownInitNames(names []unistring.String) {
 	o.toDict()
-	if o.extra.propNames == nil {
-		o.extra.propNames = append(([]unistring.String)(nil), names...)
+	if o.extra().propNames == nil {
+		o.extra().propNames = append(([]unistring.String)(nil), names...)
 	}
 }
 
 // ownMoveLastToFront makes the most recently added property name the first one.
 func (o *baseObject) ownMoveLastToFront() {
 	o.toDict()
-	x := o.extra
+	x := o.extra()
 	if n := len(x.propNames); n > 1 {
 		last := x.propNames[n-1]
 		copy(x.propNames[1:], x.propNames)
@@ -816,7 +857,7 @@ func (o *baseObject) _delete(name unistring.String) {
 		}
 		o.toDict()
 	}
-	x := o.extra
+	x := o.extra()
 	delete(x.values, name)
 	for i, n := range x.propNames {
 		if n == name {
@@ -1245,8 +1286,8 @@ func (o *baseObject) _putSym(s *Symbol, prop Value) {
 
 func (o *baseObject) getPrivateEnv(typ *privateEnvType, create bool) *privateElements {
 	var env *privateElements
-	if o.extra != nil {
-		env = o.extra.privateElements[typ]
+	if x := o.extra(); x != nil {
+		env = x.privateElements[typ]
 	}
 	if env != nil && create {
 		panic(o.val.runtime.NewTypeError("Private fields for the class have already been set"))
@@ -1781,7 +1822,7 @@ func (o *baseObject) equal(objectImpl) bool {
 
 // hopefully this gets inlined
 func (o *baseObject) ensurePropOrder() {
-	if x := o.extra; x != nil && x.lastSortedPropLen < len(x.propNames) {
+	if x := o.extra(); x != nil && x.lastSortedPropLen < len(x.propNames) {
 		o.fixPropOrder()
 	}
 }
@@ -1794,7 +1835,7 @@ func (o *baseObject) ensurePropOrder() {
 // property type checks when adding (and potentially looking up) properties would be unreasonable.
 // Instead, we keep insertion order and only change it when (if) the properties get enumerated.
 func (o *baseObject) fixPropOrder() {
-	x := o.extra
+	x := o.extra()
 	if x == nil {
 		// shape mode without extra state: names never include array indices
 		return
@@ -2114,10 +2155,16 @@ func (o *Object) defineOwnProperty(n Value, desc PropertyDescriptor, throw bool)
 }
 
 func (o *Object) getWeakMapRefs(create bool) *weakMapRefs {
-	if o.weakMapRefs == nil && create {
-		o.weakMapRefs = newWeakMapRefs()
+	if o.aux == nil {
+		if !create {
+			return nil
+		}
+		o.aux = new(objectAux)
 	}
-	return o.weakMapRefs
+	if o.aux.weakMapRefs == nil && create {
+		o.aux.weakMapRefs = newWeakMapRefs()
+	}
+	return o.aux.weakMapRefs
 }
 
 func (o *guardedObject) guard(props ...unistring.String) {

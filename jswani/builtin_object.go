@@ -383,10 +383,21 @@ func (r *Runtime) object_keys(call FunctionCall) Value {
 	return valObj(r.newArrayValues(obj.self.stringKeys(false, nil)))
 }
 
+// Reserve a bounded hint for plain objects without invoking JS. Enumeration
+// still handles non-enumerable properties and getters that change the keys.
+func enumerableResultBuffer(obj *Object) []Value {
+	if o, ok := obj.self.(*baseObject); ok {
+		if n := len(o.ownNames()); n > 0 {
+			return make([]Value, 0, min(n, 1024))
+		}
+	}
+	return nil
+}
+
 func (r *Runtime) object_entries(call FunctionCall) Value {
 	obj := call.Argument(0).ToObject(r)
 
-	var values []Value
+	values := enumerableResultBuffer(obj)
 
 	for item, next := iterateEnumerableStringProperties(obj)(); next != nil; item, next = next() {
 		values = append(values, valObj(r.newArrayValues([]Value{item.name, item.value})))
@@ -398,7 +409,7 @@ func (r *Runtime) object_entries(call FunctionCall) Value {
 func (r *Runtime) object_values(call FunctionCall) Value {
 	obj := call.Argument(0).ToObject(r)
 
-	var values []Value
+	values := enumerableResultBuffer(obj)
 
 	for item, next := iterateEnumerableStringProperties(obj)(); next != nil; item, next = next() {
 		values = append(values, item.value)
