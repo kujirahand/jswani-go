@@ -35,7 +35,13 @@ type numericBlockOp struct {
 	dst, left, right uint8
 }
 
+type blockWrite struct {
+	slot uint32
+	reg  uint8
+}
+
 type numericBlock struct {
+	writes        []blockWrite
 	inputs        []numericBlockInput
 	ops           []numericBlockOp
 	first         instruction
@@ -55,9 +61,28 @@ func (p *Program) fuseNumericBlocks() {
 	if !enableNumericBlocks || !enableNumericFusion {
 		return
 	}
+	var head *numericBlock
+	end := -1
 	for i := 0; i < len(p.code); i++ {
+		if i == end && head.finish == blockStoreSlot {
+			if c, ok := p.code[i].(copyNumSlot); ok && !c.push && len(head.writes) < numericBlockRegisters {
+				if reg, found := head.writtenSlot(int(c.src)); found {
+					head.saveResult()
+					head.index, head.result = int(c.dst), reg
+					head.skip += 1 + c.skip
+					i += c.skip
+					end = i + 1
+					continue
+				}
+			}
+		}
 		if b := buildNumericBlock(p.code, i); b != nil {
+			// Keep every interior entry intact for branches and guard misses.
 			p.code[i] = b
+			if i != end || !head.appendBlock(b) {
+				head = b
+			}
+			end = i + b.skip + 1
 			i += b.skip
 		}
 	}
@@ -278,4 +303,59 @@ func buildNumericBlock(code []instruction, start int) *numericBlock {
 		regs[tmp] = r
 	}
 	return nil
+}
+
+// Only raw numeric slots can be forwarded without a boxing boundary.
+// Stack layouts may alias one another, so stack stores terminate a chain.
+func (b *numericBlock) writtenSlot(slot int) (uint8, bool) {
+	if b.index == slot {
+		return b.result, true
+	}
+	for i := len(b.writes) - 1; i >= 0; i-- {
+		if int(b.writes[i].slot) == slot {
+			return b.writes[i].reg, true
+		}
+	}
+	return 0, false
+}
+
+func (b *numericBlock) saveResult() {
+	b.writes = append(b.writes, blockWrite{uint32(b.index), b.result})
+}
+
+func (b *numericBlock) appendBlock(next *numericBlock) bool {
+	if b.finish != blockStoreSlot || len(b.writes) >= numericBlockRegisters || len(b.inputs)+len(b.ops)+len(next.inputs)+len(next.ops) > numericBlockRegisters {
+		return false
+	}
+	b.saveResult()
+	var remap [numericBlockRegisters]uint8
+	for _, in := range next.inputs {
+		old := in.reg
+		if in.kind == blockSlot {
+			if reg, ok := b.writtenSlot(in.index); ok {
+				remap[old] = reg
+				continue
+			}
+		}
+		in.reg = uint8(len(b.inputs) + len(b.ops))
+		for _, prev := range b.inputs {
+			if in.kind != blockConstant && prev.kind == in.kind && prev.index == in.index {
+				in.reg = prev.reg
+				break
+			}
+		}
+		remap[old] = in.reg
+		if int(in.reg) == len(b.inputs)+len(b.ops) {
+			b.inputs = append(b.inputs, in)
+		}
+	}
+	for _, op := range next.ops {
+		dst := uint8(len(b.inputs) + len(b.ops))
+		remap[op.dst] = dst
+		b.ops = append(b.ops, numericBlockOp{op.op, dst, remap[op.left], remap[op.right]})
+	}
+	b.result, b.right = remap[next.result], remap[next.right]
+	b.index, b.finish, b.compare, b.push = next.index, next.finish, next.compare, next.push
+	b.skip += 1 + next.skip
+	return true
 }
