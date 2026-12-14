@@ -70,7 +70,20 @@ func fuseAt(code []instruction, i int) int {
 		return skip
 	}
 
+	stageEFinish := func(o *stageEImmediate, j int) int {
+		o.skip = j - i
+		if s, ok := at(j + 1).(storeNumSlot); ok && s.tmp == o.dst {
+			o.store = int32(s.abs)
+			o.push = !s.pop
+			o.skip++
+		}
+		code[i] = o
+		return o.skip
+	}
 	switch first := code[i].(type) {
+	case *stageEImmediate:
+		return stageEFinish(first, i)
+
 	// Numeric capture fusion (Issue #5 candidate 2): a load or call
 	// directly followed by _toNum captures its result into the numeric
 	// tmp, absorbing the _toNum. The load is the last instruction of a
@@ -104,6 +117,10 @@ func fuseAt(code []instruction, i int) int {
 		}
 	case loadNumSlot:
 		t := first.tmp
+		if op, ok := at(i + 1).(*stageEImmediate); ok && op.src == t {
+			op.src, op.srcSlot = first.abs, true
+			return stageEFinish(op, i+1)
+		}
 		// Variable-to-variable copy fusion (Issue #5 candidate 4): a
 		// loadNumSlot directly followed by a storeNumSlot of the same
 		// tmp is the plain copy `dst = src` emitted by

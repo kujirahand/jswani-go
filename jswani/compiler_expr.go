@@ -3036,11 +3036,23 @@ func containsStringLiteral(e compiledExpr) bool {
 // numeric slots, and restored afterwards.
 func (c *compiler) emitNumericTree(e compiledExpr, idx uint32) {
 	savedDepth := c.fusedDepth
-	c.fusedDepth = int(idx) + numericSlotBound(e)
+	shape := stageEShape{}
+	if enableStageE {
+		shape = planStageE(e)
+	}
+	if shape.direct {
+		c.fusedDepth = int(idx) + shape.width
+	} else {
+		c.fusedDepth = int(idx) + numericSlotBound(e)
+	}
 	if c.fusedDepth > c.fusedDepthMax {
 		c.fusedDepthMax = c.fusedDepth
 	}
-	emitNumericRec(c, e, idx)
+	if shape.direct {
+		emitStageE(c, e, idx)
+	} else {
+		emitNumericRec(c, e, idx)
+	}
 	c.fusedDepth = savedDepth
 }
 
