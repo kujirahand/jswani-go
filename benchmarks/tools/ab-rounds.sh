@@ -33,7 +33,7 @@ trap 'rm -rf "$tmp"' EXIT
 (cd "$new_dir" && go test -c -o "$tmp/new.test" ./benchmarks)
 
 run_one() { # $1 = binary, $2 = out-file
-	GOMAXPROCS=1 "$1" -test.run '^$' -test.bench "$regex" -test.benchtime 1x -test.count 1 > "$2" 2>/dev/null
+	GOMAXPROCS=1 "$1" -test.run '^$' -test.bench "$regex" -test.benchtime 1x -test.count 1 > "$2"
 }
 
 # ns/op per benchmark from one run's output: "BenchmarkX-1  1  12345 ns/op"
@@ -45,31 +45,37 @@ bench_names() { # $1 = out-file
 	awk '$1 ~ /^Benchmark/ && $0 ~ /ns\/op/ { print $1 }' "$1" | sort -u
 }
 
-declare -A ratios
+export LC_ALL=C
+[[ $rounds =~ ^[1-9][0-9]*$ ]] || { echo "Expected positive rounds" >&2; exit 1; }
 for ((r = 0; r < rounds; r++)); do
 	if ((r % 2 == 0)); then order="base new"; else order="new base"; fi
 	for side in $order; do
 		run_one "$tmp/$side.test" "$tmp/$side.$r.out"
 	done
-	for name in $(bench_names "$tmp/base.$r.out"); do
+	bench_names "$tmp/base.$r.out" > "$tmp/names.$r"
+	bench_names "$tmp/new.$r.out" > "$tmp/new.names"
+	if [[ ! -s "$tmp/names.0" ]] || ! cmp -s "$tmp/names.0" "$tmp/names.$r" || ! cmp -s "$tmp/names.0" "$tmp/new.names"; then
+		echo "Empty or inconsistent benchmark selection" >&2
+		exit 1
+	fi
+	while IFS= read -r name; do
 		b=$(ns_of "$tmp/base.$r.out" "$name")
 		n=$(ns_of "$tmp/new.$r.out" "$name")
-		if [[ -n "$b" && -n "$n" && "$b" != 0 ]]; then
-			ratio=$(awk -v b="$b" -v n="$n" 'BEGIN { printf "%.4f", n / b }')
-			ratios[$name]="${ratios[$name]:-} $ratio"
-		fi
-	done
+		awk -v name="$name" -v b="$b" -v n="$n" 'BEGIN {
+			if (b+0 <= 0 || n+0 <= 0) exit 1
+			printf "%s %.17g\n", name, n / b
+		}' >> "$tmp/ratios"
+	done < "$tmp/names.0"
 	echo "round $((r + 1))/$rounds done" >&2
 done
 
 echo "# A/B rounds: base=$base_dir new=$new_dir regex=$regex rounds=$rounds"
 echo "# ratio = new/base per round; <1 means the new tree is faster"
-for name in "${!ratios[@]}"; do
-	read -ra vals <<< "${ratios[$name]}"
-	sorted=$(printf '%s\n' "${vals[@]}" | sort -n)
-	count=${#vals[@]}
-	median=$(echo "$sorted" | awk -v c="$count" 'NR == int((c + 1) / 2) { print }')
-	min=$(echo "$sorted" | head -1)
-	max=$(echo "$sorted" | tail -1)
-	printf '%-40s median %s  min %s  max %s  (n=%d)\n' "$name" "$median" "$min" "$max" "$count"
-done | sort
+while IFS= read -r name; do
+	awk -v name="$name" '$1 == name {print $2}' "$tmp/ratios" | sort -g | awk -v name="$name" '
+		{ v[NR] = $1 }
+		END {
+			m = (v[int((NR+1)/2)] + v[int((NR+2)/2)]) / 2
+			printf "%-40s median %.4f  min %.4f  max %.4f  (n=%d)\n", name, m, v[1], v[NR], NR
+		}'
+done < "$tmp/names.0"

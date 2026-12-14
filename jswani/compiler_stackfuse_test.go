@@ -168,12 +168,11 @@ func TestSetElemLocalKSemantics(t *testing.T) {
 		{"setter on prototype", `(function () {
 			var log = "";
 			var proto = {};
-			Object.defineProperty(proto, "p", { set: function (v) { log += "set" + v; } });
-			var a = Object.create(proto);
-			var arr = [a];
-			arr[0] = 1;
-			return log + ":" + arr.length;
-		})()`, ":1"},
+			Object.defineProperty(proto, "0", { set: function (v) { log += "set" + v; } });
+			var a = Object.create(proto), i = 0;
+			a[i] = 1;
+			return log;
+		})()`, "set1"},
 		{"index from loop var, value const", `(function () {
 			var a = new Array(4), s = "";
 			for (var i = 0; i < 4; i++) { a[i] = false; }
@@ -207,13 +206,13 @@ func TestSetElemLocalKStrictThrowParity(t *testing.T) {
 		var i = 0;
 		try { a[i] = true; return "no-throw"; } catch (e) { return e.name; }
 	})()`
-	on, _ := runStackFuseJS(t, src, "k", true)
+	on, failed := runStackFuseJS(t, src, "k", true)
 	off, _ := runStackFuseJS(t, src, "k", false)
 	if on != off {
 		t.Fatalf("fused = %q, unfused = %q", on, off)
 	}
-	if on == "no-throw" {
-		t.Fatal("expected a throw in strict mode")
+	if failed || on != "TypeError" {
+		t.Fatalf("expected a caught TypeError, got %q", on)
 	}
 }
 

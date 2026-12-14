@@ -36,6 +36,7 @@ numbers at best.
    the two directories, a benchmark regex and a round count (9 by
    default; ekuma uses 50–80 for final calls, fewer is fine for a first
    look as long as the spread is reported).
+   Use a positive round count. For even counts the median averages the two middle ratios. Empty or inconsistent benchmark selections fail the run.
 4. **Judge by the median of per-round ratios**, and report the min/max
    spread alongside. A median ratio inside the spread of a control run
    (the same tree passed as both sides, which measures the noise floor)
