@@ -2,6 +2,7 @@ package jswani
 
 import (
 	"hash/maphash"
+	"math"
 )
 
 type mapEntry struct {
@@ -9,11 +10,13 @@ type mapEntry struct {
 
 	iterPrev, iterNext *mapEntry
 	hNext              *mapEntry
+	hash               uint64
 }
 
 type orderedMap struct {
 	hash                *maphash.Hash
-	hashTable           map[uint64]*mapEntry
+	seed                maphash.Seed
+	hashTable           []*mapEntry
 	iterFirst, iterLast *mapEntry
 	size                int
 }
@@ -23,16 +26,39 @@ type orderedMapIter struct {
 	cur *mapEntry
 }
 
-func (m *orderedMap) insert(key, value Value, h uint64, hPrev *mapEntry) {
+// Dense integer keys occupy distinct buckets. Use the canonical hash bits
+// so integer and floating representations select the same bucket. Mix all
+// other hashes with a private seed to avoid clustering on low zero bits.
+func (m *orderedMap) bucket(h uint64, capacity int) int {
+	f := math.Float64frombits(h)
+	if i := int(f); uint(i) < uint(capacity) && float64(i) == f {
+		return i
+	}
+	return int(maphash.Comparable(m.seed, h)) & (capacity - 1)
+}
+
+// Rebuild only the bucket chains. Iterators keep stable entry addresses
+// and follow a separate insertion-order list, even across growth.
+func (m *orderedMap) grow() {
+	buckets := make([]*mapEntry, max(8, len(m.hashTable)*2))
+	for e := m.iterFirst; e != nil; e = e.iterNext {
+		i := m.bucket(e.hash, len(buckets))
+		e.hNext = buckets[i]
+		buckets[i] = e
+	}
+	m.hashTable = buckets
+}
+
+func (m *orderedMap) insert(key, value Value, h uint64) {
 	if isFloatZeroValue(key) {
 		key = intToValue(0)
 	}
-	entry := &mapEntry{key: key, value: value}
-	if hPrev == nil {
-		m.hashTable[h] = entry
-	} else {
-		hPrev.hNext = entry
+	if m.size == len(m.hashTable) {
+		m.grow()
 	}
+	i := m.bucket(h, len(m.hashTable))
+	entry := &mapEntry{key: key, value: value, hash: h, hNext: m.hashTable[i]}
+	m.hashTable[i] = entry
 	if m.iterLast != nil {
 		entry.iterPrev = m.iterLast
 		m.iterLast.iterNext = entry
@@ -48,17 +74,23 @@ func (m *orderedMap) lookup(key Value) (h uint64, entry, hPrev *mapEntry) {
 		key = intToValue(0)
 	}
 	h = key.hash(m.hash)
-	for entry = m.hashTable[h]; entry != nil && !entry.key.SameAs(key); hPrev, entry = entry, entry.hNext {
+	if len(m.hashTable) != 0 {
+		for entry = m.hashTable[m.bucket(h, len(m.hashTable))]; entry != nil; entry = entry.hNext {
+			if entry.hash == h && entry.key.SameAs(key) {
+				break
+			}
+			hPrev = entry
+		}
 	}
 	return
 }
 
 func (m *orderedMap) set(key, value Value) {
-	h, entry, hPrev := m.lookup(key)
+	h, entry, _ := m.lookup(key)
 	if entry != nil {
 		entry.value = value
 	} else {
-		m.insert(key, value, h, hPrev)
+		m.insert(key, value, h)
 	}
 }
 
@@ -72,11 +104,11 @@ func (m *orderedMap) get(key Value) Value {
 }
 
 func (m *orderedMap) getOrInsert(key, value Value) Value {
-	h, entry, hPrev := m.lookup(key)
+	h, entry, _ := m.lookup(key)
 	if entry != nil {
 		return entry.value
 	}
-	m.insert(key, value, h, hPrev)
+	m.insert(key, value, h)
 	return value
 }
 
@@ -100,15 +132,12 @@ func (m *orderedMap) remove(key Value) bool {
 
 		// remove from the hashTable
 		if hPrev == nil {
-			if entry.hNext == nil {
-				delete(m.hashTable, h)
-			} else {
-				m.hashTable[h] = entry.hNext
-			}
+			m.hashTable[m.bucket(h, len(m.hashTable))] = entry.hNext
 		} else {
 			hPrev.hNext = entry.hNext
 		}
 
+		entry.hNext = nil
 		m.size--
 		return true
 	}
@@ -155,8 +184,8 @@ func (iter *orderedMapIter) close() {
 
 func newOrderedMap(h *maphash.Hash) *orderedMap {
 	return &orderedMap{
-		hash:      h,
-		hashTable: make(map[uint64]*mapEntry),
+		hash: h,
+		seed: maphash.MakeSeed(),
 	}
 }
 
@@ -169,6 +198,7 @@ func (m *orderedMap) newIter() *orderedMapIter {
 
 func (m *orderedMap) clear() {
 	for item := m.iterFirst; item != nil; item = item.iterNext {
+		item.hNext = nil
 		item.key = Value{}
 		item.value = Value{}
 		if item.iterPrev != nil {
@@ -177,7 +207,7 @@ func (m *orderedMap) clear() {
 	}
 	m.iterFirst = nil
 	m.iterLast = nil
-	m.hashTable = make(map[uint64]*mapEntry)
+	m.hashTable = nil
 	m.size = 0
 }
 

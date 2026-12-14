@@ -103,7 +103,7 @@ func TestOrderedMapCollision(t *testing.T) {
 	}
 	m.set(n1Key, valStr(strASCII(asciiString("n1"))))
 	m.set(n2Key, valStr(strASCII(asciiString("n2"))))
-	if m.size == len(m.hashTable) {
+	if m.iterFirst.hash != m.iterLast.hash || m.iterLast.hNext != m.iterFirst {
 		t.Fatal("Expected a collision but there wasn't one")
 	}
 	if n2Val := m.get(n2Key); !asciiString("n2").SameAs(n2Val) {
@@ -211,5 +211,63 @@ func TestOrderedMapIterDeleteCurrent(t *testing.T) {
 	entry = iter.next()
 	if !identical(entry.key, two) {
 		t.Fatalf("2: unexpected key: %v", entry.key)
+	}
+}
+
+func TestOrderedMapLiveIteration(t *testing.T) {
+	result, err := New().RunString(`
+ (function(){
+ for(const collection of [new Map(), new Set()]){
+ const put=k=>collection instanceof Map ? collection.set(k,k) : collection.add(k);
+ put(-0); put(+0); put(NaN); put(NaN);
+ if(collection.size!==2 || !collection.has(NaN))return "SameValueZero";
+ const it=collection.keys();
+ if(!Object.is(it.next().value,0))return "negative zero";
+ collection.delete(0);
+ for(let i=1;i<=256;i++)put(i);
+ put(0);
+ if(!Number.isNaN(it.next().value))return "lost NaN";
+ collection.delete(NaN);
+ collection.delete(2);
+ put(2);
+ for(let i=1;i<=256;i++)if(i!==2 && it.next().value!==i)return "growth order";
+ if(it.next().value!==0 || it.next().value!==2)return "reinsertion order";
+ collection.clear();
+ put(42);
+ if(it.next().value!==42 || !it.next().done)return "clear";
+ put(43);
+ if(!it.next().done)return "reopened";
+ }
+ return "ok";
+ })()`)
+	if err != nil || result.String() != "ok" {
+		t.Fatalf("iteration: %v, %v", result, err)
+	}
+}
+
+func TestOrderedMapRebucket(t *testing.T) {
+	m := newOrderedMap(&maphash.Hash{})
+	// Keys outside the initial capacity move into the direct range on growth.
+	for i := int64(511); i >= 0; i-- {
+		m.set(valFloatRaw(float64(i)), intToValue(i))
+		m.set(intToValue(-i-1), intToValue(i))
+	}
+	for i := int64(0); i < 512; i++ {
+		key := intToValue(i)
+		if !m.getOrInsert(key, _undefined).SameAs(key) || !m.get(intToValue(-i-1)).SameAs(key) {
+			t.Fatalf("lost key pair %d after growth", i)
+		}
+		m.set(key, valueTrue)
+		if !m.get(valFloatRaw(float64(i))).SameAs(valueTrue) {
+			t.Fatalf("update %d", i)
+		}
+	}
+	if m.size != 1024 {
+		t.Fatalf("duplicate keys: %d", m.size)
+	}
+	for i := int64(0); i < 512; i++ {
+		if !m.remove(intToValue(i)) || !m.remove(intToValue(-i-1)) {
+			t.Fatalf("remove %d", i)
+		}
 	}
 }
