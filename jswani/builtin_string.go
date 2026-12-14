@@ -233,7 +233,13 @@ func (r *Runtime) stringproto_codePointAt(call FunctionCall) Value {
 
 func (r *Runtime) stringproto_concat(call FunctionCall) Value {
 	r.checkObjectCoercible(call.This)
-	strs := make([]String, len(call.Arguments)+1)
+	var local [8]String
+	strs := local[:]
+	if n := len(call.Arguments) + 1; n <= len(local) {
+		strs = strs[:n]
+	} else {
+		strs = make([]String, n)
+	}
 	a, u := devirtualizeString(call.This.toString())
 	allAscii := true
 	totalLen := 0
@@ -650,6 +656,29 @@ func (r *Runtime) stringReplace(s String, found []regexpResult, newstring String
 			lastIndex = item.indexes[1]
 		}
 	} else {
+		// For repeated literal ASCII replacements the output size is known.
+		// Avoid reserving the input size when most of it is being removed.
+		if len(found) > 1 && u == nil && newstring.kind() == kindASCII {
+			literal := string(asASCIIPayload(newstring.Value))
+			if !strings.Contains(literal, "$") && len(literal) <= (math.MaxInt-lengthS)/len(found) {
+				size := lengthS + len(literal)*len(found)
+				for _, item := range found {
+					size -= item.indexes[1] - item.indexes[0]
+				}
+				// Keep very large expansions on the incremental path.
+				if size <= max(lengthS, 1<<20) {
+					var out strings.Builder
+					out.Grow(size)
+					for _, item := range found {
+						out.WriteString(string(a[lastIndex:item.indexes[0]]))
+						out.WriteString(literal)
+						lastIndex = item.indexes[1]
+					}
+					out.WriteString(string(a[lastIndex:]))
+					return valStr(strASCII(asciiString(out.String())))
+				}
+			}
+		}
 		for _, item := range found {
 			if item.indexes[0] != lastIndex {
 				buf.WriteString(s.Substring(lastIndex, item.indexes[0]))
