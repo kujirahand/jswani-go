@@ -120,6 +120,30 @@ func TestNumericLoopDifferential(t *testing.T) {
 		`function f(n){ var s=0; for(var y=0;y<3;y++){ var zr=0.0, zi=0.0, esc=false; for(var i=0;i<n;i++){ var tr=zr*zr-zi*zi+0.25; var ti=2.0*zr*zi+0.5; zr=tr; zi=ti; if(zr*zr+zi*zi>4.0){esc=true;break;} } if(!esc){s++} } return s } f(50)`,
 		// A generator containing an eligible loop.
 		`function* f(n){ var a=0.0; for(var i=0;i<n;i++){ a=a+1.0; var b=a*a; if(b>4.0){a=-1;break;} } yield a; return a } var g=f(10); [g.next().value, g.next().value].join(",")`,
+		// Fractional induction start with i++ (this shape does not
+		// currently fuse; differential coverage only).
+		`function f(){ var a=0.0; for(var i=0.5;i<3.25;i++){ a=a+1.0; var b=a*a; if(b>1e30){a=-1;break;} } return [i,a].join(",") } f()`,
+		// NaN induction start: the test is false immediately.
+		`function f(){ var a=0.0; for(var i=NaN;i<3;i++){ a=a+1.0; var b=a*a; if(b>4.0){a=-1;break;} } return [String(i),a].join(",") } f()`,
+		// Infinity bound with an escape.
+		`function f(){ var a=0.0; for(var i=0;i<Infinity;i++){ a=a+1.0; var b=a*a; if(b>4.0){a=-1;break;} } return [i,a].join(",") } f()`,
+		// Carried slot undefined at entry (parameter used directly as a
+		// body input; this shape does not fuse, differential only).
+		`function f(zr){ var zi=0.0, esc=false; for(var i=0;i<3;i++){ var tr=zr*zr-zi*zi+0.3; var ti=2.0*zr*zi+0.1; zr=tr; zi=ti; if(zr*zr+zi*zi>4.0){esc=true;break;} } return [i,esc,String(zr)].join(",") } f()`,
+		// Missing bound argument: the loop fuses and must deoptimise,
+		// then the original test fails and the loop never runs.
+		`function f(n){` + mandelbrotBody + `} f()`,
+		// Carried slot holding a string at entry (via a local initialised
+		// from an argument): the loop fuses and must deoptimise.
+		`function f(x){ var zr=x, zi=0.0, esc=false; for(var i=0;i<3;i++){ var tr=zr*zr-zi*zi+0.3; var ti=2.0*zr*zi+0.1; zr=tr; zi=ti; if(zr*zr+zi*zi>4.0){esc=true;break;} } return [i,esc,zr].join(",") } f("0.5")`,
+		// Countdown whose induction variable is a float at runtime
+		// (i = n with n = 50.5): fuses and exercises the float
+		// write-back path of the fused loop.
+		`function f(n){ var zr=0.0, zi=0.0, esc=false; for(var i=n;i>0;i--){ var tr=zr*zr-zi*zi+0.3; var ti=2.0*zr*zi+0.1; zr=tr; zi=ti; if(zr*zr+zi*zi>4.0){esc=true;break;} } return [i,esc,zr,zi].join(",") } f(50.5)`,
+		// Swap patterns (these shapes do not currently fuse; kept as
+		// differential regression cases for the carried-copy semantics).
+		`function f(){ var a=1.0, b=3.0, s=0.0; for(var i=0;i<4;i++){ var t=a; a=b; b=t; s=s+a*10.0+b; var c=s*s; if(c>1e30){s=-1;break;} } return [a,b,s].join(",") } f()`,
+		`function f(){ var a=1.0, b=3.0, s=0.0; for(var i=0;i<4;i++){ a=b; b=a; s=s+a*10.0+b; var c=s*s; if(c>1e30){s=-1;break;} } return [a,b,s].join(",") } f()`,
 	}
 	for i, src := range cases {
 		t.Run(string(rune('A'+i)), func(t *testing.T) {
@@ -134,6 +158,29 @@ func TestNumericLoopDifferential(t *testing.T) {
 			off, on := run(false), run(true)
 			if off != on {
 				t.Fatalf("off=%q on=%q\nsrc: %s", off, on, src)
+			}
+		})
+	}
+}
+
+// TestNumericLoopDeoptEmitted pins the deopt coverage of the
+// differential suite: each program below must actually fuse (one
+// numericLoop), so running it necessarily passes through the fused
+// instruction's guard failure and delegation to the original test.
+// Without this assertion a differential case could silently stop
+// exercising the deopt path if the matcher stopped matching its shape.
+func TestNumericLoopDeoptEmitted(t *testing.T) {
+	cases := map[string]string{
+		"string bound":    `function f(n){` + mandelbrotBody + `} f("5")`,
+		"string body":     `function f(){ var zr="0.5", zi=0.0, esc=false; for(var i=0;i<3;i++){ var tr=zr*zr-zi*zi+0.3; var ti=2.0*zr*zi+0.1; zr=tr; zi=ti; if(zr*zr+zi*zi>4.0){esc=true;break;} } return [i,esc,zr].join(",") } f()`,
+		"missing bound":   `function f(n){` + mandelbrotBody + `} f()`,
+		"carried string":  `function f(x){ var zr=x, zi=0.0, esc=false; for(var i=0;i<3;i++){ var tr=zr*zr-zi*zi+0.3; var ti=2.0*zr*zi+0.1; zr=tr; zi=ti; if(zr*zr+zi*zi>4.0){esc=true;break;} } return [i,esc,zr].join(",") } f("0.5")`,
+		"float countdown": `function f(n){ var zr=0.0, zi=0.0, esc=false; for(var i=n;i>0;i--){ var tr=zr*zr-zi*zi+0.3; var ti=2.0*zr*zi+0.1; zr=tr; zi=ti; if(zr*zr+zi*zi>4.0){esc=true;break;} } return [i,esc,zr,zi].join(",") } f(50.5)`,
+	}
+	for name, src := range cases {
+		t.Run(name, func(t *testing.T) {
+			if n := loopCount(compileLoopTest(t, src, true)); n != 1 {
+				t.Fatalf("%d loops fused, want 1 (deopt coverage lost)", n)
 			}
 		})
 	}
@@ -164,6 +211,10 @@ func TestNumericLoopSharedProgram(t *testing.T) {
 	if loopCount(p) == 0 {
 		t.Fatal("no loop fused")
 	}
+	want, err := New().RunProgram(compileLoopTest(t, `function f(n){`+mandelbrotBody+`} f(50)`, false))
+	if err != nil {
+		t.Fatal(err)
+	}
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {
 		wg.Add(1)
@@ -176,16 +227,14 @@ func TestNumericLoopSharedProgram(t *testing.T) {
 					t.Errorf("run: %v", err)
 					return
 				}
-				// Compare against the unfused result computed once below.
-				_ = v
+				if v.String() != want.String() {
+					t.Errorf("got %q want %q", v, want)
+					return
+				}
 			}
 		}()
 	}
 	wg.Wait()
-	want, err := New().RunProgram(compileLoopTest(t, `function f(n){`+mandelbrotBody+`} f(50)`, false))
-	if err != nil {
-		t.Fatal(err)
-	}
 	got, err := New().RunProgram(p)
 	if err != nil {
 		t.Fatal(err)

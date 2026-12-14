@@ -185,8 +185,15 @@ loop:
 			}
 		}
 		if ran {
-			for _, c := range carried {
-				registers[c[0]] = registers[c[1]]
+			// Parallel move: snapshot every source before writing any
+			// destination, so the copies stay correct even if a carried
+			// source register ever aliases another pair's destination.
+			var snap [numericBlockRegisters]float64
+			for i, c := range carried {
+				snap[i] = registers[c[1]]
+			}
+			for i, c := range carried {
+				registers[c[0]] = snap[i]
 			}
 		}
 		ran = true
