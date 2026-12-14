@@ -22,6 +22,17 @@ On an Apple M4 running Go 1.27.3, jswani ran [19 benchmarks](benchmarks/README.m
 
 Results vary by workload and environment. See [how to reproduce the measurements and which optimizations contributed](docs/stack-fuse.md).
 
+## Highlights of v0.0.3
+
+The third release, [v0.0.3](https://github.com/kujirahand/jswani-go/releases/tag/v0.0.3), is another performance-focused release with no public API changes:
+
+- **More instruction fusion** — `numStackBin` fuses a single-operator numeric assignment on a frame variable (such as `k += i`) from four instructions into one (#122, PR #131): the NSieve instruction count fell 32.2%, with execution time down about 19.5% in VM measurements. Two further patterns, `setElemLocalK` and `loadStackPair` (#133, PR #134), cut executed instructions by a further 21.4% on nsieve and 9.0% on fannkuch-redux
+- **Leaner stack, array, native-call and Promise paths** (#133, PR #135) — comparisons, branches and property writes are fused with neighbouring operations, dense-array element stores skip redundant stack work, native calls use a lightweight frame, and internal Promises no longer allocate resolver functions they never expose. Together with the fusion above, the 19-benchmark total is now **about 2.14× goja** (see the comparison section above)
+- **A documented benchmark method** (PR #134) — interleaved A/B rounds with order swapping and median-of-ratios reporting, written up in [docs/benchmark-method.md](docs/benchmark-method.md), so small speedups can be told apart from measurement noise
+- **Bug fix** — `Array.fromAsync` on sparse arrays now converts holes to `undefined` as the specification requires; the bug was caught by Test262 (PR #135)
+
+See the [release notes](https://github.com/kujirahand/jswani-go/releases/tag/v0.0.3) for the full list of changes since v0.0.2.
+
 ## Highlights of v0.0.1
 
 The first release, [v0.0.1](https://github.com/kujirahand/jswani-go/releases/tag/v0.0.1), is out. Compared with the original sobek, its standout points are:
