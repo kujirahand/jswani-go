@@ -206,8 +206,12 @@ func (f *funcObject) getStr(p unistring.String, receiver Value) Value {
 }
 
 func (f *funcObject) getOwnPropStr(name unistring.String) Value {
-	if v := f._addProto(name); !isEmptyValue(v) {
-		return v
+	// The existence check for the lazy prototype also retrieves the descriptor.
+	if name == "prototype" {
+		if v, exists := f.ownGet(name); exists {
+			return v
+		}
+		return f.addPrototype()
 	}
 
 	return f.baseObject.getOwnPropStr(name)
