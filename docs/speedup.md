@@ -495,3 +495,101 @@ docs/benchmarks.md, "Ninth speedup pass (reverted)".
 
 - Reads such as `Math.sqrt` are served by the inline cache, keyed on the object and a counter of changes to its own properties, and `s.length` on a string skips the wrapper: PartialSums **-9.6%**, StringOps **-9.5%**, StringConcat -7.5%, total -1.7% (medians of alternating A/B runs).
 - Full record: "Twenty-seventh speedup pass" in docs/benchmarks.md.
+
+## Closing the gap to go-quickjs (2026-12-14 – 2026-12-15)
+
+From this point the headline target is the gap to go-quickjs
+**without JIT** (the interpreter), so the figures below are
+wall-clock times (development VM, or the user's Mac M4 where
+noted), not the allocation counts used above. Wins against
+go-quickjs below always mean the interpreter; the JIT build
+remains faster.
+
+### 2026-12-14 — register VM spike rejected; v0.0.2 and v0.0.3 released
+
+- **Issue #122 (register VM spike)**: the pre-set criterion
+  (at least two target benchmarks at 1.5x or more over the
+  then-current code) was not met, so a full migration to a
+  general register VM is not adopted. The by-product
+  instruction fusion `numStackBin` was merged in PR #131
+  (NSieve executed instructions -32.2%, time about -19.5%).
+- **Definitive measurement on the user's Mac (M4)**, totals
+  over all 19 benchmarks: jswani 7,032.94 ms, goja
+  13,798.48 ms, go-quickjs without JIT 2,429.99 ms — a
+  2.89x total gap to go-quickjs.
+- **Premise revised by the Ekuma survey**: hajimehoshi/ekuma
+  (Pure Go, register machine plus instruction fusion, shapes
+  and inline caches, no assembly) measures 8-15% ahead of
+  the go-quickjs interpreter, so "Pure Go cannot catch
+  go-quickjs" was a conclusion about jswani's current
+  structure, not a ceiling for Pure Go in general.
+- **Issue #132 opened** to evaluate the assembly-handler
+  hybrid (native handlers on amd64/arm64, Go fallback
+  elsewhere), the design go-quickjs itself uses.
+- **Releases**: v0.0.2 (performance only; the go-quickjs
+  ratio improved 2.885x → 2.804x) and v0.0.3 (performance
+  only; about 2.14x against goja on the M4 totals).
+
+### 2026-12-15 — assembly-handler spike: a negative result (Issue #132, PR #138, merged)
+
+- A self-contained spike in `jswani/internal/asmspike`: a
+  minimal generator producing amd64 Plan 9 assembly
+  handlers for a 12-instruction float64 kernel, with the
+  pure-Go implementation as the fallback on other
+  architectures. The main VM was not touched.
+- Measured (interleaved medians): LoopSum 3.73 → 3.25
+  ns/instruction (0.87x), Mandelbrot kernel 0.79x. The
+  pass criterion — ns/instruction at most half of the Go
+  path — was **not met**.
+- Conclusion: with the decode and dispatch structure
+  unchanged, translating handlers to assembly gains only
+  about 15-20%; the remaining gap to go-quickjs lies in
+  threaded code, i.e. in the code representation itself.
+  This design is dropped; pursuing it would need a
+  separate spike and an explicit decision to give up the
+  single Go execution path. Full record:
+  [asm-handler-spike-132.md](asm-handler-spike-132.md).
+
+### 2026-12-15 — first win over the interpreter: numeric loop fusion (Issue #139, PR #140, merged)
+
+- Eligible `for` loops are fused into a single
+  `numericLoop` instruction (one entry guard, loop-carried
+  values held in registers, a commit every 1024 iterations
+  to bound interrupt latency, deoptimisation to the
+  original instruction sequence on guard failure), and
+  the block's SSA operations are combined into wide
+  expression-tree operations (the Mandelbrot body went
+  from 10 operations to 3).
+- Mandelbrot: 420 → 145 ms against the pre-change main.
+  Head-to-head on the development VM (interleaved, median
+  of 5 rounds): jswani **165.9 ms** vs go-quickjs
+  interpreter **168.6 ms** — the first win over the
+  go-quickjs interpreter. The post-merge `just bench`
+  confirmed it at 156.67 vs 174.55 ms (x1.11). Overall
+  that run was 19-0 against goja (geomean 2.45x) and
+  1-18 against go-quickjs.
+- The PR was merged (merge commit `2c1fd18`) after a
+  Copilot review whose findings were checked and
+  addressed. Full record:
+  [numeric-loop-fusion-139.md](numeric-loop-fusion-139.md).
+
+### 2026-12-15 — second win: string processing (Issue #141, PR #142, open)
+
+- Profiling StringLarge found three jswani-specific
+  wastes, all fixed generally (no benchmark-specific
+  tuning): primitive-string property reads never used
+  the object inline cache and built a String wrapper on
+  every call (a string IC, `propIC.scache`, was added);
+  `split` built an intermediate `[]string` (`splitASCII`
+  now builds the `[]Value` result directly); and regexp
+  replace/match pre-collected a result object per match
+  (`findAllMatchPairs` collects flat match ranges for
+  group-free patterns).
+- StringLarge: 1119 → 871 ms against main (0.778x).
+  Head-to-head in two independent series: jswani 892.6 /
+  913.9 ms vs go-quickjs interpreter 964.5 / 972.5 ms
+  (median ratios 0.925-0.940) — the second win. Side
+  gains: StringOps 0.787x, StringConcat 0.937x, JSON
+  0.926x, and the Mandelbrot win is retained. Full
+  record: `docs/string-large-141.md` in PR #142
+  (Issue #141).
