@@ -459,7 +459,11 @@ PR #45・#47・#48 は巻き戻し、PR-0 のカウンタだけを基盤
 - Mandelbrot: 変更前 main 比 420 → 145ms。開発VMでの対決計測（交互5ラウンドの中央値）で jswani **165.9ms** vs go-quickjs インタプリタ **168.6ms** となり、**go-quickjs インタプリタに初勝利**した。マージ後の `just bench` でも 156.67 vs 174.55ms（x1.11）で勝利を確認。その回の全体では vs goja 19勝0敗（geomean 2.45倍）、vs quickjs 1勝18敗。
 - PR は Copilot レビューの指摘を裏取り・対応した上でマージした（merge commit `2c1fd18`）。記録の全文: [numeric-loop-fusion-139-ja.md](numeric-loop-fusion-139-ja.md)。
 
-### 2026-12-15 — 2本目の勝利: 文字列高速化（Issue #141、PR #142、OPEN）
+### 2026-12-15 — 2本目の勝利: 文字列高速化（Issue #141、PR #142、マージ済み）
 
 - StringLarge のプロファイルで特定した jswani 固有の無駄3点を、いずれも一般的な形で修正した（ベンチ専用の調整はなし）。プリミティブ文字列のプロパティ読み取りがオブジェクト用インラインキャッシュに乗らず毎回 String ラッパーを生成していた点（文字列 IC `propIC.scache` を追加）、`split` が中間 `[]string` を構築していた点（`splitASCII` が `[]Value` の結果を直接構築）、regexp の replace/match がマッチごとに結果オブジェクトを事前収集していた点（グループなしパターンでは `findAllMatchPairs` がフラットなマッチ範囲のみを収集）。
 - StringLarge: main 比 1119 → 871ms（0.778倍）。対決は独立2系列で jswani 892.6 / 913.9ms vs go-quickjs インタプリタ 964.5 / 972.5ms（中央値比 0.925〜0.940）で、**2本目の勝利**。副次的な改善として StringOps 0.787倍、StringConcat 0.937倍、JSON 0.926倍があり、Mandelbrot の勝利も維持されている。記録の全文: PR #142 内の `docs/string-large-141-ja.md`（Issue #141）。
+
+### 2026-12-15 — 3つ目の標的: AsyncPromise（Issue #144、PR #145、マージ済み）
+
+- AsyncPromise は次に差が小さく（1.53倍）、アロケーション支配（678万 allocs/op）だった。suspend/resume のバッファ再利用、ジョブキューの値構造体化、コンビネータ高速経路（組み込み限定・フォールバック付き）で 1157→927ms、allocs は28%減（486万、quickjs の522万を下回る）まで改善したが、対決は約1.3倍で go-quickjs インタプリタ（724ms）に届かなかった。残差はアロケーションではなく、小さい JS 関数の呼び出し／ディスパッチ単価（Recursive と同じ壁）である。記録の全文: `docs/async-promise-144-ja.md`。

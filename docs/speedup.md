@@ -573,7 +573,7 @@ remains faster.
   addressed. Full record:
   [numeric-loop-fusion-139.md](numeric-loop-fusion-139.md).
 
-### 2026-12-15 — second win: string processing (Issue #141, PR #142, open)
+### 2026-12-15 — second win: string processing (Issue #141, PR #142, merged)
 
 - Profiling StringLarge found three jswani-specific
   wastes, all fixed generally (no benchmark-specific
@@ -593,3 +593,16 @@ remains faster.
   0.926x, and the Mandelbrot win is retained. Full
   record: `docs/string-large-141.md` in PR #142
   (Issue #141).
+
+### 2026-12-15 — third target: AsyncPromise (Issue #144, PR #145, merged)
+
+- AsyncPromise was the next-closest benchmark (1.53x) and
+  allocation-dominated (6.78M allocs/op). Suspend/resume
+  buffer reuse, value-struct job queues, and combinator
+  fast paths (built-ins only, with fallback) cut it from
+  1157 to 927 ms and allocs by 28% (4.86M, below
+  go-quickjs's 5.22M), but the head-to-head is still
+  about 1.3x behind the go-quickjs interpreter (724 ms).
+  The remaining gap is the per-call dispatch cost of many
+  small JS functions — the same wall as Recursive — not
+  allocation. Full record: `docs/async-promise-144.md`.
