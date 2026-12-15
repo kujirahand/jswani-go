@@ -161,8 +161,9 @@ type global struct {
 	mapAdder      *Object
 	setAdder      *Object
 	setHas        *Object
-	arrayValues   *Object
-	arrayToString *Object
+	arrayValues       *Object
+	arrayIteratorNext *Object
+	arrayToString     *Object
 
 	stringproto_trimEnd   *Object
 	stringproto_trimStart *Object
@@ -3033,6 +3034,17 @@ func (r *Runtime) arrayCursor(obj Value) *iteratorRecord {
 		return nil
 	}
 	if !identical(r.getV(obj, valSym(SymIterator)), valObj(r.global.arrayValues)) {
+		return nil
+	}
+	// The iterator object the generic path would create resolves its
+	// "next" method through ArrayIteratorPrototype; if that has been
+	// replaced (or removed), the replacement must be honoured, so the
+	// cursor only applies while it is still the original function.
+	// Fetching the prototype also captures the original function in
+	// global.arrayIteratorNext on first use.
+	iterProto := r.getArrayIteratorPrototype()
+	if r.global.arrayIteratorNext == nil ||
+		!identical(iterProto.self.getStr("next", Value{}), valObj(r.global.arrayIteratorNext)) {
 		return nil
 	}
 	return &iteratorRecord{iterator: o, arr: arr}

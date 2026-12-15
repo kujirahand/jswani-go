@@ -349,6 +349,25 @@ func TestArrayIteratorCursorSemantics(t *testing.T) {
 			for (const v of a) { out.push(v); }
 			return out.join(",");
 		`, "100,200"},
+		{"arrayIteratorProtoNextOverride", `
+			var ArrayIteratorPrototype = Object.getPrototypeOf([].values());
+			var origNext = ArrayIteratorPrototype.next;
+			var values = [1, 2, 3, 4];
+			ArrayIteratorPrototype.next = function () {
+				var done = values.length === 0;
+				var value = values.pop();
+				return { value: value, done: done };
+			};
+			var out = [];
+			try {
+				for (const v of [9, 9]) { out.push(v); }
+				var s = new Set([]);
+				out.push(s.size);
+			} finally {
+				ArrayIteratorPrototype.next = origNext;
+			}
+			return out.join(",");
+		`, "4,3,2,1,0"},
 		{"returnPropertyNotCalledOnBreak", `
 			var a = [1, 2, 3];
 			var called = false;

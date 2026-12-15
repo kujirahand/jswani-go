@@ -2058,12 +2058,14 @@ func (r *Runtime) createArray(val *Object) objectImpl {
 func (r *Runtime) createArrayIterProto(val *Object) objectImpl {
 	o := newBaseObjectObj(val, r.getIteratorPrototype(), classObject)
 
-	o._putProp("next", valObj(r.newIteratorNextFunc(r.arrayIterProto_next, 0, func(iterator *Object) func(Value) (Value, bool) {
+	nextFunc := r.newIteratorNextFunc(r.arrayIterProto_next, 0, func(iterator *Object) func(Value) (Value, bool) {
 		if i, ok := iterator.self.(*arrayIterObject); ok {
 			return i.nextResult
 		}
 		return nil
-	})), true, false, true)
+	})
+	r.global.arrayIteratorNext = nextFunc
+	o._putProp("next", valObj(nextFunc), true, false, true)
 	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classArrayIterator.String()))), false, false, true))
 
 	return o
