@@ -667,3 +667,28 @@ remains faster.
   the new gates; the trim whitespace mutant had survived
   the pre-existing suite and is now covered by new tests.
   Full record: `docs/string-ops-150.md`.
+
+### 2026-12-15 — MapSet allocation round (Issue #152)
+
+- MapSet (development VM, interleaved medians): allocs
+  2,443,764 → 994,145 per op (−59%), B/op 170 → 157 MB,
+  time 1056 → 1018 ms. Against the go-quickjs interpreter
+  (no JIT) the allocation ratio improves 13.0x → 5.3x and
+  the time ratio 3.15x → ~2.8x — **improved, not a win**;
+  the round's goal was allocation reduction.
+- What landed: chunked (slab) allocation of `orderedMap`
+  entries with the lookup bucket index reused by
+  insert/remove, and a direct array cursor in `getIterator`
+  for plain arrays still using the standard
+  `Array.prototype.values` and the original
+  `ArrayIteratorPrototype.next`, materialised into a real
+  iterator wherever iterator identity is observable
+  (`yield*`, async iteration). Map/Set entry-pair
+  destructuring is the main beneficiary; plain array
+  `for-of` gets the same 4-allocs-per-step saving.
+- Deliberately skipped: reusing the `forEach` argument
+  slice (a native callback may retain `call.Arguments`).
+  Mutation testing killed 7 of 8 mutants, including one
+  that exposed a lazy-materialisation gap which had
+  silently disabled the cursor on the first `for-of` in a
+  fresh runtime. Full record: `docs/mapset-152.md`.
