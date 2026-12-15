@@ -78,6 +78,18 @@ func TestStringMethodSpecSemantics(t *testing.T) {
 		{"trimLoop", "var s='  hi  ', i, out=''; for(i=0;i<3;i++){ out+=s.trim()+',' } return out", "hi,hi,hi,"},
 		{"trimStartEndLoop", "var s='  hi  ', i, out=''; for(i=0;i<3;i++){ out+=s.trimStart()+'/'+s.trimEnd()+',' } return out", "hi  /  hi,hi  /  hi,hi  /  hi,"},
 
+		// Looped edge arguments (PR #159 review): the one-shot cases
+		// above never reach the specialised bodies, so the boundary
+		// conversions of the bodies themselves are pinned here at
+		// warm sites. Expected values match the generic path.
+		{"charCodeLoopEdges", "var s='hello', i, out=''; for(i=0;i<3;i++){ out+=String(s.charCodeAt(-1))+','+String(s.charCodeAt(5))+','+String(s.charCodeAt(NaN))+';' } return out", "NaN,NaN,104;NaN,NaN,104;NaN,NaN,104;"},
+		{"startsWithLoopNonASCII", "var s='\\u00e9\\u00e9ab', i, out=''; for(i=0;i<3;i++){ out+=s.startsWith('\\u00e9')+','+s.endsWith('ab')+','+s.startsWith('ab', 2)+';' } return out", "true,true,true;true,true,true;true,true,true;"},
+		{"startsWithLoopNonASCIISearch", "var s='hello', i, out=''; for(i=0;i<3;i++){ out+=s.startsWith('\\u00e9')+','+s.endsWith('\\u00e9')+';' } return out", "false,false;false,false;false,false;"},
+		{"sliceLoopEdges", "var s='hello', i, out=''; for(i=0;i<3;i++){ out+=s.slice(-2)+'|'+s.slice(1, undefined)+'|'+s.slice(NaN)+'|'+s.slice(0, Infinity)+'|'+s.slice(-Infinity)+';' } return out", "lo|ello|hello|hello|hello;lo|ello|hello|hello|hello;lo|ello|hello|hello|hello;"},
+		{"substringLoopEdges", "var s='hello', i, out=''; for(i=0;i<3;i++){ out+=s.substring(NaN, 2)+'|'+s.substring(2, Infinity)+'|'+'['+s.substring(Infinity)+']'+';' } return out", "he|llo|[];he|llo|[];he|llo|[];"},
+		{"trimLeftRightLoop", "var s='  hi  ', i, out=''; for(i=0;i<3;i++){ out+='['+s.trimLeft()+']'+'['+s.trimRight()+']'+',' } return out", "[hi  ][  hi],[hi  ][  hi],[hi  ][  hi],"},
+		{"trimLeftWarmSwapToTrimEnd", "var s='  hi  ', out=''; out+='['+s.trimLeft()+']'; var orig=String.prototype.trimLeft; String.prototype.trimLeft=String.prototype.trimEnd; out+='|'+'['+s.trimLeft()+']'; String.prototype.trimLeft=orig; out+='|'+'['+s.trimLeft()+']'; return out", "[hi  ]|[  hi]|[hi  ]"},
+
 		// slice / substring: argument conversion order and swaps.
 		{"sliceWarmSwapToSubstring", "var s='hello', out=''; out+=s.slice(-1); var orig=String.prototype.slice; String.prototype.slice=String.prototype.substring; out+='|'+s.slice(-1); String.prototype.slice=orig; out+='|'+s.slice(-1); return out", "o|hello|o"},
 		{"sliceObjectArgsOrder", "var s='hello', log='', o={valueOf:function(){ log+='a'; return 1 }}, p={valueOf:function(){ log+='b'; return 4 }}; var r=s.slice(o, p); return r+':'+log", "ell:ab"},
