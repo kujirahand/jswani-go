@@ -936,7 +936,11 @@ func (g *generator) step() (res Value, resultType resultType, ex *Exception) {
 
 	if ym, ok := asYieldMarker(res); ok {
 		resultType = ym.resultType
-		g.ctx = execCtx{}
+		// The saved context is not reset here: suspend() overwrites
+		// every field of it (including truncating the stack buffers
+		// it does not refill), so the buffers keep their capacities
+		// across yields and are reused instead of being reallocated
+		// on every yield/await of a long-lived generator.
 		vm.pc = -vm.pc + 1
 		if asYieldPtr(res) != yieldEmpty {
 			res = vm.pop()

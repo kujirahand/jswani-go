@@ -31,6 +31,12 @@ type PromiseRejectionTracker func(p *Promise, operation PromiseRejectionOperatio
 
 type jobCallback struct {
 	callback func(FunctionCall) Value
+
+	// obj, when set, is the callable object to invoke instead of
+	// callback. Keeping the object avoids materialising a method
+	// value (a heap allocation) for every then() handler; the
+	// callable is resolved at call time in tryCall/callJobCallback.
+	obj *Object
 }
 
 type promiseCapability struct {
@@ -62,6 +68,12 @@ type Promise struct {
 	fulfillReactions []*promiseReaction
 	rejectReactions  []*promiseReaction
 	handled          bool
+
+	// Inline backing for the first pending reaction of each kind:
+	// most promises get at most one then/await attached while pending,
+	// and the slice headers above start out pointing here so that
+	// first attachment does not allocate.
+	fulfillBuf, rejectBuf [1]*promiseReaction
 }
 
 func (p *Promise) State() PromiseState {
@@ -125,8 +137,11 @@ func (p *Promise) resolveValue(resolution Value) Value {
 			return p.reject(ex.val)
 		}
 		if call, ok := assertCallable(thenAction); ok {
-			job := r.newPromiseResolveThenableJob(p, resolution, &jobCallback{callback: call})
-			r.enqueuePromiseJob(job)
+			r.enqueuePromiseJob(promiseJob{
+				thenablePromise: p,
+				thenable:        resolution,
+				then:            &jobCallback{callback: call},
+			})
 			return _undefined
 		}
 	}
@@ -175,71 +190,89 @@ func (p *Promise) addReactions(fulfillReaction *promiseReaction, rejectReaction 
 		p.fulfillReactions = append(p.fulfillReactions, fulfillReaction)
 		p.rejectReactions = append(p.rejectReactions, rejectReaction)
 	case PromiseStateFulfilled:
-		r.enqueuePromiseJob(r.newPromiseReactionJob(fulfillReaction, p.result))
+		r.enqueuePromiseJob(promiseJob{reaction: fulfillReaction, argument: p.result})
 	default:
 		reason := p.result
 		if !p.handled {
 			r.trackPromiseRejection(p, PromiseRejectionHandle)
 		}
-		r.enqueuePromiseJob(r.newPromiseReactionJob(rejectReaction, reason))
+		r.enqueuePromiseJob(promiseJob{reaction: rejectReaction, argument: reason})
 	}
 	p.handled = true
 }
 
-func (r *Runtime) newPromiseResolveThenableJob(p *Promise, thenable Value, then *jobCallback) func() {
-	return func() {
+// promiseJob is one queued promise job. Reaction jobs (the vast
+// majority) carry the reaction and its argument directly, so queueing
+// and running a job does not allocate a closure per job as the
+// previous []func() queue did. Thenable jobs are rare; they are the
+// jobs with a nil reaction and carry the fields of the thenable
+// resolution instead.
+type promiseJob struct {
+	reaction *promiseReaction
+	argument Value
+
+	thenablePromise *Promise
+	thenable        Value
+	then            *jobCallback
+}
+
+func (r *Runtime) enqueuePromiseJob(job promiseJob) {
+	r.jobQueue = append(r.jobQueue, job)
+}
+
+func (r *Runtime) triggerPromiseReactions(reactions []*promiseReaction, argument Value) {
+	for _, reaction := range reactions {
+		r.enqueuePromiseJob(promiseJob{reaction: reaction, argument: argument})
+	}
+}
+
+// runPromiseJob executes one queued job (see leave()).
+func (r *Runtime) runPromiseJob(job promiseJob) {
+	reaction := job.reaction
+	if reaction == nil {
+		// PromiseResolveThenableJob: call the thenable's then method
+		// with a fresh pair of resolving functions.
+		p := job.thenablePromise
 		resolve, reject := p.createResolvingFunctions()
 		ex := r.vm.try(func() {
-			r.callJobCallback(then, thenable, valObj(resolve), valObj(reject))
+			r.callJobCallback(job.then, job.thenable, valObj(resolve), valObj(reject))
 		})
 		if ex != nil {
 			if fn, ok := reject.self.assertCallable(); ok {
 				fn(FunctionCall{This: _undefined, Arguments: []Value{ex.val}})
 			}
 		}
+		return
 	}
-}
 
-func (r *Runtime) enqueuePromiseJob(job func()) {
-	r.jobQueue = append(r.jobQueue, job)
-}
-
-func (r *Runtime) triggerPromiseReactions(reactions []*promiseReaction, argument Value) {
-	for _, reaction := range reactions {
-		r.enqueuePromiseJob(r.newPromiseReactionJob(reaction, argument))
-	}
-}
-
-func (r *Runtime) newPromiseReactionJob(reaction *promiseReaction, argument Value) func() {
-	return func() {
-		var handlerResult Value
-		fulfill := false
-		if reaction.handler == nil {
-			handlerResult = argument
-			if reaction.typ == promiseReactionFulfill {
-				fulfill = true
-			}
-		} else {
-			if tracker := r.asyncContextTracker; tracker != nil {
-				tracker.Resumed(reaction.asyncCtx)
-			}
-			ex := r.vm.try(func() {
-				handlerResult = r.callJobCallback(reaction.handler, _undefined, argument)
-				fulfill = true
-			})
-			if ex != nil {
-				handlerResult = ex.val
-			}
-			if tracker := r.asyncContextTracker; tracker != nil {
-				tracker.Exited()
-			}
+	argument := job.argument
+	var handlerResult Value
+	fulfill := false
+	if reaction.handler == nil {
+		handlerResult = argument
+		if reaction.typ == promiseReactionFulfill {
+			fulfill = true
 		}
-		if reaction.capability != nil {
-			if fulfill {
-				reaction.capability.resolve(handlerResult)
-			} else {
-				reaction.capability.reject(handlerResult)
-			}
+	} else {
+		if tracker := r.asyncContextTracker; tracker != nil {
+			tracker.Resumed(reaction.asyncCtx)
+		}
+		var ex *Exception
+		handlerResult, ex = r.vm.tryCall(reaction.handler, argument)
+		if ex == nil {
+			fulfill = true
+		} else {
+			handlerResult = ex.val
+		}
+		if tracker := r.asyncContextTracker; tracker != nil {
+			tracker.Exited()
+		}
+	}
+	if reaction.capability != nil {
+		if fulfill {
+			reaction.capability.resolve(handlerResult)
+		} else {
+			reaction.capability.reject(handlerResult)
 		}
 	}
 }
@@ -271,6 +304,8 @@ func (r *Runtime) initPromise(a *promiseAlloc, proto *Object) *Promise {
 	o.self = po
 	po.prototype = proto
 	po.init()
+	po.fulfillReactions = po.fulfillBuf[:0]
+	po.rejectReactions = po.rejectBuf[:0]
 	return po
 }
 
@@ -364,11 +399,19 @@ func (r *Runtime) performPromiseThen(p *Promise, onFulfilled, onRejected Value, 
 	rs.reject.capability = resultCapability
 	rs.reject.typ = promiseReactionReject
 	if f, ok := assertCallable(onFulfilled); ok {
-		rs.onFulfilledCb.callback = f
+		if obj, isObj := asObject(onFulfilled); isObj {
+			rs.onFulfilledCb.obj = obj
+		} else {
+			rs.onFulfilledCb.callback = f
+		}
 		rs.fulfill.handler = &rs.onFulfilledCb
 	}
 	if f, ok := assertCallable(onRejected); ok {
-		rs.onRejectedCb.callback = f
+		if obj, isObj := asObject(onRejected); isObj {
+			rs.onRejectedCb.obj = obj
+		} else {
+			rs.onRejectedCb.callback = f
+		}
 		rs.reject.handler = &rs.onRejectedCb
 	}
 	p.addReactions(&rs.fulfill, &rs.reject)
@@ -458,20 +501,111 @@ func (pcap *promiseCapability) try(f func()) bool {
 	return true
 }
 
+func asPromise(v Value) (*Promise, bool) {
+	if obj, ok := asObject(v); ok {
+		p, ok := obj.self.(*Promise)
+		return p, ok
+	}
+	return nil, false
+}
+
+// plainPromise reports whether p's observable behaviour for
+// PromiseResolve and Promise.prototype.then is exactly the intrinsic
+// one, so the Promise combinators may attach reactions to it directly
+// instead of going through JS-visible resolve/then calls: p must have
+// the intrinsic prototype, no own "then" or "constructor" properties
+// (which could be getters or replacements), and Promise.prototype
+// must still carry the intrinsic "then" and "constructor" data
+// properties (replacing either turns the fast path off globally).
+func (r *Runtime) plainPromise(p *Promise) bool {
+	proto := r.getPromisePrototype()
+	if p.prototype != proto {
+		return false
+	}
+	if p.hasOwnPropertyStr("then") || p.hasOwnPropertyStr("constructor") {
+		return false
+	}
+	if !proto.self.getStr("then", Value{}).SameAs(valObj(r.global.promiseThen)) {
+		return false
+	}
+	if !proto.self.getStr("constructor", Value{}).SameAs(valObj(r.getPromise())) {
+		return false
+	}
+	return true
+}
+
+// combinatorResolveFunc returns the resolve function a Promise
+// combinator (all/race/any/allSettled) obtained from its constructor,
+// plus whether it is the intrinsic Promise.resolve of the intrinsic
+// Promise constructor. In the intrinsic case the combinators call
+// Runtime.promiseResolve directly, skipping the JS call frame; the
+// observable behaviour (including the "constructor" lookup on promise
+// elements) is the one of the intrinsic function itself.
+func (r *Runtime) combinatorResolveFunc(c *Object) (resolve func(FunctionCall) Value, intrinsic bool) {
+	resolveVal := c.self.getStr("resolve", Value{})
+	resolve = r.toCallable(resolveVal)
+	if c == r.getPromise() && resolveVal.SameAs(valObj(r.global.promiseResolve)) {
+		return resolve, true
+	}
+	return resolve, false
+}
+
+// allFastElement holds the reactions of one Promise.all element on
+// the fast path in a single allocation.
+type allFastElement struct {
+	fulfill, reject promiseReaction
+	cb              jobCallback
+}
+
+// raceFastElement holds the reactions of one Promise.race element on
+// the fast path in a single allocation.
+type raceFastElement struct {
+	fulfill, reject promiseReaction
+}
+
 func (r *Runtime) promise_all(call FunctionCall) Value {
 	c := r.toObject(call.This)
 	pcap := r.exposedPromiseCapability(c)
 
 	pcap.try(func() {
-		promiseResolve := r.toCallable(c.self.getStr("resolve", Value{}))
+		promiseResolve, intrinsic := r.combinatorResolveFunc(c)
 		iter := r.getIterator(call.Argument(0), nil)
 		var values []Value
 		remainingElementsCount := 1
 		iter.iterate(func(nextValue Value) {
 			index := len(values)
 			values = append(values, _undefined)
-			nextPromise := promiseResolve(FunctionCall{This: valObj(c), Arguments: []Value{nextValue}})
+			var nextPromise Value
+			if intrinsic {
+				nextPromise = valObj(r.promiseResolve(c, nextValue))
+			} else {
+				nextPromise = promiseResolve(FunctionCall{This: valObj(c), Arguments: []Value{nextValue}})
+			}
 			alreadyCalled := false
+			remainingElementsCount++
+			if intrinsic {
+				if p, ok := asPromise(nextPromise); ok && r.plainPromise(p) {
+					el := &allFastElement{}
+					el.cb.callback = func(call FunctionCall) Value {
+						if alreadyCalled {
+							return _undefined
+						}
+						alreadyCalled = true
+						values[index] = call.Argument(0)
+						remainingElementsCount--
+						if remainingElementsCount == 0 {
+							pcap.resolve(valObj(r.newArrayValues(values)))
+						}
+						return _undefined
+					}
+					el.fulfill.handler = &el.cb
+					el.fulfill.typ = promiseReactionFulfill
+					el.reject.capability = pcap
+					el.reject.typ = promiseReactionReject
+					p.addReactions(&el.fulfill, &el.reject)
+					return
+				}
+			}
 			onFulfilled := r.newNativeFunc(func(call FunctionCall) Value {
 				if alreadyCalled {
 					return _undefined
@@ -484,7 +618,6 @@ func (r *Runtime) promise_all(call FunctionCall) Value {
 				}
 				return _undefined
 			}, "", 1)
-			remainingElementsCount++
 			r.invoke(nextPromise, "then", valObj(onFulfilled), valObj(pcap.rejectObj))
 		})
 		remainingElementsCount--
@@ -500,14 +633,19 @@ func (r *Runtime) promise_allSettled(call FunctionCall) Value {
 	pcap := r.newPromiseCapability(c)
 
 	pcap.try(func() {
-		promiseResolve := r.toCallable(c.self.getStr("resolve", Value{}))
+		promiseResolve, intrinsic := r.combinatorResolveFunc(c)
 		iter := r.getIterator(call.Argument(0), nil)
 		var values []Value
 		remainingElementsCount := 1
 		iter.iterate(func(nextValue Value) {
 			index := len(values)
 			values = append(values, _undefined)
-			nextPromise := promiseResolve(FunctionCall{This: valObj(c), Arguments: []Value{nextValue}})
+			var nextPromise Value
+			if intrinsic {
+				nextPromise = valObj(r.promiseResolve(c, nextValue))
+			} else {
+				nextPromise = promiseResolve(FunctionCall{This: valObj(c), Arguments: []Value{nextValue}})
+			}
 			alreadyCalled := false
 			reaction := func(status Value, valueKey unistring.String) *Object {
 				return r.newNativeFunc(func(call FunctionCall) Value {
@@ -544,14 +682,19 @@ func (r *Runtime) promise_any(call FunctionCall) Value {
 	pcap := r.exposedPromiseCapability(c)
 
 	pcap.try(func() {
-		promiseResolve := r.toCallable(c.self.getStr("resolve", Value{}))
+		promiseResolve, intrinsic := r.combinatorResolveFunc(c)
 		iter := r.getIterator(call.Argument(0), nil)
 		var errors []Value
 		remainingElementsCount := 1
 		iter.iterate(func(nextValue Value) {
 			index := len(errors)
 			errors = append(errors, _undefined)
-			nextPromise := promiseResolve(FunctionCall{This: valObj(c), Arguments: []Value{nextValue}})
+			var nextPromise Value
+			if intrinsic {
+				nextPromise = valObj(r.promiseResolve(c, nextValue))
+			} else {
+				nextPromise = promiseResolve(FunctionCall{This: valObj(c), Arguments: []Value{nextValue}})
+			}
 			alreadyCalled := false
 			onRejected := r.newNativeFunc(func(call FunctionCall) Value {
 				if alreadyCalled {
@@ -582,10 +725,26 @@ func (r *Runtime) promise_race(call FunctionCall) Value {
 	pcap := r.exposedPromiseCapability(c)
 
 	pcap.try(func() {
-		promiseResolve := r.toCallable(c.self.getStr("resolve", Value{}))
+		promiseResolve, intrinsic := r.combinatorResolveFunc(c)
 		iter := r.getIterator(call.Argument(0), nil)
 		iter.iterate(func(nextValue Value) {
-			nextPromise := promiseResolve(FunctionCall{This: valObj(c), Arguments: []Value{nextValue}})
+			var nextPromise Value
+			if intrinsic {
+				nextPromise = valObj(r.promiseResolve(c, nextValue))
+			} else {
+				nextPromise = promiseResolve(FunctionCall{This: valObj(c), Arguments: []Value{nextValue}})
+			}
+			if intrinsic {
+				if p, ok := asPromise(nextPromise); ok && r.plainPromise(p) {
+					el := &raceFastElement{}
+					el.fulfill.capability = pcap
+					el.fulfill.typ = promiseReactionFulfill
+					el.reject.capability = pcap
+					el.reject.typ = promiseReactionReject
+					p.addReactions(&el.fulfill, &el.reject)
+					return
+				}
+			}
 			r.invoke(nextPromise, "then", valObj(pcap.resolveObj), valObj(pcap.rejectObj))
 		})
 	})
@@ -634,7 +793,9 @@ func (r *Runtime) createPromiseProto(val *Object) objectImpl {
 
 	o._putProp("catch", valObj(r.newNativeFunc(r.promiseProto_catch, "catch", 1)), true, false, true)
 	o._putProp("finally", valObj(r.newNativeFunc(r.promiseProto_finally, "finally", 1)), true, false, true)
-	o._putProp("then", valObj(r.newNativeFunc(r.promiseProto_then, "then", 2)), true, false, true)
+	thenFn := r.newNativeFunc(r.promiseProto_then, "then", 2)
+	r.global.promiseThen = thenFn
+	o._putProp("then", valObj(thenFn), true, false, true)
 
 	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classPromise.String()))), false, false, true))
 
@@ -649,7 +810,9 @@ func (r *Runtime) createPromise(val *Object) objectImpl {
 	o._putProp("any", valObj(r.newNativeFunc(r.promise_any, "any", 1)), true, false, true)
 	o._putProp("race", valObj(r.newNativeFunc(r.promise_race, "race", 1)), true, false, true)
 	o._putProp("reject", valObj(r.newNativeFunc(r.promise_reject, "reject", 1)), true, false, true)
-	o._putProp("resolve", valObj(r.newNativeFunc(r.promise_resolve, "resolve", 1)), true, false, true)
+	resolveFn := r.newNativeFunc(r.promise_resolve, "resolve", 1)
+	r.global.promiseResolve = resolveFn
+	o._putProp("resolve", valObj(resolveFn), true, false, true)
 	o._putProp("try", valObj(r.newNativeFunc(r.promise_try, "try", 1)), true, false, true)
 	o._putProp("withResolvers", valObj(r.newNativeFunc(r.promise_withResolvers, "withResolvers", 0)), true, false, true)
 
