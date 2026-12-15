@@ -1558,7 +1558,7 @@ func (r *Runtime) array_from(call FunctionCall) Value {
 		if mapFn == nil {
 			if a := r.checkStdArrayObjWithProto(arr); a != nil {
 				var values []Value
-				if src := r.checkStdArray(items); src != nil && iter.nextRes != nil {
+				if src := r.checkStdArray(items); src != nil && iter.stdFastPath() {
 					values = make([]Value, len(src.values))
 					copy(values, src.values)
 				} else {
@@ -2058,12 +2058,14 @@ func (r *Runtime) createArray(val *Object) objectImpl {
 func (r *Runtime) createArrayIterProto(val *Object) objectImpl {
 	o := newBaseObjectObj(val, r.getIteratorPrototype(), classObject)
 
-	o._putProp("next", valObj(r.newIteratorNextFunc(r.arrayIterProto_next, 0, func(iterator *Object) func(Value) (Value, bool) {
+	nextFunc := r.newIteratorNextFunc(r.arrayIterProto_next, 0, func(iterator *Object) func(Value) (Value, bool) {
 		if i, ok := iterator.self.(*arrayIterObject); ok {
 			return i.nextResult
 		}
 		return nil
-	})), true, false, true)
+	})
+	r.global.arrayIteratorNext = nextFunc
+	o._putProp("next", valObj(nextFunc), true, false, true)
 	o._putSym(SymToStringTag, valueProp(valStr(strASCII(asciiString(classArrayIterator.String()))), false, false, true))
 
 	return o

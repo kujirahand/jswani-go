@@ -70,7 +70,7 @@ func (r *Runtime) builtin_newWeakSet(args []Value, newTarget *Object) *Object {
 			stdArr := r.checkStdArray(arg)
 			if identical(adder, valObj(r.global.weakSetAdder)) {
 				ir := r.getIterator(arg, nil)
-				if stdArr != nil && ir.nextRes != nil {
+				if stdArr != nil && ir.stdFastPath() {
 					for _, v := range stdArr.values {
 						wso.s.set(r.weakSetValueRefs(v), Value{})
 					}
@@ -85,7 +85,7 @@ func (r *Runtime) builtin_newWeakSet(args []Value, newTarget *Object) *Object {
 					panic(r.NewTypeError("WeakSet.add in missing"))
 				}
 				ir := r.getIterator(arg, nil)
-				if stdArr != nil && ir.nextRes != nil {
+				if stdArr != nil && ir.stdFastPath() {
 					for _, item := range stdArr.values {
 						adderFn(FunctionCall{This: valObj(o), Arguments: []Value{item}})
 					}

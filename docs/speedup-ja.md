@@ -478,3 +478,9 @@ PR #45・#47・#48 は巻き戻し、PR-0 のカウンタだけを基盤
 - StringOps（開発 VM、交互計測の中央値）: jswani 804→538ms、B/op 83→41MB、allocs 1.09M→0.61M。同窓の go-quickjs インタプリタは 397ms で、比率は 2.03倍→1.36倍 — **改善したが勝利ではない**。プロファイルでは支配要因は regexp ではなくネイティブ文字列メソッドの呼び出し単価だった。
 - 実装内容: 文字列 IC が解決した標準 String.prototype メソッドを直接実行する融合命令 `stackStrCall`（callee→kind の解決は命令内にメモ化）、trim の ASCII バイト走査、regexp replace のストリーミング化（`forEachMatchPair` + `stringReplaceEach`）とチャンク化した pairs 収集、`a + b + "リテラル"` チェーン向けの `concatChain3` 融合（無制限版は熱い数値 add の前に余分なディスパッチを入れて Closure を約8%悪化させたため、第3オペランドが文字列リテラルの場合に限定）。
 - 副次効果: StringLarge は 865→737ms・B/op −42% で勝利が拡大、StringRegexp はチャンクサイズ修正後に不変、Mandelbrot の対決比は不変、その他のベンチも交互再計測で退行なし。ミューテーションテストでは新しいゲートの変異5件を検出し、trim の空白集合の変異は既存スイートでは生き残っていたものが新規テストでカバーされた。記録の全文: `docs/string-ops-150-ja.md`。
+
+### 2026-12-15 — MapSet 確保量ラウンド（Issue #152）
+
+- MapSet（開発 VM、交互計測の中央値）: allocs 2,443,764→994,145/op（−59%）、B/op 170→157MB、時間 1056→1018ms。go-quickjs インタプリタ（JIT なし）との比較では確保比が 13.0倍→5.3倍、時間比が 3.15倍→約2.8倍 — **勝利ではなく改善**。本ラウンドの目的は確保量の削減だった。
+- 実装内容: `orderedMap` エントリのチャンク（スラブ）確保と、lookup のバケット index の insert/remove での再利用。および `getIterator` への配列カーソル導入（標準の `Array.prototype.values` と元の `ArrayIteratorPrototype.next` が保たれたプレーンな配列のみ。イテレータの同一性が観測可能になる `yield*` や非同期反復では実イテレータへ変換）。主な受益者は Map/Set のエントリペア分割代入で、通常の配列 `for-of` も同じ4確保/step の削減を受ける。
+- あえて見送り: `forEach` 引数スライスの再利用（ネイティブコールバックが `call.Arguments` を保持し得るため）。ミューテーションテストでは8件中7件を検出し、その過程で、新鮮なランタイムの初回 `for-of` でカーソルが黙って無効化される遅延実体化の隙間も見つけて修正した。記録の全文: `docs/mapset-152-ja.md`。

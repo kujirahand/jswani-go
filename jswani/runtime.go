@@ -161,8 +161,9 @@ type global struct {
 	mapAdder      *Object
 	setAdder      *Object
 	setHas        *Object
-	arrayValues   *Object
-	arrayToString *Object
+	arrayValues       *Object
+	arrayIteratorNext *Object
+	arrayToString     *Object
 
 	stringproto_trimEnd   *Object
 	stringproto_trimStart *Object
@@ -2928,6 +2929,29 @@ type iteratorRecord struct {
 	iterator *Object
 	next     func(FunctionCall) Value
 	nextRes  func(Value) (Value, bool)
+
+	// Direct cursor over a plain array, set instead of a real iterator
+	// object when the array's @@iterator is the standard
+	// Array.prototype.values (see Runtime.arrayCursor). iterator still
+	// points at the array object itself so the runtime stays reachable,
+	// but the array must never be consulted for iterator methods:
+	// returnIter and materialise special-case this state. arrDone
+	// mirrors the reference array iterator once it has reported done:
+	// the cursor stays done (arr is kept) so later steps keep
+	// reporting done and closing never falls through to the generic
+	// path.
+	arr     *arrayObject
+	arrIdx  int64
+	arrDone bool
+}
+
+// stdFastPath reports whether stepping this record is known to be the
+// standard array iteration — either a real iterator object whose next
+// is a builtin (nextRes set) or a direct array cursor — which is what
+// the bulk-copy fast paths in the Array/Set/WeakSet constructors rely
+// on when combined with checkStdArray.
+func (ir *iteratorRecord) stdFastPath() bool {
+	return ir.nextRes != nil || ir.arr != nil
 }
 
 func (r *Runtime) wrapIterSeq(nextFunc reflect.Value) (func(Value) (Value, bool), func()) {
@@ -3005,9 +3029,82 @@ func (r *Runtime) getGoFuncIterator(fn reflect.Value) func(FunctionCall) Value {
 	return nil
 }
 
+// arrayCursor returns a direct iteration cursor over obj if obj is a
+// plain array whose @@iterator is the standard Array.prototype.values
+// function, and nil if the generic iterator protocol must be used.
+// method is the already-fetched @@iterator value of obj: GetIterator
+// performs a single Get of @@iterator (an accessor getter must run
+// exactly once), so the caller reads it and hands the value over.
+// Stepping the cursor performs exactly the same property reads as the
+// array iterator object it replaces (live length, per-index Get), so
+// the observable behaviour is identical; only the iterator object's
+// allocation is skipped. Consumers that need to call the iterator's
+// own methods (generator delegation, async iteration) must materialise
+// the cursor first, see iteratorRecord.materialise.
+func (r *Runtime) arrayCursor(obj Value, method Value) *iteratorRecord {
+	o, ok := asObject(obj)
+	if !ok {
+		return nil
+	}
+	arr, ok := o.self.(*arrayObject)
+	if !ok {
+		return nil
+	}
+	// Note: getArrayValues() materialises the standard values function
+	// on first use; comparing against the cached global directly would
+	// silently disable the cursor until something else materialised it.
+	if !identical(method, valObj(r.getArrayValues())) {
+		return nil
+	}
+	// The iterator object the generic path would create resolves its
+	// "next" method through ArrayIteratorPrototype; if that has been
+	// replaced (or removed), the replacement must be honoured, so the
+	// cursor only applies while it is still the original function.
+	// Fetching the prototype also captures the original function in
+	// global.arrayIteratorNext on first use.
+	iterProto := r.getArrayIteratorPrototype()
+	if r.global.arrayIteratorNext == nil ||
+		!identical(iterProto.self.getStr("next", Value{}), valObj(r.global.arrayIteratorNext)) {
+		return nil
+	}
+	return &iteratorRecord{iterator: o, arr: arr}
+}
+
+// materialise converts a direct array cursor into a regular iterator
+// record by creating the iterator object through the standard
+// Array.prototype.values method, carrying over the current position.
+// It returns the record unchanged if it is not a cursor.
+func (ir *iteratorRecord) materialise() *iteratorRecord {
+	if ir.arr == nil {
+		return ir
+	}
+	r := ir.iterator.runtime
+	method := toMethod(valObj(r.global.arrayValues))
+	iterObj := r.toObject(method(FunctionCall{This: valObj(ir.iterator)}))
+	rec := r.getIteratorDirect(iterObj)
+	if ai, ok := iterObj.self.(*arrayIterObject); ok {
+		ai.nextIdx = ir.arrIdx
+		if ir.arrDone {
+			// The cursor already reported done; a real array
+			// iterator stays done, so mark the materialised
+			// iterator exhausted as well.
+			ai.obj = nil
+		}
+	}
+	return rec
+}
+
 func (r *Runtime) getIterator(obj Value, method func(FunctionCall) Value) *iteratorRecord {
 	if method == nil {
-		method = toMethod(r.getV(obj, valSym(SymIterator)))
+		// Read @@iterator exactly once: the value is handed to
+		// arrayCursor and reused for the generic path when the
+		// cursor does not apply, so an accessor getter on obj
+		// cannot run twice for a single GetIterator.
+		methodVal := r.getV(obj, valSym(SymIterator))
+		if rec := r.arrayCursor(obj, methodVal); rec != nil {
+			return rec
+		}
+		method = toMethod(methodVal)
 	}
 	if method != nil {
 		iter := r.toObject(method(FunctionCall{
@@ -3040,7 +3137,9 @@ func (r *Runtime) getAsyncIterator(obj Value) *iteratorRecord {
 	if method := toMethod(r.getV(obj, valSym(SymAsyncIterator))); method != nil {
 		return r.getIterator(obj, method)
 	}
-	return r.createAsyncFromSyncIterator(r.getIterator(obj, nil))
+	// The async wrapper calls the sync iterator's next method directly,
+	// so a direct array cursor has to be materialised first.
+	return r.createAsyncFromSyncIterator(r.getIterator(obj, nil).materialise())
 }
 
 // createAsyncFromSyncIterator implements CreateAsyncFromSyncIterator. The iterator object has next, return and
@@ -3155,7 +3254,7 @@ func iteratorValue(iterResult *Object) Value {
 func (ir *iteratorRecord) iterate(step func(Value)) {
 	r := ir.iterator.runtime
 	for {
-		if ir.next == nil {
+		if ir.next == nil && ir.arr == nil {
 			panic(r.NewTypeError("iterator.next is missing or not a function"))
 		}
 		value, valid := ir.stepValue()
@@ -3188,6 +3287,12 @@ func (ir *iteratorRecord) step() (value Value, ex *Exception) {
 }
 
 func (ir *iteratorRecord) returnIter() {
+	if ir.arr != nil {
+		// Direct array cursor: there is no iterator object, and the
+		// array itself must not be consulted for a "return" method.
+		ir.close()
+		return
+	}
 	if ir.iterator == nil {
 		return
 	}
@@ -3204,6 +3309,7 @@ func (ir *iteratorRecord) close() {
 	ir.iterator = nil
 	ir.next = nil
 	ir.nextRes = nil
+	ir.arr = nil
 }
 
 // ForOf is a Go equivalent of for-of loop. The function panics if an exception is thrown at any point

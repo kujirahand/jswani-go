@@ -135,8 +135,36 @@ func (r *Runtime) getIteratorFlattenable(obj Value, iterateStrings bool) *iterat
 	return r.getIteratorDirect(r.toObject(iter))
 }
 
+// arrStep advances a direct array cursor (see Runtime.arrayCursor). It
+// performs the same reads as arrayIterObject.nextResult for the values
+// kind: the length is re-read on every step and each element is fetched
+// with an ordinary Get, so live mutation, holes and getters behave
+// exactly as with a real array iterator object.
+func (ir *iteratorRecord) arrStep() (Value, bool) {
+	if ir.arr == nil || ir.arrDone {
+		return _undefined, false
+	}
+	obj := ir.iterator
+	l := toLength(obj.self.getStr("length", Value{}))
+	index := ir.arrIdx
+	if index >= l {
+		// Stay done like the reference iterator (which clears its
+		// array reference and keeps reporting done): keep the
+		// cursor identity instead of dropping it, so that later
+		// steps keep reporting done and returnIter never falls
+		// through to consulting the array for iterator methods.
+		ir.arrDone = true
+		return _undefined, false
+	}
+	ir.arrIdx++
+	return nilSafe(obj.self.getIdx(valueInt(index), Value{})), true
+}
+
 // stepValue implements IteratorStepValue. It returns false if the iterator is exhausted.
 func (ir *iteratorRecord) stepValue() (Value, bool) {
+	if ir.arr != nil {
+		return ir.arrStep()
+	}
 	r := ir.iterator.runtime
 	if ir.next == nil {
 		panic(r.NewTypeError("iterator.next is missing or not a function"))
@@ -153,6 +181,10 @@ func (ir *iteratorRecord) stepValue() (Value, bool) {
 
 // stepDone implements IteratorStep. Unlike stepValue it does not read the value of the result.
 func (ir *iteratorRecord) stepDone() bool {
+	if ir.arr != nil {
+		_, ok := ir.arrStep()
+		return !ok
+	}
 	r := ir.iterator.runtime
 	if ir.next == nil {
 		panic(r.NewTypeError("iterator.next is missing or not a function"))
