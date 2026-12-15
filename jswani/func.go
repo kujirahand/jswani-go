@@ -590,11 +590,7 @@ func (f *baseFuncObject) initLengthNameSlots() bool {
 		return false
 	}
 	shapes := &o.val.runtime.shapes
-	withLength := shapes.child(nil, "length")
-	if withLength == nil {
-		return false
-	}
-	withName := shapes.child(withLength, "name")
+	withName := shapes.funcLenNameShape()
 	if withName == nil {
 		return false
 	}

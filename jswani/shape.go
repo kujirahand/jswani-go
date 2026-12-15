@@ -45,6 +45,12 @@ type shapeKey struct {
 type shapeTable struct {
 	empty *shape
 	trans map[shapeKey]*shape
+
+	// lenName caches the shape of a freshly created function object (the
+	// empty shape extended with "length" and then "name"). Function objects
+	// are created in bulk, so resolving these two transitions once per
+	// Runtime instead of per function saves two map lookups per creation.
+	lenName *shape
 }
 
 func (t *shapeTable) emptyShape() *shape {
@@ -81,6 +87,25 @@ func (t *shapeTable) child(parent *shape, name unistring.String) *shape {
 	}
 	t.trans[key] = s
 	return s
+}
+
+// funcLenNameShape returns the cached shape obtained by adding "length" and
+// then "name" to the empty shape. It returns nil when the shape does not
+// exist yet and the table is full, mirroring child.
+func (t *shapeTable) funcLenNameShape() *shape {
+	if t.lenName != nil {
+		return t.lenName
+	}
+	withLength := t.child(nil, "length")
+	if withLength == nil {
+		return nil
+	}
+	withName := t.child(withLength, "name")
+	if withName == nil {
+		return nil
+	}
+	t.lenName = withName
+	return withName
 }
 
 // lookup returns the slot index of name or -1. It is safe to call on a nil shape (the empty shape).
