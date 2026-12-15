@@ -101,6 +101,111 @@ func (p *regexpPattern) findAllSubmatchIndex(s String, start int, limit int, sti
 	return p.regexp2Wrapper.findAllSubmatchIndex(s, start, limit, sticky, p.unicode)
 }
 
+// findAllMatchPairs is findAllSubmatchIndex reduced to the whole-match
+// ranges, returned as flat start/end pairs (Issue #141). Callers that
+// never look at capture groups (a global replace with a literal
+// replacement string, a global match) can skip materialising a
+// regexpResult per match. ok is false when a match reports capture
+// groups; the caller must then use findAllSubmatchIndex instead.
+func (p *regexpPattern) findAllMatchPairs(s String, start int, sticky bool) (pairs []int, ok bool) {
+	return p.regexp2Wrapper.findAllMatchPairs(s, start, sticky, p.unicode)
+}
+
+func (r *regexp2Wrapper) findAllMatchPairs(s String, start int, sticky, fullUnicode bool) ([]int, bool) {
+	a, u := devirtualizeString(s)
+	if u != nil {
+		if fullUnicode {
+			return r.findAllMatchPairsUnicode(u, start, sticky)
+		}
+		return r.findAllMatchPairsUTF16(strUnicode(u), start, sticky)
+	}
+	return r.findAllMatchPairsUTF16(strASCII(a), start, sticky)
+}
+
+func (r *regexp2Wrapper) findAllMatchPairsUTF16(s String, start int, sticky bool) ([]int, bool) {
+	bp, runes := borrowRunes(s)
+	defer runeBufPool.Put(bp)
+	pairs := make([]int, 0, 256)
+	aborted := false
+	err := r.rx.FindRunesMatches(runes, start, func(match regexp2.MatchView) bool {
+		if match.GroupCount() > 1 {
+			aborted = true
+			return false
+		}
+		pos, length, _ := match.GroupRange(0)
+		if sticky {
+			if pos != start {
+				return false
+			}
+			if length == 0 {
+				start = advanceStringIndex(s, start, false)
+			} else {
+				start = pos + length
+			}
+		}
+		pairs = append(pairs, pos, pos+length)
+		return true
+	})
+	if err != nil {
+		panic(rangeError(err.Error()))
+	}
+	if aborted {
+		return nil, false
+	}
+	return pairs, true
+}
+
+func (r *regexp2Wrapper) findAllMatchPairsUnicode(s unicodeString, start int, sticky bool) ([]int, bool) {
+	var posMap []int
+	var runes []rune
+	var mappedStart int
+	var splitPair bool
+	var savedRune rune
+	if cache := r.cache; cache != nil && cache.posMap != nil && cache.target.SameAs(valStr(strUnicode(s))) {
+		runes, posMap = cache.runes, cache.posMap
+		mappedStart, splitPair = posMapReverseLookup(posMap, start)
+	} else {
+		posMap, runes, mappedStart, splitPair = buildPosMap(&lenientUtf16Decoder{utf16Reader: s.utf16Reader()}, s.Length(), start)
+	}
+	if splitPair {
+		// temporarily set the rune at mappedStart to the second code point of the pair
+		_, second := utf16.EncodeRune(runes[mappedStart])
+		savedRune, runes[mappedStart] = runes[mappedStart], second
+		defer func() { runes[mappedStart] = savedRune }()
+	}
+	pairs := make([]int, 0, 256)
+	aborted := false
+	err := r.rx.FindRunesMatches(runes, mappedStart, func(match regexp2.MatchView) bool {
+		if match.GroupCount() > 1 {
+			aborted = true
+			return false
+		}
+		startPos, length, _ := match.GroupRange(0)
+		mStart, mEnd := posMap[startPos], posMap[startPos+length]
+		if sticky {
+			if mStart != start {
+				return false
+			}
+			if mStart == mEnd {
+				// Mirrors findAllSubmatchIndexUnicode, which also
+				// advances by one code unit here.
+				start = advanceStringIndex(strUnicode(s), start, false)
+			} else {
+				start = mEnd
+			}
+		}
+		pairs = append(pairs, mStart, mEnd)
+		return true
+	})
+	if err != nil {
+		panic(rangeError(err.Error()))
+	}
+	if aborted {
+		return nil, false
+	}
+	return pairs, true
+}
+
 // regexpPatternAlloc lets a cloned regexpPattern and its regexp2Wrapper share one allocation.
 type regexpPatternAlloc struct {
 	p regexpPattern

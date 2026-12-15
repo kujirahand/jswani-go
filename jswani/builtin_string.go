@@ -721,6 +721,71 @@ func (r *Runtime) stringReplace(s String, found []regexpResult, newstring String
 	return valStr(buf.String())
 }
 
+// stringContainsDollar reports whether s contains a '$', which
+// decides whether a replacement string needs substitution
+// processing at all.
+func stringContainsDollar(s String) bool {
+	a, u := devirtualizeString(s)
+	if u != nil {
+		for _, c := range u[1:] {
+			if c == '$' {
+				return true
+			}
+		}
+		return false
+	}
+	return strings.ContainsRune(string(a), '$')
+}
+
+// stringReplacePairs builds a global replacement from the flat match
+// ranges collected by findAllMatchPairs and a literal replacement
+// string (the caller has checked it contains no '$', so no
+// substitution processing applies). It is the counterpart of
+// stringReplace for callers that never materialised []regexpResult.
+func (r *Runtime) stringReplacePairs(s String, pairs []int, replacement String) Value {
+	if len(pairs) == 0 {
+		return valStr(s)
+	}
+	a, u := devirtualizeString(s)
+	ra, ru := devirtualizeString(replacement)
+	if u == nil && ru == nil {
+		// Pre-size the output like stringReplace's literal fast path.
+		lengthS := s.Length()
+		count := len(pairs) / 2
+		if len(ra) <= (math.MaxInt-lengthS)/count {
+			size := lengthS + len(ra)*count
+			for i := 0; i < len(pairs); i += 2 {
+				size -= pairs[i+1] - pairs[i]
+			}
+			if size <= max(lengthS, 1<<20) {
+				var out strings.Builder
+				out.Grow(size)
+				lastIndex := 0
+				for i := 0; i < len(pairs); i += 2 {
+					out.WriteString(string(a[lastIndex:pairs[i]]))
+					out.WriteString(string(ra))
+					lastIndex = pairs[i+1]
+				}
+				out.WriteString(string(a[lastIndex:]))
+				return valStr(strASCII(asciiString(out.String())))
+			}
+		}
+	}
+	var buf StringBuilder
+	lastIndex := 0
+	for i := 0; i < len(pairs); i += 2 {
+		if pairs[i] > lastIndex {
+			buf.WriteString(s.Substring(lastIndex, pairs[i]))
+		}
+		buf.WriteString(replacement)
+		lastIndex = pairs[i+1]
+	}
+	if lastIndex < s.Length() {
+		buf.WriteString(s.Substring(lastIndex, s.Length()))
+	}
+	return valStr(buf.String())
+}
+
 func (r *Runtime) stringproto_replace(call FunctionCall) Value {
 	r.checkObjectCoercible(call.This)
 	searchValue := call.Argument(0)
@@ -854,6 +919,49 @@ func (r *Runtime) stringproto_slice(call FunctionCall) Value {
 	return valStr(stringEmpty)
 }
 
+// splitASCII builds the pieces of splitting s at sep directly as
+// values, without the intermediate []string that strings.SplitN
+// allocates (Issue #141). splitLimit has strings.SplitN semantics
+// (the caller's limit+1 for a positive limit, -1 for no limit): the
+// result holds at most splitLimit pieces and the last one keeps the
+// unsplit remainder; the caller truncates it to the JS limit. An
+// empty separator splits after every byte, which for an ASCII string
+// (one byte per UTF-16 code unit) is exactly what SplitN's
+// UTF-8-aware split produces on ASCII input.
+func splitASCII(s, sep asciiString, splitLimit int) []Value {
+	str := string(s)
+	sepStr := string(sep)
+	if sepStr == "" {
+		if len(str) == 0 {
+			return []Value{} // SplitN("", "") is []
+		}
+		n := len(str)
+		if splitLimit >= 0 && n > splitLimit {
+			n = splitLimit
+		}
+		values := make([]Value, 0, n)
+		for i := 0; i < n-1; i++ {
+			values = append(values, valStr(strASCII(asciiString(str[i:i+1]))))
+		}
+		return append(values, valStr(strASCII(asciiString(str[n-1:]))))
+	}
+	n := strings.Count(str, sepStr) + 1
+	if splitLimit >= 0 && n > splitLimit {
+		n = splitLimit
+	}
+	values := make([]Value, 0, n)
+	start := 0
+	for len(values) < n-1 {
+		idx := strings.Index(str[start:], sepStr)
+		if idx < 0 {
+			break
+		}
+		values = append(values, valStr(strASCII(asciiString(str[start:start+idx]))))
+		start += idx + len(sepStr)
+	}
+	return append(values, valStr(strASCII(asciiString(str[start:]))))
+}
+
 func (r *Runtime) stringproto_split(call FunctionCall) Value {
 	r.checkObjectCoercible(call.This)
 	separatorValue := call.Argument(0)
@@ -894,15 +1002,12 @@ func (r *Runtime) stringproto_split(call FunctionCall) Value {
 				splitLimit = limit + 1
 			}
 
-			split := strings.SplitN(string(sa), string(sepa), splitLimit)
+			split := splitASCII(sa, sepa, splitLimit)
 
 			if limit > 0 && len(split) > limit {
 				split = split[:limit]
 			}
-			valueArray = make([]Value, len(split))
-			for index, value := range split {
-				valueArray[index] = valStr(strASCII(asciiString(value)))
-			}
+			valueArray = split
 		} else {
 			// Unicode separator will never match an ASCII string
 			return valObj(r.newArrayValues([]Value{valStr(s)}))

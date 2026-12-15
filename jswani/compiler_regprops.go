@@ -57,6 +57,104 @@ func (ic *propIC) loadFast(v Value) (Value, bool) {
 	return Value{}, false
 }
 
+// Primitive string receivers (Issue #141).
+//
+// A named read on a primitive string resolves through a fresh wrapper
+// object: its own data properties are only "length" (served by the
+// isLength branch of loadFast, and excluded here) and the indexed
+// characters (index-like names, which the prototypes have no own
+// property for, so recording finds nothing). Every other name resolves
+// on String.prototype, then on its prototype (Object.prototype). Both
+// are templatedObjects, so, as with tmplEntry, an entry keyed on their
+// identity and propGen stays valid until either gains, loses or
+// replaces an own string-keyed property — propsChanged is called by
+// every such mutation path (setOwnStr, defineOwnPropertyStr,
+// deleteStr) — and a cached *valueProperty is re-read on every hit, so
+// in-place writes to its value are seen as well. Accessors are never
+// cached (tmplDataValue refuses them), so a getter installed on a
+// prototype still runs, with the primitive as receiver, via the slow
+// path. A prototype swap is caught by the identity check, because the
+// current prototype is fetched on every load.
+
+var enableStrPrimIC = true
+
+type strPrimEntry struct {
+	proto  *templatedObject // String.prototype
+	gen    uint64           // proto.propGen when recorded
+	proto2 *templatedObject // proto's prototype; depth 1 only
+	gen2   uint64           // proto2.propGen when recorded
+	depth  int              // 0: resolved on proto, 1: resolved on proto2
+	prop   Value            // the raw own property of the resolving object
+}
+
+func (ic *propIC) loadStrPrim(v Value, r *Runtime) (Value, bool) {
+	e := ic.scache.Load()
+	if e == nil || !enableStrPrimIC {
+		return Value{}, false
+	}
+	if _, ok := asString(v); !ok {
+		return Value{}, false
+	}
+	t := templatedOf(r.getStringPrototype())
+	if t == nil || t != e.proto || t.propGen != e.gen {
+		return Value{}, false
+	}
+	if e.depth == 1 {
+		p2 := t.proto()
+		if p2 == nil {
+			return Value{}, false
+		}
+		t2 := templatedOf(p2)
+		if t2 == nil || t2 != e.proto2 || t2.propGen != e.gen2 {
+			return Value{}, false
+		}
+	}
+	return tmplDataValue(e.prop)
+}
+
+// recordStrPrim caches the resolution of ic.name for primitive string
+// receivers after a slow-path read, which has materialised the
+// template properties it visited. Only own data properties of
+// String.prototype or of its prototype are cached.
+func (ic *propIC) recordStrPrim(v Value, r *Runtime) {
+	if !enableStrPrimIC || ic.isLength {
+		return
+	}
+	if _, ok := asString(v); !ok {
+		return
+	}
+	if ic.misses.Load() >= icMaxMisses {
+		return
+	}
+	t := templatedOf(r.getStringPrototype())
+	if t == nil {
+		return
+	}
+	if p, exists := t.ownGet(ic.name); exists {
+		if _, ok := tmplDataValue(p); !ok {
+			return
+		}
+		ic.misses.Add(1)
+		ic.scache.Store(&strPrimEntry{proto: t, gen: t.propGen, prop: p})
+		return
+	}
+	p2 := t.proto()
+	if p2 == nil {
+		return
+	}
+	t2 := templatedOf(p2)
+	if t2 == nil {
+		return
+	}
+	if p, exists := t2.ownGet(ic.name); exists {
+		if _, ok := tmplDataValue(p); !ok {
+			return
+		}
+		ic.misses.Add(1)
+		ic.scache.Store(&strPrimEntry{proto: t, gen: t.propGen, proto2: t2, gen2: t2.propGen, depth: 1, prop: p})
+	}
+}
+
 // regRecvOf recognises a receiver load. Unlike regSrcOf it accepts
 // `this` (loadStack 0 / loadStack1 0, both read stack[sb]) and rejects
 // constants.
@@ -87,6 +185,11 @@ func (r *regGetProp) exec(vm *vm) {
 			vm.pc += 2
 			return
 		}
+		if res, ok := r.ic.loadStrPrim(v, vm.r); ok {
+			vm.push(res)
+			vm.pc += 2
+			return
+		}
 	}
 	r.orig.exec(vm)
 }
@@ -100,6 +203,14 @@ type regGetPropDup struct {
 func (r *regGetPropDup) exec(vm *vm) {
 	if v, ok := r.recv.get(vm); ok {
 		if res, ok := r.ic.loadFast(v); ok {
+			vm.stack.expand(vm.sp + 1)
+			vm.stack[vm.sp] = v
+			vm.stack[vm.sp+1] = res
+			vm.sp += 2
+			vm.pc += 3
+			return
+		}
+		if res, ok := r.ic.loadStrPrim(v, vm.r); ok {
 			vm.stack.expand(vm.sp + 1)
 			vm.stack[vm.sp] = v
 			vm.stack[vm.sp+1] = res
@@ -122,6 +233,11 @@ type regGetPropNum struct {
 func (r *regGetPropNum) exec(vm *vm) {
 	if v, ok := r.recv.get(vm); ok {
 		if res, ok := r.ic.loadFast(v); ok {
+			vm.setFusedTmp(r.tmp, numericTmp(res)) // pc++
+			vm.pc += int(r.skip) + 1
+			return
+		}
+		if res, ok := r.ic.loadStrPrim(v, vm.r); ok {
 			vm.setFusedTmp(r.tmp, numericTmp(res)) // pc++
 			vm.pc += int(r.skip) + 1
 			return

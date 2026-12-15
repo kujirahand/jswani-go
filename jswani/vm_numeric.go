@@ -725,6 +725,12 @@ func (g *getPropNum) exec(vm *vm) {
 		vm.pc += g.skip
 		return
 	}
+	if res, ok := g.loadStrPrim(v, vm.r); ok {
+		vm.sp--
+		vm.setFusedTmp(g.tmp, numericTmp(res))
+		vm.pc += g.skip
+		return
+	}
 	obj := v.baseObject(vm.r)
 	if obj == nil {
 		vm.throw(vm.r.NewTypeError("Cannot read property '%s' of undefined", g.name))
@@ -732,6 +738,7 @@ func (g *getPropNum) exec(vm *vm) {
 	}
 	res := nilSafe(obj.self.getStr(g.name, v))
 	g.record(v)
+	g.recordStrPrim(v, vm.r)
 	vm.sp--
 	vm.setFusedTmp(g.tmp, numericTmp(res))
 	vm.pc += g.skip
