@@ -13,12 +13,33 @@ type mapEntry struct {
 	hash               uint64
 }
 
+// Entries are handed out from chunks of mapEntryChunkSize so that bulk
+// insertion does not allocate every entry individually. Entry addresses
+// must remain stable because iterators hold on to them, so a chunk is
+// never moved and a removed entry's slot is never reused: removal only
+// clears the entry's key and value and unlinks it, and the slot's memory
+// is reclaimed when the whole map is cleared or collected.
+const mapEntryChunkSize = 256
+
 type orderedMap struct {
 	hash                *maphash.Hash
 	seed                maphash.Seed
 	hashTable           []*mapEntry
 	iterFirst, iterLast *mapEntry
 	size                int
+
+	chunk     []mapEntry // current entry chunk being filled; nil until the first insert
+	chunkUsed int        // number of entries already handed out from chunk
+}
+
+func (m *orderedMap) allocEntry() *mapEntry {
+	if m.chunkUsed == len(m.chunk) {
+		m.chunk = make([]mapEntry, mapEntryChunkSize)
+		m.chunkUsed = 0
+	}
+	entry := &m.chunk[m.chunkUsed]
+	m.chunkUsed++
+	return entry
 }
 
 type orderedMapIter struct {
@@ -49,16 +70,23 @@ func (m *orderedMap) grow() {
 	m.hashTable = buckets
 }
 
-func (m *orderedMap) insert(key, value Value, h uint64) {
+// insert adds a new entry for a key that lookup has already reported as
+// absent. bi is the bucket index computed by that lookup; it is only
+// valid if the table does not grow first, in which case it is recomputed.
+func (m *orderedMap) insert(key, value Value, h uint64, bi int) {
 	if isFloatZeroValue(key) {
 		key = intToValue(0)
 	}
 	if m.size == len(m.hashTable) {
 		m.grow()
+		bi = m.bucket(h, len(m.hashTable))
 	}
-	i := m.bucket(h, len(m.hashTable))
-	entry := &mapEntry{key: key, value: value, hash: h, hNext: m.hashTable[i]}
-	m.hashTable[i] = entry
+	entry := m.allocEntry()
+	entry.key = key
+	entry.value = value
+	entry.hash = h
+	entry.hNext = m.hashTable[bi]
+	m.hashTable[bi] = entry
 	if m.iterLast != nil {
 		entry.iterPrev = m.iterLast
 		m.iterLast.iterNext = entry
@@ -69,13 +97,17 @@ func (m *orderedMap) insert(key, value Value, h uint64) {
 	m.size++
 }
 
-func (m *orderedMap) lookup(key Value) (h uint64, entry, hPrev *mapEntry) {
+// lookup finds the entry for key. It also returns the key's hash and the
+// index of the bucket the entry is in (or would be inserted into), so
+// callers do not have to compute the bucket a second time.
+func (m *orderedMap) lookup(key Value) (h uint64, entry, hPrev *mapEntry, bi int) {
 	if isFloatZeroValue(key) {
 		key = intToValue(0)
 	}
 	h = key.hash(m.hash)
 	if len(m.hashTable) != 0 {
-		for entry = m.hashTable[m.bucket(h, len(m.hashTable))]; entry != nil; entry = entry.hNext {
+		bi = m.bucket(h, len(m.hashTable))
+		for entry = m.hashTable[bi]; entry != nil; entry = entry.hNext {
 			if entry.hash == h && entry.key.SameAs(key) {
 				break
 			}
@@ -86,16 +118,16 @@ func (m *orderedMap) lookup(key Value) (h uint64, entry, hPrev *mapEntry) {
 }
 
 func (m *orderedMap) set(key, value Value) {
-	h, entry, _ := m.lookup(key)
+	h, entry, _, bi := m.lookup(key)
 	if entry != nil {
 		entry.value = value
 	} else {
-		m.insert(key, value, h)
+		m.insert(key, value, h, bi)
 	}
 }
 
 func (m *orderedMap) get(key Value) Value {
-	_, entry, _ := m.lookup(key)
+	_, entry, _, _ := m.lookup(key)
 	if entry != nil {
 		return entry.value
 	}
@@ -104,16 +136,16 @@ func (m *orderedMap) get(key Value) Value {
 }
 
 func (m *orderedMap) getOrInsert(key, value Value) Value {
-	h, entry, _ := m.lookup(key)
+	h, entry, _, bi := m.lookup(key)
 	if entry != nil {
 		return entry.value
 	}
-	m.insert(key, value, h)
+	m.insert(key, value, h, bi)
 	return value
 }
 
 func (m *orderedMap) remove(key Value) bool {
-	h, entry, hPrev := m.lookup(key)
+	_, entry, hPrev, bi := m.lookup(key)
 	if entry != nil {
 		entry.key = Value{}
 		entry.value = Value{}
@@ -132,7 +164,7 @@ func (m *orderedMap) remove(key Value) bool {
 
 		// remove from the hashTable
 		if hPrev == nil {
-			m.hashTable[m.bucket(h, len(m.hashTable))] = entry.hNext
+			m.hashTable[bi] = entry.hNext
 		} else {
 			hPrev.hNext = entry.hNext
 		}
@@ -146,7 +178,7 @@ func (m *orderedMap) remove(key Value) bool {
 }
 
 func (m *orderedMap) has(key Value) bool {
-	_, entry, _ := m.lookup(key)
+	_, entry, _, _ := m.lookup(key)
 	return entry != nil
 }
 
@@ -209,6 +241,10 @@ func (m *orderedMap) clear() {
 	m.iterLast = nil
 	m.hashTable = nil
 	m.size = 0
+	// The entries have been emptied by the walk above, so live iterators
+	// observe an empty map; the chunks can now be dropped entirely.
+	m.chunk = nil
+	m.chunkUsed = 0
 }
 
 func (m *orderedMap) copyTo(dest *orderedMap) {
