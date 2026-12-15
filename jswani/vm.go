@@ -1296,6 +1296,12 @@ func (vm *vm) popCtx() {
 		// capture armed by the caller, for _ret to consume.
 		vm.prg, vm.stash, vm.privEnv, vm.newTarget, vm.result, vm.pc, vm.sb, vm.args = ctx.prg, ctx.stash, ctx.privEnv, ctx.newTarget, ctx.result, ctx.pc, ctx.sb, ctx.args
 		vm.numCapture = ctx.numCapture
+		// Clear the frame so the finished activation's references are
+		// not retained in the call stack's spare capacity (the slim
+		// and full paths below clear theirs the same way).
+		if ctx.prg != nil {
+			*ctx = context{}
+		}
 		vm.callStack = vm.callStack[:l]
 		return
 	}
