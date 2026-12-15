@@ -2,6 +2,7 @@ package jswani
 
 import (
 	"fmt"
+	"math"
 	"reflect"
 
 	"github.com/kujirahand/jswani-go/unistring"
@@ -843,14 +844,23 @@ func (f *baseFuncObject) lenNameOrderedNames(stored []unistring.String) []unistr
 	if !frontLen && !frontName {
 		return stored
 	}
+	// length and name are the first string properties created on a
+	// function object, but array-index keys always sort before all
+	// string keys: keep the leading index run (the stored order is
+	// already normalised by ensurePropOrder) ahead of them.
+	i := 0
+	for i < len(stored) && strToArrayIdx(stored[i]) != math.MaxUint32 {
+		i++
+	}
 	names := make([]unistring.String, 0, len(stored)+2)
+	names = append(names, stored[:i]...)
 	if frontLen {
 		names = append(names, "length")
 	}
 	if frontName {
 		names = append(names, "name")
 	}
-	for _, n := range stored {
+	for _, n := range stored[i:] {
 		if n == "length" && frontLen || n == "name" && frontName {
 			continue
 		}

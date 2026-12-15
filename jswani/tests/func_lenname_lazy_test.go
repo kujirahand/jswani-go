@@ -199,3 +199,20 @@ func TestLazyLenNameClassAndGeneratorPrototype(t *testing.T) {
 		return res.join("|");
 	})()`, "length,name,prototype|length,name,prototype|2|C|1|gf|object|object")
 }
+
+func TestLazyLenNameOrderWithIndexKeys(t *testing.T) {
+	// Array-index keys sort before all string keys in
+	// [[OwnPropertyKeys]], including the (virtual) length and name,
+	// which are only the first *string* properties of the class
+	// constructor. Regression test for the Test262 failure in
+	// computed-property-names/class/static/method-number-order.js.
+	runTPKScript(t, `(function () {
+		class C {
+			static a() { return 'A'; }
+			static [1]() { return 'B'; }
+			static c() { return 'C'; }
+			static [2]() { return 'D'; }
+		}
+		return Object.getOwnPropertyNames(C).join(",");
+	})()`, "1,2,length,name,prototype,a,c")
+}
