@@ -6422,10 +6422,14 @@ func (n _newCall) exec(vm *vm) {
 	if de := f.prg.directEnter; de != nil {
 		// Issue #78 PR1b: run the enter inline (it does not touch
 		// newTarget) and resume at pc 1. Still counted as countNewFast.
+		// pc is set to 0 first so that a panic inside enter observes
+		// the same state as the generic path (pc 0 in the callee).
+		vm.pc = 0
 		de.enter(vm)
 		vm.pc = 1
 	} else if de := f.prg.directEnterFunc; de != nil {
 		// Issue #147: the stashing counterpart of the above.
+		vm.pc = 0
 		de.enter(vm)
 		vm.pc = 1
 	} else {

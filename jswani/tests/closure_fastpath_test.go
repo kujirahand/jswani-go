@@ -160,6 +160,65 @@ func TestStashDirectEnterNewCall(t *testing.T) {
 	})()`, "42,P,true,true")
 }
 
+func TestFuncInitDeleteLengthName(t *testing.T) {
+	// length/name are configurable: deleting them after the direct
+	// shape init must behave exactly as after a generic _put (the
+	// Function.prototype defaults, length 0 and name "", show through
+	// once the own properties are gone), and an accessor can be
+	// installed under the same name afterwards.
+	runTPKScript(t, `(function () {
+		function foo(a) {}
+		var res = [delete foo.length, delete foo.name, foo.length, foo.name];
+		Object.defineProperty(foo, "name", {get: function () { return "G"; }});
+		res.push(foo.name);
+		return res.join(",");
+	})()`, "true,true,0,,G")
+}
+
+func TestStashDirectEnterNewTarget(t *testing.T) {
+	// new.target must be visible inside a stashing constructor that
+	// was entered through the _newCall direct path.
+	runTPKScript(t, `(function () {
+		function C(a) {
+			let x = a * 3;
+			this.get = function () { return x; };
+			this.ntIsC = (new.target === C);
+			this.ntName = new.target ? new.target.name : "none";
+		}
+		var inst = new C(5);
+		return [inst.get(), inst.ntIsC, inst.ntName].join(",");
+	})()`, "15,true,C")
+}
+
+func TestStashDirectEnterNewCallThrowRecovery(t *testing.T) {
+	// A stashing constructor entered directly by _newCall throws:
+	// the caller's try/catch must observe the exception and the VM
+	// state (sb/sp/stash) must be fully restored, so later direct
+	// enters, plain and via new, behave normally.
+	runTPKScript(t, `(function () {
+		function C(a) {
+			let x = a;
+			this.get = function () { return x; };
+			if (a < 0) { throw new Error("neg"); }
+		}
+		var out = [];
+		try {
+			new C(-1);
+			out.push("no-throw");
+		} catch (e) {
+			out.push("caught:" + e.message);
+		}
+		var ok = new C(9);
+		out.push(ok.get());
+		function make(v) {
+			let y = v;
+			return function () { return y; };
+		}
+		out.push(make(4)());
+		return out.join(",");
+	})()`, "caught:neg,9,4")
+}
+
 func TestClosurePerIterationBindings(t *testing.T) {
 	runTPKScript(t, `(function () {
 		var fns = [];
