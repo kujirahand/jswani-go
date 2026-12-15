@@ -1958,6 +1958,9 @@ func (e *compiledFunctionLiteral) compile() (prg *Program, name unistring.String
 		if efs, ok := prg.code[0].(*enterFuncStashless); ok {
 			prg.directEnter = efs
 		}
+		if ef, ok := prg.code[0].(*enterFunc); ok {
+			prg.directEnterFunc = ef
+		}
 	}
 	// e.c.p.dumpCode()
 	if enterFunc2Mark != -1 {

@@ -565,11 +565,43 @@ func (f *baseFuncObject) init(name unistring.String, length Value) {
 
 	f.lenProp.configurable = true
 	f.lenProp.value = length
-	f._put("length", valProp(&f.lenProp))
 
 	f.nameProp.configurable = true
 	f.nameProp.value = valStr(stringValueFromRaw(name))
+
+	if f.initLengthNameSlots() {
+		return
+	}
+	f._put("length", valProp(&f.lenProp))
 	f._put("name", valProp(&f.nameProp))
+}
+
+// initLengthNameSlots installs the "length" and "name" properties of a
+// freshly initialised function object by transitioning its (empty) shape
+// directly, instead of going through the generic _put path (an own-property
+// lookup plus a slot append per property). Function objects are created in
+// bulk by closure-heavy code, so this is on a hot path. It reports false
+// when the direct transition is unavailable (no runtime, or the shape
+// table cannot grow), in which case the caller falls back to _put, which
+// demotes the object to dictionary mode exactly as before.
+func (f *baseFuncObject) initLengthNameSlots() bool {
+	o := &f.baseObject
+	if o.shape != nil || o.dict() || o.val == nil || o.val.runtime == nil {
+		return false
+	}
+	shapes := &o.val.runtime.shapes
+	withLength := shapes.child(nil, "length")
+	if withLength == nil {
+		return false
+	}
+	withName := shapes.child(withLength, "name")
+	if withName == nil {
+		return false
+	}
+	o.inl[0] = valProp(&f.lenProp)
+	o.inl[1] = valProp(&f.nameProp)
+	o.shape = withName
+	return true
 }
 
 func hasInstance(val *Object, v Value) bool {
