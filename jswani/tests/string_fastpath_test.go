@@ -69,6 +69,9 @@ func TestStringMethodFastPath(t *testing.T) {
 		// identity check fails and the generic path runs it.
 		{"prototypeOverride", "var orig=String.prototype.charCodeAt; String.prototype.charCodeAt=function(i){return 42}; var s='abc', i=0, r=s.charCodeAt(i); String.prototype.charCodeAt=orig; return String(r)", "42"},
 		{"prototypeOverrideTrim", "var orig=String.prototype.trim; String.prototype.trim=function(){return 'X'}; var s=' a ', r=s.trim(); String.prototype.trim=orig; return r", "X"},
+		{"swapToOtherMethod", "String.prototype.charCodeAt = String.prototype.charAt; var s='abc', i=1; return s.charCodeAt(i)", "b"},
+		{"deletePrototype", "var s='abc', i=0; delete String.prototype.charCodeAt; try { s.charCodeAt(i); return 'no' } catch (e) { return e instanceof TypeError ? 'TypeError' : 'other' }", "TypeError"},
+		{"getterPrototype", "Object.defineProperty(String.prototype, 'charCodeAt', {get: function(){ return function(i){ return 42 }; }, configurable: true}); var s='abc', i=0; return String(s.charCodeAt(i))", "42"},
 		{"ownPropertyOnWrapper", "var s=new String('abc'); return String(s.charCodeAt(1))", "98"},
 		{"callOnNumber", "var f=String.prototype.charCodeAt, n=123; try { return String(f.call(n, 0)) } catch (e) { return 'err' }", "49"},
 		{"extractedMethod", "var s='abc', f=s.charCodeAt; try { f(0); return 'no' } catch (e) { return e instanceof TypeError ? 'TypeError' : 'other' }", "TypeError"},
