@@ -88,6 +88,27 @@ func TestJSONFastPathSemantics(t *testing.T) {
 		// later siblings must observe it (the lookup skip turns off once
 		// user code has run).
 		{"toJSONInstallsProtoToJSON", `var first={toJSON:function(){Object.prototype.toJSON=function(k){return 'L'+k}; return 1}}; var s=JSON.stringify({a:first,b:{}}); delete Object.prototype.toJSON; return s`, `{"a":1,"b":"Lb"}`},
+		// A getter (not a toJSON) that installs Object.prototype.toJSON
+		// while serializing: a later shape-bearing sibling must observe
+		// it, so the toJSON lookup skip must re-examine the prototype
+		// chain instead of trusting a snapshot from the start of the call.
+		{"getterInstallsObjProtoToJSON", `var o={}; Object.defineProperty(o,'a',{enumerable:true,get:function(){Object.prototype.toJSON=function(k){return 'L'+k}; return 1}}); o.b={x:1}; var s=JSON.stringify(o); delete Object.prototype.toJSON; return s`, `{"a":1,"b":"Lb"}`},
+		// Same, installing Array.prototype.toJSON with an array sibling.
+		{"getterInstallsArrProtoToJSON", `var o={}; Object.defineProperty(o,'a',{enumerable:true,get:function(){Array.prototype.toJSON=function(k){return 'A'+k}; return 1}}); o.b=[1]; var s=JSON.stringify(o); delete Array.prototype.toJSON; return s`, `{"a":1,"b":"Ab"}`},
+		// Object.prototype.toJSON also applies to array siblings, because
+		// the array prototype chain includes Object.prototype.
+		{"getterInstallsObjProtoToJSONArrSibling", `var o={}; Object.defineProperty(o,'a',{enumerable:true,get:function(){Object.prototype.toJSON=function(k){return 'L'+k}; return 1}}); o.b=[1]; var s=JSON.stringify(o); delete Object.prototype.toJSON; return s`, `{"a":1,"b":"Lb"}`},
+		// An element's toJSON grows the array past the dense threshold,
+		// migrating it to sparse storage, and writes a later element: the
+		// dense fast path must notice the storage replacement and read
+		// the new value, not the stale dense copy.
+		{"denseToSparseMigrationWrite", `var a=[{toJSON:function(){a[10000]=1; a[2]='x'; return 0}},1,2]; return JSON.stringify(a)`, `[0,1,"x"]`},
+		// Same migration, deleting a later element instead: it must
+		// serialize as null, not as the stale dense value.
+		{"denseToSparseMigrationDelete", `var a=[{toJSON:function(){a[10000]=1; delete a[2]; return 0}},1,2]; return JSON.stringify(a)`, `[0,1,null]`},
+		// A stringify that throws (here from a toJSON) must leave the
+		// runtime's buffer/depth state clean for the next call.
+		{"stringifyAfterThrow", `var bad={toJSON:function(){throw new Error('x')}}; try{ JSON.stringify(bad); }catch(e){} return JSON.stringify({a:[1,2]})`, `{"a":[1,2]}`},
 		// toJSON via a custom prototype (class instance) must be found.
 		{"classProtoToJSON", `function C(){}; C.prototype.toJSON=function(k){return 'C'+k}; return JSON.stringify({a:new C()})`, `{"a":"Ca"}`},
 		// Null-prototype object serializes its own properties.

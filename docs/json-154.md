@@ -60,7 +60,12 @@ every key cost a full property lookup.
 - **Dense array fast path**: for a plain dense array without a replacer,
   value-property elements go straight to `strFetched`; holes and
   accessor elements keep the generic path (holes must consult the
-  prototype chain).
+  prototype chain). The captured dense storage is revalidated per
+  element: serializing an element can run user code that grows the array
+  past the dense threshold and replaces its storage with a sparse array
+  object, after which the captured storage is stale and elements fall
+  back to the generic lookup (pinned by the `denseToSparseMigration*`
+  tests).
 - **Direct shape iteration for objects**: without a replacer or property
   list, a shape-mode object is serialized by reading its slots directly.
   Spec fidelity: the set of enumerable keys is snapshotted at entry as a
@@ -70,15 +75,18 @@ every key cost a full property lookup.
   back to the generic per-key path instead of trusting a stale slot.
 - **toJSON lookup skip**: shapes now record the slot position of an own
   `toJSON` property (`shape.toJSONPlus`, propagated through transitions).
-  When the value's own shape provably has no `toJSON`, its prototype is
-  the standard `Object.prototype` / `Array.prototype`, and that chain had
-  no `toJSON` when the stringify call started (checked once per call),
-  the lookup is skipped. Any actual `toJSON` invocation during the call
-  disables the skip for the rest of the call, because user code can
-  mutate prototypes. One pathological case remains theoretically
-  unobservable: a getter that installs `Object.prototype.toJSON` during
-  the same call and expects it to apply to a later sibling — getters
-  cannot be detected without performing the lookup the fast path avoids.
+  When the value's own shape provably has no `toJSON` and its prototype
+  is the standard `Object.prototype` / `Array.prototype`, the lookup is
+  skipped as long as that prototype chain currently has no `toJSON`.
+  The chain is re-examined for every value rather than snapshotted when
+  the call started: user code can run during serialization not only via
+  `toJSON` itself but also via getters, accessor elements and Proxy
+  traps, and may install a prototype `toJSON` that later values must
+  observe (an earlier snapshot-based version missed exactly that; the
+  `getterInstalls*` tests pin it). Walking the one or two standard
+  prototypes stays cheaper than the full lookup being skipped. Any
+  actual `toJSON` invocation during the call additionally disables the
+  skip for the rest of the call, as defence in depth.
 - **Integer formatting**: `int64` values are appended with
   `strconv.AppendInt` instead of going through `FormatInt` plus a string
   conversion.
@@ -132,6 +140,17 @@ many small functions rather than concentrated in one fixable hotspot.
   within shared-machine noise, verified by interleaved re-runs against
   main for the six benchmarks that first looked worse). The benchmark's
   expected-result string is unchanged.
+- Copilot review follow-up: two findings were reproduced against the
+  reviewed code and fixed before merge — the toJSON skip trusted a
+  prototype-chain snapshot taken when the call started, so a `toJSON`
+  installed mid-call by a getter was missed for later siblings (fixed by
+  re-examining the chain per value, see above), and the dense-array
+  fast path kept reading storage that a mid-call dense-to-sparse
+  migration had replaced (fixed by revalidating the storage per
+  element). Regression tests for both are in the pinning test file. The
+  review's remaining points (scanner error wrapping, the defensive
+  buffer depth guard, the 32 MB buffer cache bound) were verified as
+  sound as-is.
 
 ## Scope note
 

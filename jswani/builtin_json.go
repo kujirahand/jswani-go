@@ -202,14 +202,15 @@ type _builtinJSON_stringifyContext struct {
 	// returned when the outermost stringify finishes.
 	pooled bool
 
-	// objProtoToJSON / arrProtoToJSON record whether the standard
-	// prototype chains contained an own "toJSON" when this stringify call
-	// started; toJSONFlagsReady is set only by builtinJSON_stringify.
-	// Together with the shape's recorded toJSON slot they let strFetched
-	// skip the per-object toJSON lookup for plain objects and arrays.
-	// toJSONInvoked disables the skip once user code has run, since it
-	// could have installed a prototype toJSON mid-serialization.
-	objProtoToJSON, arrProtoToJSON bool
+	// toJSONFlagsReady is set only by builtinJSON_stringify. Together with
+	// the shape's recorded toJSON slot it lets strFetched skip the
+	// per-object toJSON lookup for plain objects and arrays whose standard
+	// prototype chain provably has no "toJSON". The chain is re-examined
+	// for every value (see toJSONSkippable), because user code can run
+	// during serialization — a getter, an accessor element or a Proxy
+	// trap, not just a toJSON call — and install a prototype toJSON
+	// mid-serialization. toJSONInvoked additionally disables the skip
+	// once a toJSON has actually been called, as defence in depth.
 	toJSONFlagsReady, toJSONInvoked bool
 }
 
@@ -227,7 +228,12 @@ func protoChainHasToJSON(proto *Object) bool {
 // toJSONSkippable reports whether the toJSON lookup for value can be
 // skipped because the value provably has no toJSON: its own shape records
 // no "toJSON" slot and its prototype is a standard prototype whose chain
-// had no "toJSON" when this stringify call started.
+// currently has no "toJSON". The chain walk is repeated for every value
+// rather than snapshotted when the stringify call started: user code may
+// run at any point during serialization (getters, Proxy traps, a nested
+// toJSON) and install a prototype toJSON that later values must observe.
+// Walking the one or two standard prototypes stays cheaper than the full
+// property lookup being skipped.
 func (ctx *_builtinJSON_stringifyContext) toJSONSkippable(value Value) bool {
 	if !ctx.toJSONFlagsReady || ctx.toJSONInvoked || ctx.replacerFunction != nil {
 		return false
@@ -241,7 +247,7 @@ func (ctx *_builtinJSON_stringifyContext) toJSONSkippable(value Value) bool {
 			return false
 		}
 		if self.prototype == ctx.r.global.ObjectPrototype {
-			return !ctx.objProtoToJSON
+			return !protoChainHasToJSON(ctx.r.global.ObjectPrototype)
 		}
 		return false
 	}
@@ -250,7 +256,7 @@ func (ctx *_builtinJSON_stringifyContext) toJSONSkippable(value Value) bool {
 			return false
 		}
 		if self.prototype == ctx.r.getArrayPrototype() {
-			return !ctx.arrProtoToJSON
+			return !protoChainHasToJSON(ctx.r.getArrayPrototype())
 		}
 	}
 	return false
@@ -376,8 +382,6 @@ func (r *Runtime) builtinJSON_stringify(call FunctionCall) Value {
 		}
 	}
 
-	ctx.objProtoToJSON = protoChainHasToJSON(r.global.ObjectPrototype)
-	ctx.arrProtoToJSON = protoChainHasToJSON(r.getArrayPrototype())
 	ctx.toJSONFlagsReady = true
 
 	if ctx.do(call.Argument(0)) {
@@ -582,8 +586,18 @@ func (ctx *_builtinJSON_stringifyContext) ja(array *Object) {
 
 // strArrayElem serializes one array element, returning false when the
 // element must be written as null. dense, when non-nil, is the array's own
-// dense storage (see ja).
+// dense storage (see ja). The storage is revalidated on every element:
+// serializing an earlier element can run user code (a toJSON or a getter)
+// that grows the array past the dense threshold, replacing array.self
+// with a sparse array object; the captured dense storage is stale from
+// that point on and writes or deletes made during the migration would be
+// missed, so the element falls back to the generic lookup.
 func (ctx *_builtinJSON_stringifyContext) strArrayElem(array *Object, dense *arrayObject, i int64) bool {
+	if dense != nil {
+		if cur, ok := array.self.(*arrayObject); !ok || cur != dense {
+			dense = nil
+		}
+	}
 	if dense != nil && i < int64(len(dense.values)) {
 		if prop := dense.values[i]; !isEmptyValue(prop) {
 			if _, isProp := asProp(prop); !isProp {
