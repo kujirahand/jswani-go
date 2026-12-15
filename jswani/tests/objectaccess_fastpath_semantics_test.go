@@ -285,6 +285,48 @@ Object.defineProperty(P.prototype, "q", { get: function () { return 5; }, config
 var after = 0;
 for (var j = 0; j < 2; j++) { after += o["q"]; }
 before + "|" + after;`, "2|10"},
+		// A key object whose toString deletes the property: the
+		// conversion runs before the read, so the read observes the
+		// deletion.
+		{"dynKeyToStringDeletesProp", `
+var o = {x: 42};
+var warm = 0;
+for (var i = 0; i < 3; i++) { warm += o["x"]; }
+var key = { toString: function () { delete o.x; return "x"; } };
+var r = o[key];
+warm + "|" + (r === undefined) + "|" + ("x" in o);`, "126|true|false"},
+		// --- entries pair arrays: backing isolation ---
+		// Mutating one pair (length reset, push, index write, length
+		// extension) must not disturb the other pairs that share the
+		// bulk-allocated backing store.
+		{"entriesPairIsolation", `
+var o = {a: 1, b: 2, c: 3};
+var e = Object.entries(o);
+e[0].length = 0;
+e[0].push("x", 9);
+e[1][1] = 99;
+e[2].length = 5;
+e[0].join(":") + "|" + e[1].join(":") + "|" + e[2][0] + "," + e[2][1] + "," + e[2].length;`, "x:9|b:99|c,3,5"},
+		// --- for-in: deep levels with many duplicates ---
+		// Every prototype name is shadowed by an own property, so the
+		// deep level examines more than the visited-set threshold of
+		// duplicates before reaching its one unique name. Each name
+		// must still be yielded exactly once, including the unique
+		// deep name examined after the duplicates.
+		{"forInDeepDuplicates", `
+var proto = {};
+for (var i = 0; i < 200; i++) { proto["p" + i] = i; }
+proto.extra = "E";
+var child = Object.create(proto);
+for (var i = 0; i < 200; i++) { child["p" + i] = i; }
+var seen = {}, count = 0, extra = false, dup = false;
+for (var k in child) {
+  if (seen[k]) { dup = true; }
+  seen[k] = true;
+  count++;
+  if (k === "extra") { extra = true; }
+}
+count + "|" + extra + "|" + dup;`, "201|true|false"},
 	}
 
 	for _, tc := range tests {
@@ -298,5 +340,56 @@ before + "|" + after;`, "2|10"},
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// dupKeysDynamicObject is a DynamicObject handler whose Keys() returns
+// duplicate names. The DynamicObject interface explicitly does not check
+// Keys() for duplicates, so for-in must still yield each name only once,
+// as it did when the visited set was a hash map from the start.
+type dupKeysDynamicObject struct {
+	m map[string]jswani.Value
+}
+
+func (d *dupKeysDynamicObject) Get(key string) jswani.Value { return d.m[key] }
+
+func (d *dupKeysDynamicObject) Set(key string, val jswani.Value) bool {
+	d.m[key] = val
+	return true
+}
+
+func (d *dupKeysDynamicObject) Has(key string) bool {
+	_, ok := d.m[key]
+	return ok
+}
+
+func (d *dupKeysDynamicObject) Delete(key string) bool {
+	delete(d.m, key)
+	return true
+}
+
+func (d *dupKeysDynamicObject) Keys() []string {
+	return []string{"a", "b", "a", "c", "b"}
+}
+
+func TestObjectAccessDynamicObjectForInDuplicates(t *testing.T) {
+	r := jswani.New()
+	d := &dupKeysDynamicObject{m: map[string]jswani.Value{
+		"a": r.ToValue(1),
+		"b": r.ToValue(2),
+		"c": r.ToValue(3),
+	}}
+	if err := r.Set("d", r.NewDynamicObject(d)); err != nil {
+		t.Fatal(err)
+	}
+	v, err := r.RunString(`
+var out = [];
+for (var k in d) { out.push(k); }
+out.join(",");`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := v.String(), "a,b,c"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

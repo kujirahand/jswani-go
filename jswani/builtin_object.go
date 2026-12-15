@@ -400,7 +400,7 @@ func (r *Runtime) object_entries(call FunctionCall) Value {
 	obj := call.Argument(0).ToObject(r)
 
 	if b, ok := obj.self.(*baseObject); ok {
-		flat := make([]Value, 0, 2*len(b.ownNames()))
+		flat := make([]Value, 0, min(2*len(b.ownNames()), 2048))
 		b.forEachOwnEnumerable(func(name unistring.String, v Value) {
 			flat = append(flat, valStr(stringValueFromRaw(name)), v)
 		})
@@ -420,7 +420,7 @@ func (r *Runtime) object_values(call FunctionCall) Value {
 	obj := call.Argument(0).ToObject(r)
 
 	if b, ok := obj.self.(*baseObject); ok {
-		values := make([]Value, 0, len(b.ownNames()))
+		values := make([]Value, 0, min(len(b.ownNames()), 1024))
 		b.forEachOwnEnumerable(func(_ unistring.String, v Value) {
 			values = append(values, v)
 		})

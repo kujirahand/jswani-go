@@ -170,3 +170,45 @@ Conclusion: the StringLarge delta is attributed to code-layout /
   `go test -race ./jswani/tests/` all pass. No new shared mutable
   state was introduced (no new caches), so the parallel-Runtime
   sharing guarantees are unaffected.
+
+## Post-review fixes (Copilot review of PR #161)
+
+A Copilot review of the PR (overall: conditional pass; the
+enumeration semantics, the pair-array isolation, and `ownDataProp`
+were confirmed sound) produced four findings that were verified
+against the code and fixed before merging:
+
+1. **for-in quadratic blow-up on fully shadowed levels**
+   (`recursivePropIter`): the visited-set upgrade counter only
+   counted names *yielded* at deeper levels, so a prototype level
+   whose names are all shadowed by own properties never reached the
+   threshold and paid a linear scan of the visited list for every
+   name. Measured: a 20,000-key prototype fully shadowed by the
+   child took 494 ms in for-in, versus 15 ms after the fix. The
+   counter now counts every name examined at deeper levels,
+   duplicates included.
+2. **DynamicObject duplicate keys in for-in**: the per-level
+   uniqueness premise does not hold for a host-supplied
+   `DynamicObject`, whose `Keys()` is explicitly not checked for
+   duplicates. A for-in over such an object yielded a duplicated
+   key twice ("a,b,a,c,b"). `enumerateRecursive` now builds the
+   visited hash set eagerly for a dynamicObject root, restoring the
+   previous map-based behaviour for that case only. Regression
+   test: `TestObjectAccessDynamicObjectForInDuplicates`.
+3. **`forEachOwnEnumerable` left the copy-on-write marker set**:
+   `objectPropIter` clears the marker when iteration completes, the
+   new loop did not, so a later mutation of a dictionary-mode object
+   kept copying the names array once. The marker is now cleared on
+   completion (a throwing getter leaves it, as with an abandoned
+   generic iteration).
+4. **Unbounded result preallocation** in `Object.values`/`entries`:
+   the fast paths reserved capacity for all own names, where the
+   existing generic hint (`enumerableResultBuffer`) is bounded. The
+   reservations are now capped the same way (1024 values / 2048 flat
+   slots).
+
+Additional regression coverage from the review: pair-array mutation
+isolation (length reset + push, index write, length extension),
+a key object whose `toString` deletes the property being read, and
+a for-in over a level with 200 shadowed duplicates followed by one
+unique name (`forInDeepDuplicates`).
