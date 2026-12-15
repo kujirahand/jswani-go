@@ -746,3 +746,29 @@ remains faster.
   prototype-chain guard) was analysed as redundant given the
   density precondition and kept as defence-in-depth. Full
   record: `docs/arrayops-156.md`.
+
+### 2026-12-15 — StringOps round 2: method specialisation (Issue #158)
+
+- StringOps (development VM): controlled same-tree A/B against
+  dee45a5 gives 548.6 → 523.0 ms (−4.7%, allocations unchanged);
+  against the go-quickjs interpreter (no JIT) the ratio improves
+  1.36x → ~1.27x (523 vs 410 ms interleaved medians) —
+  **improved, not a win**.
+- Implementation: `stackStrCall` gains a compile-time `spec`
+  field; for charCodeAt, startsWith/endsWith, slice/substring
+  and the trim family the fused exec runs a specialised body
+  when the IC-resolved kind matches, after reading the receiver
+  and all arguments with the generic path's decline/throw
+  discipline. Resolution reuses round 1's atomic memo — no new
+  shared mutable state. Flat-ASCII startsWith/endsWith compare
+  payloads directly; trim specialises flat ASCII receivers only.
+- Rejected by measurement: a BMH scan for indexOf (wins on the
+  benchmark's short-haystack pattern, loses badly on long
+  texts) and folding charCodeAt into the surrounding numeric
+  expression (~3% for a deep intervention in the numeric
+  capture machinery, still short of a win). Side effect:
+  StringLarge −4.4%; other benchmarks unchanged within session
+  drift. Mutation testing killed 4 of 5 mutants (the survivor,
+  the kind-agreement check, was analysed as a non-load-bearing
+  guard since the entry re-dispatches on the resolved kind).
+  Full record: `docs/string-ops2-158.md`.
