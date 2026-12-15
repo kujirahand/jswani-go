@@ -109,14 +109,22 @@ func (vm *vm) suspend(ectx *execCtx, tryStackLen, iterStackLen, refStackLen uint
 			tf.refLen -= refStackLen
 			tf.sp -= sp
 		}
+	} else {
+		// The buffers are retained across suspend/resume cycles, so a
+		// cycle with fewer frames must not leave stale entries behind.
+		ectx.tryStack = ectx.tryStack[:0]
 	}
 	if len(vm.iterStack) > int(iterStackLen) {
 		ectx.iterStack = append(ectx.iterStack[:0], vm.iterStack[iterStackLen:]...)
 		vm.iterStack = vm.iterStack[:iterStackLen]
+	} else {
+		ectx.iterStack = ectx.iterStack[:0]
 	}
 	if len(vm.refStack) > int(refStackLen) {
 		ectx.refStack = append(ectx.refStack[:0], vm.refStack[refStackLen:]...)
 		vm.refStack = vm.refStack[:refStackLen]
+	} else {
+		ectx.refStack = ectx.refStack[:0]
 	}
 }
 
@@ -1088,6 +1096,28 @@ func (vm *vm) try(f func()) (ex *Exception) {
 	}()
 
 	f()
+	return
+}
+
+// tryCall is try() specialised for calling a job callback with a single
+// argument, so the caller does not have to allocate a closure for the
+// call. It is used on the promise job path, which runs once per reaction.
+func (vm *vm) tryCall(cb *jobCallback, arg Value) (result Value, ex *Exception) {
+	vm.pushTryFrame(tryPanicMarker, -1)
+	defer vm.popTryFrame()
+
+	defer func() {
+		if x := recover(); x != nil {
+			ex = vm.handleThrow(x)
+		}
+	}()
+
+	if cb.obj != nil {
+		call, _ := cb.obj.self.assertCallable()
+		result = call(FunctionCall{This: _undefined, Arguments: []Value{arg}})
+	} else {
+		result = cb.callback(FunctionCall{This: _undefined, Arguments: []Value{arg}})
+	}
 	return
 }
 

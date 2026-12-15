@@ -120,6 +120,13 @@ type global struct {
 	SetPrototype         *Object
 	PromisePrototype     *Object
 
+	// The intrinsic Promise.prototype.then and Promise.resolve
+	// function objects, captured when the intrinsics are created.
+	// Combinator fast paths compare against them to detect that user
+	// code has not replaced the properties since.
+	promiseThen    *Object
+	promiseResolve *Object
+
 	GeneratorFunctionPrototype *Object
 	GeneratorFunction          *Object
 	GeneratorPrototype         *Object
@@ -235,7 +242,7 @@ type Runtime struct {
 	importModuleDynamically ImportModuleDynamicallyCallback
 	evaluationState         *evaluationState
 
-	jobQueue []func()
+	jobQueue []promiseJob
 
 	promiseRejectionTracker PromiseRejectionTracker
 	asyncContextTracker     AsyncContextTracker
@@ -3245,11 +3252,11 @@ func (r *Runtime) getHash() *maphash.Hash {
 
 // called when the top level function returns normally (i.e. control is passed outside the Runtime).
 func (r *Runtime) leave() {
-	var jobs []func()
+	var jobs []promiseJob
 	for len(r.jobQueue) > 0 {
 		jobs, r.jobQueue = r.jobQueue, jobs[:0]
 		for _, job := range jobs {
-			job()
+			r.runPromiseJob(job)
 		}
 	}
 	r.jobQueue = nil
@@ -3363,6 +3370,10 @@ func (r *Runtime) trackPromiseRejection(p *Promise, operation PromiseRejectionOp
 }
 
 func (r *Runtime) callJobCallback(job *jobCallback, this Value, args ...Value) Value {
+	if job.obj != nil {
+		call, _ := job.obj.self.assertCallable()
+		return call(FunctionCall{This: nilSafe(this), Arguments: args})
+	}
 	return job.callback(FunctionCall{This: nilSafe(this), Arguments: args})
 }
 
