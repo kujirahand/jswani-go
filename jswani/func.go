@@ -586,6 +586,19 @@ func (vm *vm) enterFuncObject(f *funcObject, n int) {
 	vm.stack[vm.sp-n-1], vm.stack[vm.sp-n-2] = vm.stack[vm.sp-n-2], vm.stack[vm.sp-n-1]
 }
 
+// enterFuncObjectMicro is enterFuncObject on a micro context, used by
+// vm.callDirect when the callee is noNumSlots and the caller has no
+// live try frame of its own (Issue #147 S5).
+func (vm *vm) enterFuncObjectMicro(f *funcObject, n int) {
+	vm.pushCtxMicro()
+	vm.args = n
+	vm.prg = f.prg
+	vm.stash = f.stash
+	vm.privEnv = f.privEnv
+	vm.pc = 0
+	vm.stack[vm.sp-n-1], vm.stack[vm.sp-n-2] = vm.stack[vm.sp-n-2], vm.stack[vm.sp-n-1]
+}
+
 func (f *arrowFuncObject) assertCallable() (func(FunctionCall) Value, bool) {
 	return f.Call, true
 }

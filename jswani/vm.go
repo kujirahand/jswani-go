@@ -61,6 +61,10 @@ type context struct {
 	// activation never swapped fusedTmp/slotGen, so popCtx can skip
 	// the spare/pool handling for it.
 	slim bool
+	// micro marks a frame pushed by pushCtxMicro (Issue #147 S5): the
+	// fusedTmp/slotGen fields of the frame were never written and must
+	// never be read; popCtx restores only the micro-saved fields.
+	micro bool
 	// numCapture is a pending numeric capture (Issue #5 candidate 2):
 	// 0 = none, otherwise the fusedTmp index + 1 that the return value
 	// of a callNum call must be captured into by _ret.
@@ -1175,6 +1179,7 @@ func (vm *vm) pushCtx() {
 	ctx := vm.newCtx()
 	vm.saveCtx(ctx)
 	ctx.slim = false
+	ctx.micro = false
 	vm.fusedTmp, vm.fusedSpare = vm.fusedSpare, nil
 	if vm.fusedTmp == nil && len(vm.fusedPool) > 0 {
 		vm.fusedTmp = vm.fusedPool[len(vm.fusedPool)-1]
@@ -1223,6 +1228,43 @@ func (vm *vm) pushCtxSlim() {
 	ctx := vm.newCtx()
 	vm.saveCtx(ctx)
 	ctx.slim = true
+	ctx.micro = false
+}
+
+// pushCtxMicro is pushCtxSlim further reduced, for direct calls to
+// noNumSlots callees when no try frame of the caller can restore state
+// from the new frame: the caller has no live try frame of its own (the
+// top try frame, if any, belongs to an outer activation), and
+// handleThrow only restores from the frame a try frame's callStackLen
+// points at, so the fusedTmp/slotGen/slotEpoch fields of this frame are
+// never read and are left unwritten. The fused state itself needs no
+// saving either: a noNumSlots activation never swaps it (the slim
+// invariant), so the caller's slices are still current on return.
+// newTarget, result and the pending numeric capture are still saved:
+// the callee may read the inherited newTarget, may clobber the
+// statement-completion result, and _ret consumes the capture the
+// caller armed for this call.
+func (vm *vm) pushCtxMicro() {
+	if len(vm.callStack) > vm.maxCallStackSize {
+		ex := &StackOverflowError{}
+		ex.stack = vm.captureStack(nil, 0)
+		panic(ex)
+	}
+	ctx := vm.newCtx()
+	ctx.prg, ctx.stash, ctx.privEnv, ctx.newTarget, ctx.result, ctx.pc, ctx.sb, ctx.args = vm.prg, vm.stash, vm.privEnv, vm.newTarget, vm.result, vm.pc, vm.sb, vm.args
+	ctx.numCapture, vm.numCapture = vm.numCapture, 0
+	ctx.slim = false
+	ctx.micro = true
+}
+
+// canPushCtxMicro reports whether a direct call made now may use a
+// micro context: no try frame of the current activation is live. Try
+// frames are pushed with the call stack length of their activation, so
+// if any live try frame pointed at the frame about to be pushed, the
+// top one does too.
+func (vm *vm) canPushCtxMicro() bool {
+	n := len(vm.tryStack)
+	return n == 0 || vm.tryStack[n-1].callStackLen != uint32(len(vm.callStack))
 }
 
 // newCtx appends a frame to the call stack and returns it. Its fields are
@@ -1248,6 +1290,15 @@ func (vm *vm) restoreCtx(ctx *context) {
 func (vm *vm) popCtx() {
 	l := len(vm.callStack) - 1
 	ctx := &vm.callStack[l]
+	if ctx.micro {
+		// Micro frame (pushCtxMicro): restore only the saved fields.
+		// The fused state was never swapped, and numCapture returns the
+		// capture armed by the caller, for _ret to consume.
+		vm.prg, vm.stash, vm.privEnv, vm.newTarget, vm.result, vm.pc, vm.sb, vm.args = ctx.prg, ctx.stash, ctx.privEnv, ctx.newTarget, ctx.result, ctx.pc, ctx.sb, ctx.args
+		vm.numCapture = ctx.numCapture
+		vm.callStack = vm.callStack[:l]
+		return
+	}
 	if ctx.slim {
 		// Slim frame (pushCtxSlim): the finished activation never
 		// swapped fusedTmp/slotGen, so the current slices are the
@@ -5039,11 +5090,15 @@ func (vm *vm) callDirect(obj *Object, n int) bool {
 	if !ok {
 		return false
 	}
+	enter := vm.enterFuncObject
+	if f.prg.noNumSlots && vm.canPushCtxMicro() {
+		enter = vm.enterFuncObjectMicro
+	}
 	if de := f.prg.directEnter; de != nil {
-		vm.enterFuncObject(f, n)
+		enter(f, n)
 		de.enter(vm)
 	} else if de := f.prg.directEnterFunc; de != nil {
-		vm.enterFuncObject(f, n)
+		enter(f, n)
 		de.enter(vm)
 	} else {
 		return false
