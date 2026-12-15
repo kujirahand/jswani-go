@@ -614,6 +614,40 @@ func (o *baseObject) addSlot(name unistring.String, v Value) bool {
 	return true
 }
 
+// initShapeSlots installs a fully built shape and copies values into the
+// slots, allocating the overflow block at its final size instead of growing
+// it slot by slot through addSlot. The object must be a fresh shape-mode
+// object with no properties, len(values) must equal shape.n, and every value
+// must be a plain data value (default attributes), exactly as a sequence of
+// addSlot calls would have stored them.
+func (o *baseObject) initShapeSlots(shape *shape, values []Value) {
+	o.shape = shape
+	n := copy(o.inl[:], values)
+	if n == len(values) {
+		return
+	}
+	if o.val.aux == nil {
+		p := new(struct {
+			objectAux
+			data shapeOverflow
+		})
+		p.overflow = &p.data
+		o.val.aux = &p.objectAux
+	} else if o.val.aux.overflow == nil {
+		o.val.aux.overflow = new(shapeOverflow)
+	}
+	overflow := o.val.aux.overflow
+	rest := values[n:]
+	if len(rest) <= len(overflow.inl) {
+		// Few enough values to live in the embedded slots, like the first
+		// addSlot-grown overflow block.
+		overflow.slots = overflow.inl[:len(rest)]
+	} else {
+		overflow.slots = make([]Value, len(rest))
+	}
+	copy(overflow.slots, rest)
+}
+
 // ownNames returns the property names in the current (not necessarily normalised) order.
 // The result must not be modified.
 func (o *baseObject) ownNames() []unistring.String {

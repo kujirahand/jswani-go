@@ -34,6 +34,12 @@ type shape struct {
 
 	// index is the lazily built name -> slot map, used only when n > shapeLinearMax.
 	index map[unistring.String]int
+
+	// toJSONPlus is the slot index of the "toJSON" property plus one, or
+	// zero when the shape has no such property. JSON.stringify consults it
+	// for almost every object value, so recording it here avoids a name
+	// lookup per value.
+	toJSONPlus int32
 }
 
 type shapeKey struct {
@@ -77,10 +83,14 @@ func (t *shapeTable) child(parent *shape, name unistring.String) *shape {
 	copy(names, parent.names)
 	names[parent.n] = name
 	s := &shape{
-		parent: parent,
-		name:   name,
-		n:      parent.n + 1,
-		names:  names,
+		parent:     parent,
+		name:       name,
+		n:          parent.n + 1,
+		names:      names,
+		toJSONPlus: parent.toJSONPlus,
+	}
+	if name == "toJSON" {
+		s.toJSONPlus = int32(parent.n) + 1
 	}
 	if t.trans == nil {
 		t.trans = make(map[shapeKey]*shape)

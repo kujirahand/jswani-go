@@ -25,6 +25,21 @@ type jsonScanner struct {
 	pos   int
 	depth int
 	buf   []byte
+
+	// Scratch stacks shared by all nested containers in one scan: array
+	// elements are collected in vals, object members in keys/vals pairs.
+	// Each container records the stack heights on entry and restores them
+	// when it closes, so the backing arrays are allocated once and reused
+	// for the whole document instead of growing a fresh slice per container.
+	vals []Value
+	keys []unistring.String
+
+	// One-entry memo of the last directly built member key sequence and
+	// its folded shape. JSON documents commonly repeat the same object
+	// shape (arrays of records), and comparing the key sequence is much
+	// cheaper than re-folding every transition through the shape table.
+	shapeKeys   []unistring.String
+	shapeCached *shape
 }
 
 func (r *Runtime) builtinJSON_scan(text string) (Value, error) {
@@ -93,12 +108,13 @@ func (sc *jsonScanner) object() (Value, error) {
 		return Value{}, errJSONScan
 	}
 	sc.pos++ // '{'
-	object := sc.r.NewObject()
+	keyMark := len(sc.keys)
+	valMark := len(sc.vals)
 	sc.skipWS()
 	if sc.pos < len(sc.s) && sc.s[sc.pos] == '}' {
 		sc.pos++
 		sc.depth--
-		return valObj(object), nil
+		return valObj(sc.r.NewObject()), nil
 	}
 	for {
 		sc.skipWS()
@@ -107,7 +123,7 @@ func (sc *jsonScanner) object() (Value, error) {
 		}
 		key, err := sc.str()
 		if err != nil {
-			return Value{}, err
+			return Value{}, errJSONScan
 		}
 		sc.skipWS()
 		if sc.pos >= len(sc.s) || sc.s[sc.pos] != ':' {
@@ -117,9 +133,10 @@ func (sc *jsonScanner) object() (Value, error) {
 		sc.skipWS()
 		v, err := sc.value()
 		if err != nil {
-			return Value{}, err
+			return Value{}, errJSONScan
 		}
-		object.self._putProp(unistring.NewFromString(key), v, true, true, true)
+		sc.keys = append(sc.keys, unistring.NewFromString(key))
+		sc.vals = append(sc.vals, v)
 		sc.skipWS()
 		if sc.pos >= len(sc.s) {
 			return Value{}, errJSONScan
@@ -130,11 +147,89 @@ func (sc *jsonScanner) object() (Value, error) {
 		case '}':
 			sc.pos++
 			sc.depth--
+			object := sc.buildObject(sc.keys[keyMark:], sc.vals[valMark:])
+			sc.keys = sc.keys[:keyMark]
+			sc.vals = sc.vals[:valMark]
 			return valObj(object), nil
 		default:
 			return Value{}, errJSONScan
 		}
 	}
+}
+
+// jsonScanDirectBuildMax is the largest member count for which buildObject
+// checks for duplicate keys with a linear scan. Larger objects are built
+// with the regular per-key path, which handles duplicates natively.
+const jsonScanDirectBuildMax = 128
+
+// buildObject constructs the object for one scanned object literal from its
+// member keys and values. When the members are eligible (no duplicate keys,
+// no integer-index keys, within the shape size limit) the shape is folded in
+// one pass and the slots are filled at their final size; otherwise the
+// members are stored with the regular per-key path, which yields identical
+// property order and duplicate handling.
+func (sc *jsonScanner) buildObject(keys []unistring.String, values []Value) *Object {
+	object := sc.r.NewObject()
+	n := len(keys)
+	if n == 0 || n > shapeMaxProps || n > jsonScanDirectBuildMax {
+		for i, key := range keys {
+			object.self._putProp(key, values[i], true, true, true)
+		}
+		return object
+	}
+	if cached := sc.memoizedShape(keys); cached != nil {
+		object.self.(*baseObject).initShapeSlots(cached, values)
+		return object
+	}
+	shape := sc.r.shapes.child(nil, keys[0])
+	if shape == nil {
+		return sc.buildObjectSlow(object, keys, values)
+	}
+	for i := 1; i < n; i++ {
+		key := keys[i]
+		if isArrayIdxName(key) {
+			return sc.buildObjectSlow(object, keys, values)
+		}
+		for j := 0; j < i; j++ {
+			if keys[j] == key {
+				return sc.buildObjectSlow(object, keys, values)
+			}
+		}
+		shape = sc.r.shapes.child(shape, key)
+		if shape == nil {
+			return sc.buildObjectSlow(object, keys, values)
+		}
+	}
+	if isArrayIdxName(keys[0]) {
+		return sc.buildObjectSlow(object, keys, values)
+	}
+	sc.shapeKeys = append(sc.shapeKeys[:0], keys...)
+	sc.shapeCached = shape
+	object.self.(*baseObject).initShapeSlots(shape, values)
+	return object
+}
+
+// memoizedShape returns the folded shape for an exact repeat of the last
+// directly built key sequence, or nil. A hit implies the sequence passed
+// the direct-build eligibility checks (no duplicates, no index names,
+// within the shape limit) when it was memoized.
+func (sc *jsonScanner) memoizedShape(keys []unistring.String) *shape {
+	if sc.shapeCached == nil || len(keys) != len(sc.shapeKeys) {
+		return nil
+	}
+	for i, key := range keys {
+		if sc.shapeKeys[i] != key {
+			return nil
+		}
+	}
+	return sc.shapeCached
+}
+
+func (sc *jsonScanner) buildObjectSlow(object *Object, keys []unistring.String, values []Value) *Object {
+	for i, key := range keys {
+		object.self._putProp(key, values[i], true, true, true)
+	}
+	return object
 }
 
 func (sc *jsonScanner) array() (Value, error) {
@@ -143,12 +238,12 @@ func (sc *jsonScanner) array() (Value, error) {
 		return Value{}, errJSONScan
 	}
 	sc.pos++ // '['
-	values := make([]Value, 0, 8)
+	mark := len(sc.vals)
 	sc.skipWS()
 	if sc.pos < len(sc.s) && sc.s[sc.pos] == ']' {
 		sc.pos++
 		sc.depth--
-		return valObj(sc.r.newArrayValues(values)), nil
+		return valObj(sc.r.newArrayValues(make([]Value, 0))), nil
 	}
 	for {
 		sc.skipWS()
@@ -156,7 +251,7 @@ func (sc *jsonScanner) array() (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		values = append(values, v)
+		sc.vals = append(sc.vals, v)
 		sc.skipWS()
 		if sc.pos >= len(sc.s) {
 			return Value{}, errJSONScan
@@ -167,6 +262,9 @@ func (sc *jsonScanner) array() (Value, error) {
 		case ']':
 			sc.pos++
 			sc.depth--
+			values := make([]Value, len(sc.vals)-mark)
+			copy(values, sc.vals[mark:])
+			sc.vals = sc.vals[:mark]
 			return valObj(sc.r.newArrayValues(values)), nil
 		default:
 			return Value{}, errJSONScan
