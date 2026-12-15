@@ -403,6 +403,72 @@ func TestArrayIteratorCursorSemantics(t *testing.T) {
 	})
 }
 
+// Regression cases from the PR #153 review: the @@iterator value must
+// be fetched exactly once per GetIterator, the cursor must keep
+// re-reading the live length even when the array migrates to the
+// sparse representation mid-iteration, and an exhausted cursor must
+// behave like an exhausted array iterator (stays done, and closing it
+// never consults the array for a "return" method).
+func TestArrayCursorReviewRegressions(t *testing.T) {
+	runMapSetCases(t, []struct{ name, body, want string }{
+		{"iteratorGetterReadOnce", `
+			var n = 0;
+			var a = [1, 2, 3];
+			Object.defineProperty(a, Symbol.iterator, {
+				get: function() {
+					n++;
+					return function() {
+						var i = 0;
+						return { next: function() {
+							return i < a.length ? { value: a[i++], done: false } : { value: undefined, done: true };
+						} };
+					};
+				}
+			});
+			var s = 0;
+			for (var v of a) { s += v; }
+			return n + ":" + s;
+		`, "1:6"},
+		{"sparseGrowthDuringIteration", `
+			var a = [1, 2, 3];
+			var count = 0;
+			for (var v of a) {
+				count++;
+				if (v === 1) { a[100000] = 1; }
+			}
+			return count + ":" + a.length;
+		`, "100001:100001"},
+		{"sparseShrinkAfterMigration", `
+			var a = [1, 2, 3];
+			var count = 0;
+			for (var v of a) {
+				count++;
+				if (v === 1) { a[100000] = 1; }
+				if (v === 2) { a.length = 2; }
+			}
+			return count + ":" + a.length;
+		`, "2:2"},
+		{"noReturnConsultedAfterDoneOnThrow", `
+			var hit = 0;
+			var a = [1];
+			a.return = function() { hit++; return {}; };
+			try {
+				var [x, y = (function() { throw 7; })()] = a;
+			} catch (e) {
+				return hit + ":" + e;
+			}
+			return "no-throw";
+		`, "0:7"},
+		{"stepPastDoneStaysDone", `
+			var it = Iterator.from([1]);
+			it.next();
+			var d1 = it.next();
+			var d2 = it.next();
+			return String(d1.done) + ":" + String(d2.done);
+		`, "true:true"},
+	})
+}
+
 // Delegation (yield*) and early generator exit consume the iterator
 // record's methods directly, so these pin the materialisation of the
 // direct array cursor used for plain arrays.

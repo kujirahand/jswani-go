@@ -13,13 +13,18 @@ type mapEntry struct {
 	hash               uint64
 }
 
-// Entries are handed out from chunks of mapEntryChunkSize so that bulk
+// Entries are handed out from chunks of mapEntry values so that bulk
 // insertion does not allocate every entry individually. Entry addresses
 // must remain stable because iterators hold on to them, so a chunk is
 // never moved and a removed entry's slot is never reused: removal only
 // clears the entry's key and value and unlinks it, and the slot's memory
 // is reclaimed when the whole map is cleared or collected.
+//
+// Chunk sizes grow geometrically from mapEntryChunkMin to
+// mapEntryChunkSize, so a map that only ever holds a few entries does
+// not pin a full-size chunk.
 const mapEntryChunkSize = 256
+const mapEntryChunkMin = 16
 
 type orderedMap struct {
 	hash                *maphash.Hash
@@ -30,12 +35,18 @@ type orderedMap struct {
 
 	chunk     []mapEntry // current entry chunk being filled; nil until the first insert
 	chunkUsed int        // number of entries already handed out from chunk
+	chunkSize int        // size of the next chunk to allocate; 0 means mapEntryChunkMin
 }
 
 func (m *orderedMap) allocEntry() *mapEntry {
 	if m.chunkUsed == len(m.chunk) {
-		m.chunk = make([]mapEntry, mapEntryChunkSize)
+		size := m.chunkSize
+		if size == 0 {
+			size = mapEntryChunkMin
+		}
+		m.chunk = make([]mapEntry, size)
 		m.chunkUsed = 0
+		m.chunkSize = min(size*2, mapEntryChunkSize)
 	}
 	entry := &m.chunk[m.chunkUsed]
 	m.chunkUsed++
@@ -245,6 +256,7 @@ func (m *orderedMap) clear() {
 	// observe an empty map; the chunks can now be dropped entirely.
 	m.chunk = nil
 	m.chunkUsed = 0
+	m.chunkSize = 0
 }
 
 func (m *orderedMap) copyTo(dest *orderedMap) {

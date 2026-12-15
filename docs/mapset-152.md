@@ -25,8 +25,10 @@ broke the baseline down as:
 
 ### 1. Chunked entry allocation in `orderedMap` (`jswani/map.go`)
 
-Entries are now carved out of 256-entry chunks (`allocEntry`)
-instead of one `make` per entry. Entry pointers stay stable for
+Entries are now carved out of chunks (`allocEntry`) instead of
+one `make` per entry; chunk sizes grow geometrically from 16 to
+256 entries so a map that only ever holds a few entries does not
+pin a full-size chunk. Entry pointers stay stable for
 the lifetime of the map (chunks are never moved), which the
 doubly-linked iteration list and live iterators rely on. Deleted
 slots are **not** recycled: an iterator may still point at a
@@ -131,7 +133,50 @@ the interpreter; Closure re-measured interleaved, unchanged).
   guards (`@@iterator` identity, `next` identity, no `return`
   lookup) each dropped. The one survivor — reading the array's
   cached `length` field instead of re-reading the `length`
-  property in the cursor step — is behaviourally equivalent for
-  arrays (the field is the own data property, kept in sync by
-  `arrayObject`); the shipped code keeps the property re-read,
-  matching the reference iterator implementation.
+  property in the cursor step — was initially recorded as
+  behaviourally equivalent for arrays; the PR #153 review showed
+  that analysis was wrong (see below), and a regression test
+  added in review now kills it, so all 8 mutants are killed.
+  The shipped code keeps the property re-read, matching the
+  reference iterator implementation.
+
+## Post-review fixes (PR #153)
+
+A Copilot review of the PR, with every finding verified against
+the code and by reproduction, led to these follow-up changes:
+
+- **`@@iterator` was read twice** when an array carried an
+  accessor property for `Symbol.iterator` whose getter returned
+  a non-standard method: `arrayCursor` read it, declined, and
+  `getIterator` read it again, running the getter twice for one
+  GetIterator. `getIterator` now fetches the value once and
+  hands it to `arrayCursor`. Regression test:
+  `iteratorGetterReadOnce`.
+- **The M7 mutation analysis was wrong.** Reading the cached
+  `length` field of the array object captured by the cursor is
+  not equivalent to re-reading the property: when an array
+  migrates to the sparse representation, the captured object is
+  orphaned and its field goes stale for any later length change
+  (the grow that triggers the migration is masked, because the
+  length is updated before the migration copies it; a shrink
+  after migration exposes it). The new
+  `sparseShrinkAfterMigration` test kills the mutant.
+- **Exhausted cursors now stay done.** The cursor step used to
+  drop the cursor identity on exhaustion, leaving a record
+  whose later steps fell through to the generic path (a
+  TypeError for a missing `next`) and whose close consulted
+  the array for a `return` method. The cursor now records
+  exhaustion (`arrDone`) and keeps behaving like an exhausted
+  array iterator; materialising an exhausted cursor produces
+  an exhausted iterator. No deviation through existing callers
+  was reproduced — this removes a latent trap in the record's
+  state machine.
+- **Constructor bulk fast paths restored.** `new Set(array)`,
+  `new WeakSet(array)` and `Array.from(array)` gated their
+  bulk-copy fast path on the iterator record's builtin `next`;
+  a cursor record has none, so these silently fell back to
+  per-step iteration. The gates now also accept a cursor
+  record (`iteratorRecord.stdFastPath`), which carries the
+  same standard-iteration guarantee.
+- **Chunk sizes are staged** (16 → 32 → … → 256, see §1), so
+  small maps no longer pin a 256-entry chunk (~16 KB) each.

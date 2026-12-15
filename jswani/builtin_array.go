@@ -1558,7 +1558,7 @@ func (r *Runtime) array_from(call FunctionCall) Value {
 		if mapFn == nil {
 			if a := r.checkStdArrayObjWithProto(arr); a != nil {
 				var values []Value
-				if src := r.checkStdArray(items); src != nil && iter.nextRes != nil {
+				if src := r.checkStdArray(items); src != nil && iter.stdFastPath() {
 					values = make([]Value, len(src.values))
 					copy(values, src.values)
 				} else {

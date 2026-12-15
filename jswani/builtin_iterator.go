@@ -141,14 +141,19 @@ func (r *Runtime) getIteratorFlattenable(obj Value, iterateStrings bool) *iterat
 // with an ordinary Get, so live mutation, holes and getters behave
 // exactly as with a real array iterator object.
 func (ir *iteratorRecord) arrStep() (Value, bool) {
-	if ir.arr == nil {
+	if ir.arr == nil || ir.arrDone {
 		return _undefined, false
 	}
 	obj := ir.iterator
 	l := toLength(obj.self.getStr("length", Value{}))
 	index := ir.arrIdx
 	if index >= l {
-		ir.arr = nil
+		// Stay done like the reference iterator (which clears its
+		// array reference and keeps reporting done): keep the
+		// cursor identity instead of dropping it, so that later
+		// steps keep reporting done and returnIter never falls
+		// through to consulting the array for iterator methods.
+		ir.arrDone = true
 		return _undefined, false
 	}
 	ir.arrIdx++
