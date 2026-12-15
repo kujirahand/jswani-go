@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
 	"sort"
 
 	"github.com/kujirahand/jswani-go/unistring"
@@ -1632,11 +1633,33 @@ func (i *objectPropIter) iter() iterNextFunc {
 	return i.nextFn
 }
 
+// forInSeenSetThreshold is the number of names examined at deeper
+// prototype levels (yielded or skipped as duplicates) above which
+// recursivePropIter upgrades its visited-name list to a hash set.
+// Below it, a linear scan of the list is cheaper than building a set,
+// and the common case (a short prototype chain over an object whose
+// own names dominate) never allocates the set at all.
+const forInSeenSetThreshold = 128
+
 type recursivePropIter struct {
-	o      objectImpl
-	cur    iterNextFunc
-	seen   map[unistring.String]struct{}
-	nextFn iterNextFunc
+	o   objectImpl
+	cur iterNextFunc
+	// seen holds the names yielded so far, in yield order. A name can
+	// only repeat across different levels of the prototype chain (each
+	// level yields its own names, which are unique), so membership is
+	// only consulted once iteration has moved past the first object
+	// (deep). seenSet is the same set in hash form, built lazily once
+	// the number of names examined at deeper levels (deepCount,
+	// duplicates included) grows past forInSeenSetThreshold: a chain
+	// of small prototypes (the common case, e.g. Object.prototype
+	// alone) never pays for a set. For a host-supplied dynamicObject
+	// the set is built eagerly instead, because its Keys() is not
+	// guaranteed to be duplicate-free (see enumerateRecursive).
+	seen      []unistring.String
+	seenSet   map[unistring.String]struct{}
+	deep      bool
+	deepCount int
+	nextFn    iterNextFunc
 }
 
 func (i *recursivePropIter) iter() iterNextFunc {
@@ -1697,26 +1720,62 @@ func (i *recursivePropIter) next() (propIterItem, iterNextFunc) {
 			if proto := i.o.proto(); proto != nil {
 				i.cur = proto.self.iterateStringKeys()
 				i.o = proto.self
+				i.deep = true
 				continue
 			}
 			return propIterItem{}, nil
 		}
 		name := item.name.string()
-		if _, exists := i.seen[name]; !exists {
-			i.seen[name] = struct{}{}
+		if i.seenSet != nil {
+			if _, exists := i.seenSet[name]; exists {
+				continue
+			}
+			i.seenSet[name] = struct{}{}
 			return item, i.iter()
 		}
+		if i.deep {
+			dup := slices.Contains(i.seen, name)
+			// Count every name examined at deeper levels, duplicates
+			// included: a level whose names are all shadowed would
+			// otherwise never reach the threshold and would pay a
+			// linear scan of seen for every name.
+			i.deepCount++
+			if i.deepCount > forInSeenSetThreshold {
+				i.seenSet = make(map[unistring.String]struct{}, len(i.seen)+1)
+				for _, n := range i.seen {
+					i.seenSet[n] = struct{}{}
+				}
+				if dup {
+					continue
+				}
+				i.seenSet[name] = struct{}{}
+				return item, i.iter()
+			}
+			if dup {
+				continue
+			}
+		}
+		i.seen = append(i.seen, name)
+		return item, i.iter()
 	}
 }
 
 func enumerateRecursive(o *Object) iterNextFunc {
+	it := &recursivePropIter{
+		o:   o.self,
+		cur: o.self.iterateStringKeys(),
+	}
+	if _, ok := o.self.(*dynamicObject); ok {
+		// The DynamicObject interface explicitly does not check the
+		// keys returned by Keys() for duplicates, so the first level
+		// cannot rely on per-level uniqueness like every built-in
+		// object type does. Use the hash set from the start, as the
+		// previous map-based visited tracking did.
+		it.seenSet = make(map[unistring.String]struct{})
+	}
 	return (&enumerableIter{
-		o: o,
-		wrapped: (&recursivePropIter{
-			o:    o.self,
-			cur:  o.self.iterateStringKeys(),
-			seen: make(map[unistring.String]struct{}),
-		}).iter(),
+		o:       o,
+		wrapped: it.iter(),
 	}).iter()
 }
 
@@ -2345,6 +2404,41 @@ func iterateEnumerableProperties(o *Object) iterNextFunc {
 			wrapped: o.self.iterateKeys(),
 		}).iter(),
 	}).iter()
+}
+
+// forEachOwnEnumerable calls emit for every enumerable own string-keyed
+// property of o, in enumeration order. It performs the same traversal
+// that iterateEnumerableStringProperties computes for a plain baseObject
+// through the generic iterator layers, without the layers: the key list
+// is snapshotted first (with the same copy-on-write protection as
+// objectPropIter), then every key is re-read live, so a property deleted
+// by an earlier getter is skipped, a property that is (or became)
+// non-enumerable is skipped, and an accessor property is read through
+// its getter with o as the receiver. Only valid for a plain
+// *baseObject: embedded object types may serve computed own properties
+// that ownProp does not see, and must keep the generic path.
+func (o *baseObject) forEachOwnEnumerable(emit func(name unistring.String, value Value)) {
+	o.ensurePropOrder()
+	names := o.ownNamesForIter()
+	for _, name := range names {
+		prop := o.ownProp(name)
+		if isEmptyValue(prop) {
+			continue
+		}
+		if vp, ok := asProp(prop); ok {
+			if !vp.enumerable {
+				continue
+			}
+			emit(name, vp.get(valObj(o.val)))
+		} else {
+			emit(name, prop)
+		}
+	}
+	// Match objectPropIter, which clears the copy-on-write marker once
+	// iteration completes, so later mutations of a dictionary-mode
+	// object do not keep copying the names array. If a getter throws,
+	// the marker stays, again as with an abandoned generic iteration.
+	clearNamesCopyMarker(names)
 }
 
 func iterateEnumerableStringProperties(o *Object) iterNextFunc {

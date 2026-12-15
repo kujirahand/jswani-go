@@ -96,6 +96,45 @@ func (r *Runtime) newArrayValues(values []Value) *Object {
 	return setArrayValues(r.newArrayObject(), values).val
 }
 
+// newEntryPairArrays builds the [key, value] pair arrays of
+// Object.entries in bulk from a flat [name, value, name, value, ...]
+// slice: the pair objects share one []plainArray chunk and their
+// element storage is the flat slice itself, instead of two allocations
+// per pair. Each pair's storage is a full slice expression
+// (cap == len == 2 into the flat backing), so appending to a pair
+// reallocates exactly as with an individually built array, and no pair
+// can observe another pair's elements. The pairs are fully constructed
+// only after every name and value has been collected; they are not
+// reachable from JS while the caller's getters run, so this is
+// indistinguishable from building each pair during the enumeration.
+// The array prototype cannot change during the call (getArrayPrototype
+// returns a Runtime-internal object), so resolving it once is
+// equivalent to resolving it per pair.
+func (r *Runtime) newEntryPairArrays(flat []Value) []Value {
+	n := len(flat) / 2
+	pairs := make([]Value, n)
+	if n == 0 {
+		return pairs
+	}
+	chunk := make([]plainArray, n)
+	proto := r.getArrayPrototype()
+	for i := 0; i < n; i++ {
+		p := &chunk[i]
+		v := &p.obj
+		v.runtime = r
+		a := &p.arr
+		a.class = classArray
+		a.val = v
+		a.extensible = true
+		v.self = a
+		a.prototype = proto
+		a.init()
+		setArrayValues(a, flat[2*i:2*i+2:2*i+2])
+		pairs[i] = valObj(v)
+	}
+	return pairs
+}
+
 func (r *Runtime) newArrayLength(l int64) *Object {
 	return setArrayLength(r.newArrayObject(), l).val
 }

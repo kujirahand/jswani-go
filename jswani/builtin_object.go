@@ -3,6 +3,8 @@ package jswani
 import (
 	"fmt"
 	"sync"
+
+	"github.com/kujirahand/jswani-go/unistring"
 )
 
 func (r *Runtime) builtin_Object(args []Value, newTarget *Object) *Object {
@@ -397,6 +399,14 @@ func enumerableResultBuffer(obj *Object) []Value {
 func (r *Runtime) object_entries(call FunctionCall) Value {
 	obj := call.Argument(0).ToObject(r)
 
+	if b, ok := obj.self.(*baseObject); ok {
+		flat := make([]Value, 0, min(2*len(b.ownNames()), 2048))
+		b.forEachOwnEnumerable(func(name unistring.String, v Value) {
+			flat = append(flat, valStr(stringValueFromRaw(name)), v)
+		})
+		return valObj(r.newArrayValues(r.newEntryPairArrays(flat)))
+	}
+
 	values := enumerableResultBuffer(obj)
 
 	for item, next := iterateEnumerableStringProperties(obj)(); next != nil; item, next = next() {
@@ -408,6 +418,14 @@ func (r *Runtime) object_entries(call FunctionCall) Value {
 
 func (r *Runtime) object_values(call FunctionCall) Value {
 	obj := call.Argument(0).ToObject(r)
+
+	if b, ok := obj.self.(*baseObject); ok {
+		values := make([]Value, 0, min(len(b.ownNames()), 1024))
+		b.forEachOwnEnumerable(func(_ unistring.String, v Value) {
+			values = append(values, v)
+		})
+		return valObj(r.newArrayValues(values))
+	}
 
 	values := enumerableResultBuffer(obj)
 
