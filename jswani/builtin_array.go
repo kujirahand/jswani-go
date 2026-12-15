@@ -306,7 +306,7 @@ func (r *Runtime) arrayproto_join(call FunctionCall) Value {
 	// they can be read directly. An element's toString can run user
 	// code and mutate the array, so every iteration re-validates that
 	// the receiver is still the same dense array and the slot is still
-	// a plain value, and falls back to [[Get]] otherwise.
+	// a plain, present value, and falls back to [[Get]] otherwise.
 	if arr := r.checkStdArrayObj(o); arr != nil && r.protoChainNoIdxProps(arr) {
 		for i := 0; i < l; i++ {
 			if i > 0 {
@@ -315,7 +315,13 @@ func (r *Runtime) arrayproto_join(call FunctionCall) Value {
 			var element Value
 			if cur, ok := o.self.(*arrayObject); ok && cur == arr && i < len(arr.values) {
 				element = arr.values[i]
-				if _, isProp := asProp(element); isProp {
+				if isEmptyValue(element) {
+					// A hole can appear mid-join when an earlier
+					// element's toString deletes a later slot;
+					// [[Get]] would consult the prototype chain
+					// for it, so re-read through the generic path.
+					element = o.self.getIdx(valueInt(int64(i)), Value{})
+				} else if _, isProp := asProp(element); isProp {
 					element = o.self.getIdx(valueInt(int64(i)), Value{})
 				}
 			} else {
@@ -503,7 +509,10 @@ func (r *Runtime) arrayproto_slice(call FunctionCall) Value {
 	}
 
 	a := arraySpeciesCreate(o, count)
-	if src := r.checkStdArrayObj(o); src != nil {
+	// The species constructor may have shrunk the source (start/count
+	// were computed before it ran), so the direct copy is only valid
+	// when the source storage still covers [start, start+count).
+	if src := r.checkStdArrayObj(o); src != nil && start+count <= int64(len(src.values)) {
 		if dst := r.checkArrayDstObj(a, count); dst != nil {
 			values := dstValues(dst, count)
 			copy(values, src.values[start:start+count])
@@ -596,7 +605,11 @@ func (r *Runtime) arrayproto_splice(call FunctionCall) Value {
 		panic(r.NewTypeError("Invalid array length"))
 	}
 	a := arraySpeciesCreate(o, actualDeleteCount)
-	if src := r.checkStdArrayObj(o); src != nil {
+	// The species constructor may have shrunk the source (length and
+	// actualDeleteCount were computed before it ran); the direct
+	// manipulation below indexes the source storage up to the original
+	// length, so it requires the storage to still cover it.
+	if src := r.checkStdArrayObj(o); src != nil && int64(len(src.values)) >= length {
 		if dst := r.checkArrayDstObj(a, actualDeleteCount); dst != nil {
 			values := dstValues(dst, actualDeleteCount)
 			copy(values, src.values[actualStart:actualStart+actualDeleteCount])
@@ -1361,11 +1374,16 @@ func (r *Runtime) arrayproto_fill(call FunctionCall) Value {
 	}
 	final := relToIdx(relEnd, l)
 	value := call.Argument(0)
-	if arr := r.checkStdArrayObj(o); arr != nil {
+	// The argument coercions above may have run user code (valueOf)
+	// that shrank the array below final; the direct writes are only
+	// valid while the array's current length still covers the range,
+	// otherwise [[Set]] semantics (which re-extend the length) are
+	// left to the generic path.
+	if arr := r.checkStdArrayObj(o); arr != nil && final <= int64(arr.length) {
 		for ; k < final; k++ {
 			arr.values[k] = value
 		}
-	} else if arr := r.checkFillArrayObj(o); arr != nil {
+	} else if arr := r.checkFillArrayObj(o); arr != nil && final <= int64(arr.length) {
 		// Direct fill of a standard array whose storage does not cover
 		// its whole length yet (e.g. a preallocated new Array(n)): grow
 		// the storage once, then write the range, counting newly filled
@@ -1503,12 +1521,16 @@ func (r *Runtime) arrayproto_flat(call FunctionCall) Value {
 	}
 	a := arraySpeciesCreate(o, 0)
 	// Fast path: a dense standard source (and, recursively, element
-	// arrays) flattened into a dense standard target. No user code can
-	// run during the traversal (dense standard arrays have no getters
-	// and their prototype chain has no indexed properties), so on
-	// bailout the target is still untouched and the generic algorithm
-	// below reproduces the exact semantics.
-	if arr := r.checkStdArrayObj(a); arr != nil {
+	// arrays) flattened into a fresh, empty result array. No user code
+	// can run during the traversal (dense standard arrays have no
+	// getters and their prototype chain has no indexed properties), so
+	// on bailout the target is still untouched and the generic
+	// algorithm below reproduces the exact semantics. The target must
+	// be empty and extensible (checkArrayDstObj): setArrayValues
+	// replaces its contents wholesale, while the generic algorithm
+	// overwrites indices one by one — leaving any tail of a non-empty
+	// species result in place — and throws for a non-extensible one.
+	if arr := r.checkArrayDstObj(a, 0); arr != nil {
 		if src := r.checkStdArrayObj(o); src != nil && r.protoChainNoIdxProps(src) {
 			if values, ok := r.flattenStdArrayInto(nil, src, depthNum); ok {
 				setArrayValues(arr, values)

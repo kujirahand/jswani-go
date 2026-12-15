@@ -204,3 +204,49 @@ and StringLarge wins over the go-quickjs interpreter are retained).
 `go vet ./...`, `go test -short ./...`, the full `go test ./jswani`
 including Test262, and `-race` runs of the tests package and the
 array/JSON/object test selections all pass.
+
+## Post-review fixes (Copilot review of PR #157)
+
+The review found one class of bug the pinning tests had missed: user
+code that runs *before* a fast path's checks (a species constructor,
+an argument `valueOf`, an element `toString`) can break the
+assumptions the direct access relies on. Each case was reproduced
+against both the PR branch and main before fixing:
+
+- **flat**: the fast path accepted any dense species result as the
+  target and replaced its contents wholesale. A non-empty result
+  lost its tail (generic semantics only overwrite the flattened
+  prefix) and a non-extensible or frozen result silently succeeded
+  where `CreateDataPropertyOrThrow` must throw. The target must now
+  pass `checkArrayDstObj(a, 0)` (empty, extensible, length 0).
+  Regression on the PR; main was correct.
+- **fill**: a start-index `valueOf` that shrinks the array left the
+  new `checkFillArrayObj` branch writing the pre-coercion range into
+  storage without restoring `length` (the generic `[[Set]]`s
+  re-extend it). Both direct-write branches now require
+  `final <= arr.length` (the array's current length) and otherwise
+  fall back to the generic path. Regression on the PR; the same
+  guard also fixes a pre-existing panic in the older dense branch
+  when the shrink kept the array's counts consistent.
+- **join**: a hole created mid-join (an element's `toString` deletes
+  a later slot) was read as an empty slot instead of going through
+  `[[Get]]`, which consults the prototype chain. Empty slots in the
+  fast path now fall back to `getIdx`. Regression on the PR; main
+  was correct.
+- **slice / splice**: `start`/`count` (and splice's manipulation
+  block) are computed before `arraySpeciesCreate` runs user code
+  that can shrink the source. Both fast paths now re-validate that
+  the source storage still covers the pre-computed range and
+  otherwise use the generic path. For splice this also fixes a
+  pre-existing panic on main in the same scenario (the PR had only
+  moved where it panicked); for slice, no panic could be reproduced
+  (the copy is capacity-bounded and shrink paths clear the tail),
+  but the expression no longer relies on that.
+
+Regression tests for all of the above were added to
+`jswani/tests/arrayops_fastpath_semantics_test.go`. The review's
+remaining notes needed no change: `_defineOwnProperty`'s hoisted
+return keeps the compatibility check (the only side-effecting step)
+before it, and the numeric indexOf/includes loops compare int/float
+exactly like `StrictEquals` does (the int kind only ever holds
+|i| <= 2^53, so the float64 conversion is exact).

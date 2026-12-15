@@ -74,3 +74,14 @@ ArrayOps ベンチマーク（push/pop、map/filter/forEach、slice/splice、ind
 ## 退行チェック
 
 全19比較ベンチを両ツリーで実行した（benchtime=1x）: ノイズを超える退行なし（Closure、Mandelbrot、StringLarge は交互3ラウンド中央値でスポット確認し同等。go-quickjs インタプリタに対する Mandelbrot と StringLarge の勝利は維持）。`go vet ./...`、`go test -short ./...`、Test262 を含むフル `go test ./jswani`、tests パッケージと配列/JSON/オブジェクト系テストの `-race` 実行がすべて合格。
+
+## レビュー後の修正（PR #157 の Copilot レビュー）
+
+レビューで、固定テストが捉えていなかった種類のバグが見つかった。高速経路のチェックより前に走るユーザーコード（species コンストラクタ、引数の `valueOf`、要素の `toString`）が、直接アクセスの前提を壊すケースである。各件は修正前に PR ブランチと main の両方で再現確認した。
+
+- **flat**: 高速経路が species の結果を密配列であれば無条件にターゲットとして受け入れ、中身を丸ごと置き換えていた。非空の結果は末尾が消え（汎用意味論では平坦化した接頭辞だけを上書きする）、拡張不可・凍結された結果では `CreateDataPropertyOrThrow` が投げるべき場面で黙って成功していた。ターゲットは `checkArrayDstObj(a, 0)`（空・拡張可・length 0）を必須とした。PR 由来の回帰（main は正常）。
+- **fill**: 開始インデックスの `valueOf` が配列を縮めると、新設の `checkFillArrayObj` 分岐が変換前の範囲をストレージへ書き込むだけで `length` を戻さなかった（汎用の `[[Set]]` は length を再拡張する）。直接書き込みの両分岐に `final <= arr.length`（現在の length）を条件として追加し、外れたら汎用経路へ落とす。PR 由来の回帰。同じガードは、縮小が内部カウントと整合していた場合に旧来の密分岐で起きていた既存のパニックも直す。
+- **join**: join の途中でできた穴（要素の `toString` が後ろのスロットを削除）が、プロトタイプチェーンを引く `[[Get]]` ではなく空スロットとして読まれていた。高速経路の空スロットは `getIdx` へフォールバックするようにした。PR 由来の回帰（main は正常）。
+- **slice / splice**: `start`/`count`（と splice の操作ブロック）は、`arraySpeciesCreate` がユーザーコードでソースを縮める前に計算されている。両高速経路とも、ソースのストレージが変換前の範囲をまだ覆っていることを再検証し、外れたら汎用経路を使うようにした。splice については、同じシナリオで main にもあった既存のパニックもこれで直る（PR はパニック位置を移していただけだった）。slice はパニックを再現できなかった（コピーが容量で bound され、縮小経路が末尾をクリアするため）が、その偶然に依存しない形にした。
+
+以上の回帰テストはすべて `jswani/tests/arrayops_fastpath_semantics_test.go` に追加した。レビューの残りの指摘は変更不要と確認した。`_defineOwnProperty` の早期 return は互換性チェック（唯一の副作用ステップ）の後にあるため順序は保たれている。indexOf/includes の数値ループの int/float 比較は `StrictEquals` と同一で、int 種は常に |i| <= 2^53 しか保持しないため float64 変換は正確である。

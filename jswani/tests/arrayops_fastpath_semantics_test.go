@@ -155,6 +155,30 @@ var src = [1, 2, 3, 4];
 Object.defineProperty(src, 'constructor', { value: C });
 var del = src.splice(1, 2);
 [del.length, del.join(','), src.join(',')].join('|');`, "2|2,3|1,4"},
+		// A species constructor that shrinks the source before
+		// returning must not let the direct copy read past the
+		// source's new storage: indices deleted by the constructor
+		// stay holes in the result.
+		{"sliceSpeciesShrinksSource", `
+var a = [1, 2, 3, 4];
+a.constructor = {[Symbol.species]: function (n) { delete a[3]; delete a[2]; a.length = 2; return new Array(n); }};
+var r = a.slice(0, 4);
+[r.length, r.join(','), (2 in r)].join('|');`, "4|1,2,,|false"},
+		// Same for splice: the result keeps the pre-shrink length
+		// with holes, and the source ends up empty.
+		{"spliceSpeciesShrinksSource", `
+var a = [1, 2, 3, 4];
+a.constructor = {[Symbol.species]: function (n) { delete a[3]; delete a[2]; a.length = 2; return new Array(n); }};
+var r = a.splice(0, 4);
+[r.length, r.join(','), (2 in r), a.length].join('|');`, "4|1,2,,|false|0"},
+		// Shrinking via a nested splice (which restores the source's
+		// internal counts) must behave the same.
+		{"spliceSpeciesShrinksSourceViaSplice", `
+var a = [1, 2, 3, 4];
+var done = false;
+a.constructor = {[Symbol.species]: function (n) { if (!done) { done = true; a.splice(2, 2); } return new Array(n); }};
+var r = a.splice(0, 4);
+[r.length, r.join(','), (2 in r), a.length].join('|');`, "4|1,2,,|false|0"},
 
 		// --- filter ---
 		{"filterDense", `
@@ -215,6 +239,27 @@ res;`, "0,P,2"},
 		{"flatSkipsHoles", `
 var out = [1, , [2, , 3]].flat();
 [out.length, out.join(','), (1 in out)].join('|');`, "3|1,2,3|true"},
+		// A species result that already has elements keeps its tail:
+		// the generic algorithm only overwrites the flattened prefix.
+		{"flatSpeciesNonEmptyTarget", `
+var src = [[1], [2]];
+src.constructor = {[Symbol.species]: function () { return [9, 9, 9, 9]; }};
+var r = src.flat();
+[r.length, r.join(',')].join('|');`, "4|1,2,9,9"},
+		// A non-extensible species result makes CreateDataProperty
+		// throw instead of being silently replaced.
+		{"flatSpeciesNonExtensibleTarget", `
+var src = [[1], [2]];
+src.constructor = {[Symbol.species]: function () { return Object.preventExtensions([]); }};
+var out;
+try { src.flat(); out = 'no-throw'; } catch (e) { out = e.name; }
+out;`, "TypeError"},
+		{"flatSpeciesFrozenTarget", `
+var src = [[1], [2]];
+src.constructor = {[Symbol.species]: function () { return Object.freeze([]); }};
+var out;
+try { src.flat(); out = 'no-throw'; } catch (e) { out = e.name; }
+out;`, "TypeError"},
 
 		// --- fill ---
 		{"fillPrealloc", `
@@ -250,6 +295,24 @@ try { a.fill(5, 1, 2); } finally { delete Array.prototype[1]; }
 var a = new Array(6);
 a.fill(1, 0, 2);
 [a.length, a[0], a[1], (2 in a), (5 in a)].join('|');`, "6|1|1|false|false"},
+		// A start-index valueOf that shrinks the array must not stop
+		// fill from covering the original length: the [[Set]]s for
+		// the cut-off indices re-extend the length.
+		{"fillStartValueOfShrinksPrealloc", `
+var a = new Array(5);
+a.fill(1, {valueOf(){ a.length = 2; return 0; }});
+[a.length, a.join(',')].join('|');`, "5|1,1,1,1,1"},
+		{"fillStartValueOfShrinksDense", `
+var a = [1, 2, 3, 4, 5];
+a.fill(9, {valueOf(){ a.length = 2; return 0; }});
+[a.join(','), a.length].join('|');`, "9,9,9,9,9|5"},
+		// Same, with a shrink that keeps the array's internal counts
+		// consistent (delete + length), which the dense direct write
+		// would otherwise run past the end of the storage.
+		{"fillStartValueOfShrinksConsistent", `
+var a = [1, 2, 3, 4, 5];
+a.fill(9, {valueOf(){ delete a[4]; delete a[3]; delete a[2]; a.length = 2; return 0; }});
+[a.join(','), a.length].join('|');`, "9,9,9,9,9|5"},
 
 		// --- join ---
 		{"joinBasic", `
@@ -260,6 +323,13 @@ Array.prototype[1] = 'P';
 var out = [0, , 2].join('-');
 delete Array.prototype[1];
 out;`, "0-P-2"},
+		// A hole created mid-join (an element's toString deletes a
+		// later slot) also resolves through the prototype chain.
+		{"joinToStringDeletesLaterSlot", `
+var a = [{toString(){ delete a[2]; Array.prototype[2] = 'P'; return 'x'; }}, 1, 2];
+var out = a.join('-');
+delete Array.prototype[2];
+out;`, "x-1-P"},
 
 		// --- indexOf / includes ---
 		{"indexOfCrossKind", `
