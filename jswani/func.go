@@ -1482,7 +1482,9 @@ func (g *generatorObject) stepResult(res Value, resType resultType, ex *Exceptio
 
 func (g *generatorObject) delegate(v Value) Value {
 	ex := g.val.runtime.try(func() {
-		g.delegated = g.val.runtime.getIterator(v, nil)
+		// Delegation calls the iterator's methods directly, so a direct
+		// array cursor must be materialised into a real iterator first.
+		g.delegated = g.val.runtime.getIterator(v, nil).materialise()
 	})
 	if ex != nil {
 		g.delegated = nil
@@ -1494,7 +1496,9 @@ func (g *generatorObject) delegate(v Value) Value {
 
 func (g *generatorObject) delegateResult(v Value) (Value, bool) {
 	ex := g.val.runtime.try(func() {
-		g.delegated = g.val.runtime.getIterator(v, nil)
+		// Delegation calls the iterator's methods directly, so a direct
+		// array cursor must be materialised into a real iterator first.
+		g.delegated = g.val.runtime.getIterator(v, nil).materialise()
 	})
 	if ex != nil {
 		g.delegated = nil

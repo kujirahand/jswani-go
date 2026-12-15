@@ -2928,6 +2928,15 @@ type iteratorRecord struct {
 	iterator *Object
 	next     func(FunctionCall) Value
 	nextRes  func(Value) (Value, bool)
+
+	// Direct cursor over a plain array, set instead of a real iterator
+	// object when the array's @@iterator is the standard
+	// Array.prototype.values (see Runtime.arrayCursor). iterator still
+	// points at the array object itself so the runtime stays reachable,
+	// but the array must never be consulted for iterator methods:
+	// returnIter and materialise special-case this state.
+	arr    *arrayObject
+	arrIdx int64
 }
 
 func (r *Runtime) wrapIterSeq(nextFunc reflect.Value) (func(Value) (Value, bool), func()) {
@@ -3005,8 +3014,53 @@ func (r *Runtime) getGoFuncIterator(fn reflect.Value) func(FunctionCall) Value {
 	return nil
 }
 
+// arrayCursor returns a direct iteration cursor over obj if obj is a
+// plain array whose @@iterator is the standard Array.prototype.values
+// function, and nil if the generic iterator protocol must be used.
+// Stepping the cursor performs exactly the same property reads as the
+// array iterator object it replaces (live length, per-index Get), so
+// the observable behaviour is identical; only the iterator object's
+// allocation is skipped. Consumers that need to call the iterator's
+// own methods (generator delegation, async iteration) must materialise
+// the cursor first, see iteratorRecord.materialise.
+func (r *Runtime) arrayCursor(obj Value) *iteratorRecord {
+	o, ok := asObject(obj)
+	if !ok {
+		return nil
+	}
+	arr, ok := o.self.(*arrayObject)
+	if !ok || r.global.arrayValues == nil {
+		return nil
+	}
+	if !identical(r.getV(obj, valSym(SymIterator)), valObj(r.global.arrayValues)) {
+		return nil
+	}
+	return &iteratorRecord{iterator: o, arr: arr}
+}
+
+// materialise converts a direct array cursor into a regular iterator
+// record by creating the iterator object through the standard
+// Array.prototype.values method, carrying over the current position.
+// It returns the record unchanged if it is not a cursor.
+func (ir *iteratorRecord) materialise() *iteratorRecord {
+	if ir.arr == nil {
+		return ir
+	}
+	r := ir.iterator.runtime
+	method := toMethod(valObj(r.global.arrayValues))
+	iterObj := r.toObject(method(FunctionCall{This: valObj(ir.iterator)}))
+	rec := r.getIteratorDirect(iterObj)
+	if ai, ok := iterObj.self.(*arrayIterObject); ok {
+		ai.nextIdx = ir.arrIdx
+	}
+	return rec
+}
+
 func (r *Runtime) getIterator(obj Value, method func(FunctionCall) Value) *iteratorRecord {
 	if method == nil {
+		if rec := r.arrayCursor(obj); rec != nil {
+			return rec
+		}
 		method = toMethod(r.getV(obj, valSym(SymIterator)))
 	}
 	if method != nil {
@@ -3040,7 +3094,9 @@ func (r *Runtime) getAsyncIterator(obj Value) *iteratorRecord {
 	if method := toMethod(r.getV(obj, valSym(SymAsyncIterator))); method != nil {
 		return r.getIterator(obj, method)
 	}
-	return r.createAsyncFromSyncIterator(r.getIterator(obj, nil))
+	// The async wrapper calls the sync iterator's next method directly,
+	// so a direct array cursor has to be materialised first.
+	return r.createAsyncFromSyncIterator(r.getIterator(obj, nil).materialise())
 }
 
 // createAsyncFromSyncIterator implements CreateAsyncFromSyncIterator. The iterator object has next, return and
@@ -3155,7 +3211,7 @@ func iteratorValue(iterResult *Object) Value {
 func (ir *iteratorRecord) iterate(step func(Value)) {
 	r := ir.iterator.runtime
 	for {
-		if ir.next == nil {
+		if ir.next == nil && ir.arr == nil {
 			panic(r.NewTypeError("iterator.next is missing or not a function"))
 		}
 		value, valid := ir.stepValue()
@@ -3188,6 +3244,12 @@ func (ir *iteratorRecord) step() (value Value, ex *Exception) {
 }
 
 func (ir *iteratorRecord) returnIter() {
+	if ir.arr != nil {
+		// Direct array cursor: there is no iterator object, and the
+		// array itself must not be consulted for a "return" method.
+		ir.close()
+		return
+	}
 	if ir.iterator == nil {
 		return
 	}
@@ -3204,6 +3266,7 @@ func (ir *iteratorRecord) close() {
 	ir.iterator = nil
 	ir.next = nil
 	ir.nextRes = nil
+	ir.arr = nil
 }
 
 // ForOf is a Go equivalent of for-of loop. The function panics if an exception is thrown at any point

@@ -373,6 +373,80 @@ func TestArrayIteratorCursorSemantics(t *testing.T) {
 	})
 }
 
+// Delegation (yield*) and early generator exit consume the iterator
+// record's methods directly, so these pin the materialisation of the
+// direct array cursor used for plain arrays.
+func TestArrayDelegationSemantics(t *testing.T) {
+	runMapSetCases(t, []struct{ name, body, want string }{
+		{"syncYieldStar", `
+			function* g() { yield* [1, 2, 3]; }
+			var out = [];
+			for (const v of g()) { out.push(v); }
+			return out.join(",");
+		`, "1,2,3"},
+		{"syncYieldStarReturnEarly", `
+			var a = [1, 2, 3];
+			var called = false;
+			a.return = function () { called = true; };
+			function* g() { yield* a; }
+			var it = g();
+			var first = it.next().value;
+			it.return(99);
+			return first + ":" + called + ":" + it.next().done;
+		`, "1:false:true"},
+		{"syncYieldStarThrow", `
+			function* g() {
+				try { yield* [1, 2, 3]; } catch (e) { return "caught:" + e; }
+			}
+			var it = g();
+			it.next();
+			return it.throw("X").value;
+			// Per spec, throwing into a yield* whose inner iterator has
+			// no "throw" method raises a TypeError in the generator
+			// instead of propagating the original value.
+		`, "caught:TypeError: The iterator does not provide a 'throw' method"},
+		{"destructuringAssignment", `
+			var a, b;
+			[a, b] = [5, 6];
+			var c = 0;
+			for ([a, b] of [[7, 8], [9, 10]]) { c += a + b; }
+			return a + "," + b + "," + c;
+		`, "9,10,34"},
+		{"arrayFromWithMapFn", `
+			var a = Array.from([1, 2, 3], function (x) { return x * 2; });
+			return a.join(",");
+		`, "2,4,6"},
+	})
+}
+
+func TestArrayAsyncDelegationSemantics(t *testing.T) {
+	vm := jswani.New()
+	_, err := vm.RunString(`
+		var log = [];
+		async function* g() { yield* [10, 20, 30]; }
+		(async function () {
+			for await (const v of g()) { log.push(v); }
+			for await (const v of [1, 2]) { log.push(v); }
+		})();
+	`)
+	if err != nil {
+		t.Fatalf("script failed: %v", err)
+	}
+	items, ok := vm.Get("log").Export().([]interface{})
+	if !ok {
+		t.Fatalf("log is not an array: %T", vm.Get("log").Export())
+	}
+	want := []interface{}{int64(10), int64(20), int64(30), int64(1), int64(2)}
+	if len(items) != len(want) {
+		t.Fatalf("got %v, want %v", items, want)
+	}
+	for i := range want {
+		if items[i] != want[i] {
+			t.Fatalf("got %v, want %v", items, want)
+		}
+	}
+}
+
 func TestArrayForAwaitStillWorks(t *testing.T) {
 	vm := jswani.New()
 	_, err := vm.RunString(`
