@@ -223,6 +223,11 @@ type Runtime struct {
 
 	symbolRegistry map[unistring.String]*Symbol
 
+	// strMethodTable maps this Runtime's standard String.prototype
+	// method objects to their direct-dispatch kinds (Issue #150). It
+	// is built once by getStringPrototype.
+	strMethodTable map[*Object]strMethodKind
+
 	shapes shapeTable
 
 	fieldsInfoCache  map[reflect.Type]*reflectFieldsInfo
