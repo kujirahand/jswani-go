@@ -238,3 +238,60 @@ arithmetic including the threshold boundary, and
 loops over a 200-deep chain) differentially against the generic
 path, with `BenchmarkArrayStoreLoopDeepChainShortLoop` keeping
 the regression shape measurable.
+
+## Code review (agy, Gemini 4 Neon) and responses
+
+The pre-merge review (Copilot's quota was exhausted, so the
+review ran on agy per the user's fallback instruction; verdict:
+conditionally OK) found one problem that mattered most — in the
+review gate itself:
+
+- **[high] The estimate gate hollowed out the existing tests.**
+  Most differential, deopt and internal-state cases ran 3–19
+  iterations, so at runtime they deopted at the new estimate gate
+  before ever reaching the guards and body branches they existed
+  to cover — and 5 of the 6 mutants recorded above survived
+  again (verified directly: removing the prototype-chain guard
+  left the whole suite green). Fix: every case that exercises a
+  runtime guard, the fused body or a hand-over now runs at least
+  32 iterations (typically 40; the sparse cases moved to a
+  200,000-length array for 39 iterations), with a comment in the
+  test recording why the counts must not shrink. All 6 mutants
+  were then re-run and are killed again at the final HEAD.
+  Added coverage from the same review: a chunk-boundary tail
+  (1029 iterations: the last 4 finish on the generic path after
+  re-entry), a sparse migration that trips the density rule's
+  idx/objCount branch from a non-zero objCount mid-loop, a
+  non-writable `length` (in-range stores succeed fused, extension
+  hands over; strict mode throws), an indexed data property on
+  an intermediate prototype, an infinite-stride case, and a
+  fused countdown at 39 iterations. The generator case now
+  stores a constant, as its comment always claimed.
+- **[medium] Latent sign bug in the in-storage branch check.**
+  `int(idx) < len(values)` converts a `uint32` index through the
+  signed `int`; on a 32-bit build an index ≥ 2^31 would read as
+  negative and take the branch with an empty backing slice. The
+  check is now `idx < uint32(len(values))`, the same form
+  `_setOwnIdx` uses. (The package does not currently build for
+  32-bit at all — a pre-existing constant overflow in
+  compiler_strcall.go, unrelated to this change — so this is
+  latent-bug removal, not a platform fix.)
+- **[low] NaN estimate.** With an infinite bound and an
+  infinite form-B step, the estimate's quotient is NaN, which
+  compared as "not below the threshold" and bypassed the gate.
+  `storeLoopEstimate` now reports NaN as 0 (deopt); pinned by
+  unit cases.
+- **[low] Defensive matcher checks.** The matcher now also
+  declines a stride slot with index < 1 (every other slot it
+  accepts is a plain local with index ≥ 1) and a stored constant
+  that is the empty (hole) marker — neither is producible by the
+  current compiler passes, but both keep the eligibility proof
+  local to the matcher.
+- **[reference] Verified as sound**: the entry-guard proof
+  (including that in-length stores cannot extend the array, so a
+  non-writable `length` is respected), the write-back rules for
+  both forms, the chunking, the density-rule mirror, the
+  matcher's six pairwise slot-aliasing checks, and the
+  observation that bound mutation inside the loop is impossible
+  once the guards pass (nothing in the body can write the bound,
+  stride or receiver slots, and no user code runs).

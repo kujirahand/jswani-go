@@ -70,6 +70,12 @@ func storeLoopEstimate(op uint8, ind, bound, step float64) float64 {
 		dist = -dist
 	}
 	n := dist / math.Abs(step)
+	if math.IsNaN(n) {
+		// Only reachable with an infinite bound and an infinite
+		// (form B) step: the quotient is undefined, so claim no
+		// iterations and let the generic path run the loop.
+		return 0
+	}
 	if op == rLt || op == rGt {
 		return math.Ceil(n)
 	}
@@ -190,7 +196,7 @@ func (l *arrayStoreLoop) exec(vm *vm) {
 			return
 		}
 		idx := uint32(ind)
-		if int(idx) < len(values) {
+		if idx < uint32(len(values)) {
 			if isEmptyValue(values[idx]) {
 				arr.objCount++
 			}

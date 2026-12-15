@@ -843,4 +843,10 @@ remains faster.
   count (< 32 deopts before the guards). Re-measured: the shape is
   back on par (43 vs 41 ms), the long-loop gain over the same
   chain is intact, and NSieve keeps its win (198 vs 556 ms A/B in
-  the re-check series). Details in the same record.
+  the re-check series). The agy code review then caught that the
+  gate had silently vacated most of the runtime test coverage
+  (cases ran 3–19 iterations and deopted at the gate): the cases
+  now run ≥ 32 iterations, all 6 mutants were re-verified killed
+  at the final HEAD, and a latent `int(idx)` sign bug, a NaN
+  estimate edge and two defensive matcher checks were fixed or
+  added. Details in the same record.

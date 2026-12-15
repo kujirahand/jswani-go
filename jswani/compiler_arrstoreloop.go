@@ -104,6 +104,12 @@ func matchArrayStoreLoop(code []instruction, h int) (*arrayStoreLoop, int) {
 	if !ok {
 		return nil, 0
 	}
+	if isEmptyValue(k.v) {
+		// A stored constant is never the empty (hole) marker in
+		// code the current passes emit; decline defensively, so a
+		// future producer cannot make the fused loop write holes.
+		return nil, 0
+	}
 	orig := k.orig
 	if o2, ok := code[body+1].(*setElemLocal); !ok || o2 != orig {
 		return nil, 0
@@ -176,8 +182,10 @@ func matchArrayStoreLoop(code []instruction, h int) (*arrayStoreLoop, int) {
 		}
 		// The stride slot must be written by nothing in the loop:
 		// not the update's destination (checked above), not the
-		// store's receiver, and not the bound.
-		if stride.idx == int(orig.recv.idx) ||
+		// store's receiver, and not the bound. Like every other
+		// slot this matcher accepts, it must be a plain local
+		// (index >= 1).
+		if stride.idx < 1 || stride.idx == int(orig.recv.idx) ||
 			(cmp.b.kind == rkLocal && stride.idx == int(cmp.b.idx)) {
 			return nil, 0
 		}
