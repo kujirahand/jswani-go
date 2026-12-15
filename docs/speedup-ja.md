@@ -472,3 +472,9 @@ PR #45・#47・#48 は巻き戻し、PR-0 のカウンタだけを基盤
 
 - マージされたのは3段階で、「勝利ではなく改善」として実施。Closure（開発 VM、交互計測の中央値）: 1248→1092ms（S1: {length, name} の shape を shape テーブルにキャッシュ）→891ms（S2: length/name を触られるまで通常フィールドから返し、関数の共割り当てを 240B から 208B のサイズクラスへ、B/op −55MB）→≈899ms（S5: 呼び出し側に live な try フレームが無い直接呼び出し向けの micro context。500万回呼び出しのマイクロベンチで −6.0%、Closure 自体ではノイズ範囲）。巻き戻し後のスポット確認では jswani ≈871ms vs go-quickjs インタプリタ ≈635ms で ≈1.37倍（ラウンド開始時の 1.71倍から）。Mandelbrot と StringLarge の勝利は維持し、フル Test262 が全合格。フル実行では S2 のキー順序の回帰（配列インデックスキーとの順序）を1件検出し、回帰テスト付きで修正した。記録の全文: `docs/closure-improvements-149-ja.md`。
 - S3（読み取り専用捕捉束縛の値渡しコピー）はスパイクとして実装したが、**マージ前に巻き戻した**。最初の A/B では −9.0% だったが、厳密な交互20ラウンドの再計測では約 −3.3% と事前基準 8% を下回り、B/op は 39MB 悪化した。さらに本 PR 最大の複雑さ（約800行の新しいコンパイラ解析パス、今後のコンパイラ変更すべてが守るべき適格条件）を持ち込み、Copilot レビューでは重大な正確性バグが2件見つかった（classic for のループ頭 const がコンパイル時の `copyStash` 経由で外側の stash を壊す件、catch スコープ const の `enterCatchBlock` サイズコピーが古くなる件）。修正にはスコープ形状の全監査が必要だった。設計・計測・バグの記録は将来の再挑戦に備えて `docs/closure-improvements-149-ja.md` に残してある。
+
+### 2026-12-15 — StringOps ラウンド（Issue #150）
+
+- StringOps（開発 VM、交互計測の中央値）: jswani 804→538ms、B/op 83→41MB、allocs 1.09M→0.61M。同窓の go-quickjs インタプリタは 397ms で、比率は 2.03倍→1.36倍 — **改善したが勝利ではない**。プロファイルでは支配要因は regexp ではなくネイティブ文字列メソッドの呼び出し単価だった。
+- 実装内容: 文字列 IC が解決した標準 String.prototype メソッドを直接実行する融合命令 `stackStrCall`（callee→kind の解決は命令内にメモ化）、trim の ASCII バイト走査、regexp replace のストリーミング化（`forEachMatchPair` + `stringReplaceEach`）とチャンク化した pairs 収集、`a + b + "リテラル"` チェーン向けの `concatChain3` 融合（無制限版は熱い数値 add の前に余分なディスパッチを入れて Closure を約8%悪化させたため、第3オペランドが文字列リテラルの場合に限定）。
+- 副次効果: StringLarge は 865→737ms・B/op −42% で勝利が拡大、StringRegexp はチャンクサイズ修正後に不変、Mandelbrot の対決比は不変、その他のベンチも交互再計測で退行なし。ミューテーションテストでは新しいゲートの変異5件を検出し、trim の空白集合の変異は既存スイートでは生き残っていたものが新規テストでカバーされた。記録の全文: `docs/string-ops-150-ja.md`。

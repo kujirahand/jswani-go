@@ -640,3 +640,30 @@ remains faster.
   scope-shape audit. The design, measurements and bug
   record are preserved in `docs/closure-improvements-149.md`
   for a future retry.
+
+### 2026-12-15 — StringOps round (Issue #150)
+
+- StringOps (development VM, interleaved medians): jswani
+  804 → 538 ms, B/op 83 → 41 MB, allocs 1.09M → 0.61M; the
+  go-quickjs interpreter measured 397 ms in the same window,
+  so the ratio improves 2.03x → 1.36x — **improved, not a
+  win**. The profile said the dominant cost was the per-call
+  price of native string methods, not the regexp.
+- What landed: a fused string-method call instruction
+  (`stackStrCall`) that runs the standard String.prototype
+  method directly when the string IC resolves it, with the
+  callee→kind resolution memoised in the instruction; an
+  ASCII byte-scan trim; a streaming regexp replace
+  (`forEachMatchPair` + `stringReplaceEach`) with chunked
+  pair collection; and a `concatChain3` fusion for
+  `a + b + "literal"` chains, restricted to a string-literal
+  third operand after the unrestricted form slowed Closure
+  by ~8% (extra dispatch in front of hot numeric adds).
+- Side effects: StringLarge 865 → 737 ms with B/op −42%
+  (the win grows), StringRegexp unchanged after a
+  chunk-size fix, Mandelbrot's duel ratio unchanged, and
+  no other benchmark regressed under interleaved
+  re-measurement. Mutation testing killed five mutants in
+  the new gates; the trim whitespace mutant had survived
+  the pre-existing suite and is now covered by new tests.
+  Full record: `docs/string-ops-150.md`.
