@@ -799,6 +799,20 @@ func (r *Runtime) regexpproto_stdMatcher(call FunctionCall) Value {
 	}
 	if rx.pattern.global {
 		rx.setOwnStr("lastIndex", intToValue(0), true)
+		// Issue #141: for a pattern without capture groups only the
+		// match ranges are needed; collect flat pairs instead of
+		// []regexpResult. Grouped patterns take the general path.
+		if pairs, ok := rx.pattern.findAllMatchPairs(s, 0, rx.pattern.sticky); ok {
+			if len(pairs) == 0 {
+				return _null
+			}
+			r.updateRegExpLegacyProps(s, regexpResult{indexes: pairs[len(pairs)-2:]})
+			a := make([]Value, 0, len(pairs)/2)
+			for i := 0; i < len(pairs); i += 2 {
+				a = append(a, valStr(s.Substring(pairs[i], pairs[i+1])))
+			}
+			return valObj(r.newArrayValues(a))
+		}
 		results := rx.pattern.findAllSubmatchIndex(s, 0, -1, rx.pattern.sticky)
 		if len(results) == 0 {
 			return _null
@@ -1299,6 +1313,21 @@ func (r *Runtime) regexpproto_stdReplacer(call FunctionCall) Value {
 	rx := r.checkStdRegexp(rxObj)
 	if rx == nil {
 		return r.regexpproto_stdReplacerGeneric(rxObj, s, replaceStr, rcall)
+	}
+
+	// Issue #141: a global replace whose replacement string contains
+	// no '$' never uses capture groups, so the matches only need
+	// their ranges. Collect flat pairs instead of []regexpResult and
+	// build the result from them. Patterns with capture groups make
+	// findAllMatchPairs report failure and take the general path.
+	if rcall == nil && rx.pattern.global && !stringContainsDollar(replaceStr) {
+		if pairs, ok := rx.pattern.findAllMatchPairs(s, 0, rx.pattern.sticky); ok {
+			if len(pairs) > 0 {
+				r.updateRegExpLegacyProps(s, regexpResult{indexes: pairs[len(pairs)-2:]})
+			}
+			rx.setOwnStr("lastIndex", intToValue(0), true)
+			return r.stringReplacePairs(s, pairs, replaceStr)
+		}
 	}
 
 	var index int64

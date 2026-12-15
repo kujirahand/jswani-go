@@ -3412,6 +3412,9 @@ type propIC struct {
 	// tcache caches an own property of a built-in (templated) object,
 	// which is always in dictionary mode (Issue #90 round 27).
 	tcache atomic.Pointer[tmplEntry]
+	// scache caches a data property resolved for a primitive string
+	// receiver on String.prototype or Object.prototype (Issue #141).
+	scache atomic.Pointer[strPrimEntry]
 }
 
 // icDataValue reads a valid shape slot. Its caller has matched the cached shape
@@ -3527,6 +3530,11 @@ func (g *getProp) exec(vm *vm) {
 		vm.pc++
 		return
 	}
+	if res, ok := g.loadStrPrim(v, vm.r); ok {
+		vm.stack[vm.sp-1] = res
+		vm.pc++
+		return
+	}
 	obj := v.baseObject(vm.r)
 	if obj == nil {
 		vm.throw(vm.r.NewTypeError("Cannot read property '%s' of undefined", g.name))
@@ -3534,6 +3542,7 @@ func (g *getProp) exec(vm *vm) {
 	}
 	vm.stack[vm.sp-1] = nilSafe(obj.self.getStr(g.name, v))
 	g.record(v)
+	g.recordStrPrim(v, vm.r)
 
 	vm.pc++
 }
@@ -3557,6 +3566,12 @@ func (g *getPropRecv) exec(vm *vm) {
 		vm.pc++
 		return
 	}
+	if res, ok := g.loadStrPrim(v, vm.r); ok {
+		vm.stack[vm.sp-2] = res
+		vm.sp--
+		vm.pc++
+		return
+	}
 	obj := v.baseObject(vm.r)
 	if obj == nil {
 		vm.throw(vm.r.NewTypeError("Cannot read property '%s' of undefined", g.name))
@@ -3564,6 +3579,7 @@ func (g *getPropRecv) exec(vm *vm) {
 	}
 	vm.stack[vm.sp-2] = nilSafe(obj.self.getStr(g.name, recv))
 	g.record(v)
+	g.recordStrPrim(v, vm.r)
 	vm.sp--
 	vm.pc++
 }
@@ -3586,6 +3602,11 @@ func (g *getPropRecvCallee) exec(vm *vm) {
 		vm.pc++
 		return
 	}
+	if res, ok := g.loadStrPrim(v, vm.r); ok {
+		vm.stack[vm.sp-1] = res
+		vm.pc++
+		return
+	}
 	obj := v.baseObject(vm.r)
 	if obj == nil {
 		vm.throw(vm.r.NewTypeError("Cannot read property '%s' of undefined", g.name))
@@ -3598,6 +3619,7 @@ func (g *getPropRecvCallee) exec(vm *vm) {
 		prop = mkMemberUnresolvedValue(memberUnresolved{valueUnresolved{r: vm.r, ref: n}})
 	}
 	g.record(v)
+	g.recordStrPrim(v, vm.r)
 
 	vm.stack[vm.sp-1] = prop
 	vm.pc++
@@ -3620,6 +3642,11 @@ func (g *getPropCallee) exec(vm *vm) {
 		vm.pc++
 		return
 	}
+	if res, ok := g.loadStrPrim(v, vm.r); ok {
+		vm.push(res)
+		vm.pc++
+		return
+	}
 	obj := v.baseObject(vm.r)
 	n := g.name
 	if obj == nil {
@@ -3631,6 +3658,7 @@ func (g *getPropCallee) exec(vm *vm) {
 		prop = mkMemberUnresolvedValue(memberUnresolved{valueUnresolved{r: vm.r, ref: n}})
 	}
 	g.record(v)
+	g.recordStrPrim(v, vm.r)
 	vm.push(prop)
 
 	vm.pc++
