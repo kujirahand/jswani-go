@@ -191,6 +191,17 @@ func TestMapSetLiveIteration(t *testing.T) {
 			// still visited (pinned by TestOrderedMapIterAddAfterClear
 			// and TestOrderedMapLiveIteration in jswani/map_test.go).
 		`, "a,z|z"},
+		{"deleteCurrentAndNextSkipsBoth", `
+			var m = new Map();
+			m.set("a", 1); m.set("b", 2); m.set("c", 3); m.set("d", 4);
+			var it = m.keys();
+			var first = it.next().value;
+			m.delete("a");
+			m.delete("b");
+			var second = it.next().value;
+			var third = it.next().value;
+			return first + "," + second + "," + third;
+		`, "a,c,d"},
 		{"iteratorObjectLive", `
 			var m = new Map();
 			m.set("a", 1);

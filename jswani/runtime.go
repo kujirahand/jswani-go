@@ -3030,10 +3030,13 @@ func (r *Runtime) arrayCursor(obj Value) *iteratorRecord {
 		return nil
 	}
 	arr, ok := o.self.(*arrayObject)
-	if !ok || r.global.arrayValues == nil {
+	if !ok {
 		return nil
 	}
-	if !identical(r.getV(obj, valSym(SymIterator)), valObj(r.global.arrayValues)) {
+	// Note: getArrayValues() materialises the standard values function
+	// on first use; comparing against the cached global directly would
+	// silently disable the cursor until something else materialised it.
+	if !identical(r.getV(obj, valSym(SymIterator)), valObj(r.getArrayValues())) {
 		return nil
 	}
 	// The iterator object the generic path would create resolves its
