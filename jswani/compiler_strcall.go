@@ -1,5 +1,7 @@
 package jswani
 
+import "sync/atomic"
+
 // stackStrCall fuses a method call on a local receiver whose method
 // name belongs to the standard String.prototype methods (Issue #150):
 //
@@ -122,13 +124,23 @@ type stackStrCall struct {
 	// span is the number of code slots from the head instruction
 	// through the call instruction, inclusive.
 	span int
-	// memoObj/memoKind memoise the last callee object that the
-	// runtime's method table resolved at this call site, so the
-	// steady state is a pointer comparison instead of a map lookup.
-	// Identity is exact: a different callee object re-resolves
-	// through the table.
-	memoObj  *Object
-	memoKind strMethodKind
+	// memo memoises the last callee object that a runtime's method
+	// table resolved at this call site, so the steady state is a
+	// pointer comparison instead of a map lookup. Identity is exact:
+	// a different callee object re-resolves through the table. A
+	// Program may be shared between Runtimes and goroutines, so the
+	// memo is only accessed atomically and a strCallMemo is never
+	// modified after publication; keeping the object and its kind in
+	// one entry also means the pair can never be observed torn, with
+	// one callee's identity paired with another callee's kind.
+	memo atomic.Pointer[strCallMemo]
+}
+
+// strCallMemo is an immutable memoised resolution of one callee
+// object to its fast-path method kind.
+type strCallMemo struct {
+	obj  *Object
+	kind strMethodKind
 }
 
 // methodKind resolves a callee to its fast-path method kind,
@@ -138,12 +150,12 @@ func (s *stackStrCall) methodKind(r *Runtime, callee Value) (strMethodKind, bool
 	if !ok {
 		return strMethodNone, false
 	}
-	if obj == s.memoObj {
-		return s.memoKind, true
+	if m := s.memo.Load(); m != nil && m.obj == obj {
+		return m.kind, true
 	}
 	kind, ok := r.strMethodKindOf(callee)
 	if ok {
-		s.memoObj, s.memoKind = obj, kind
+		s.memo.Store(&strCallMemo{obj: obj, kind: kind})
 	}
 	return kind, ok
 }
