@@ -88,6 +88,12 @@ type Program struct {
 	// instructions run the enter without an extra dispatch (Issue #78).
 	directEnter *enterFuncStashless
 
+	// directEnterFunc is the stashing counterpart of directEnter: it is
+	// the same object as code[0] when that is an *enterFunc, and lets
+	// call instructions run the enter without an extra dispatch
+	// (Issue #147).
+	directEnterFunc *enterFunc
+
 	// regFused is set once fuseRegOps has run (Issue #90).
 	regFused bool
 

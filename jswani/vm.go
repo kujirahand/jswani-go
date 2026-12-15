@@ -5027,19 +5027,27 @@ func (numargs call) exec(vm *vm) {
 var enableDirectCall = true
 
 // callDirect is the Issue #78 PR1 fast path shared by call and callNum:
-// for a plain function whose first instruction is enterFuncStashless, it
-// performs funcObject.vmCall and the enter in one step and resumes the
-// callee at pc 1. Returns false to request the generic vmCall path.
+// for a plain function whose first instruction is enterFuncStashless (or,
+// since Issue #147, enterFunc), it performs funcObject.vmCall and the
+// enter in one step and resumes the callee at pc 1. Returns false to
+// request the generic vmCall path.
 func (vm *vm) callDirect(obj *Object, n int) bool {
 	if !enableDirectCall {
 		return false
 	}
 	f, ok := obj.self.(*funcObject)
-	if !ok || f.prg.directEnter == nil {
+	if !ok {
 		return false
 	}
-	vm.enterFuncObject(f, n)
-	f.prg.directEnter.enter(vm)
+	if de := f.prg.directEnter; de != nil {
+		vm.enterFuncObject(f, n)
+		de.enter(vm)
+	} else if de := f.prg.directEnterFunc; de != nil {
+		vm.enterFuncObject(f, n)
+		de.enter(vm)
+	} else {
+		return false
+	}
 	vm.pc = 1
 	countCallDirect()
 	return true
@@ -5129,20 +5137,29 @@ type enterFunc struct {
 }
 
 func (e *enterFunc) exec(vm *vm) {
-	// Input stack:
-	//
-	// callee
-	// this
-	// arg0
-	// ...
-	// argN
-	// <- sp
+	e.enter(vm)
+	vm.pc++
+}
 
-	// Output stack:
-	//
-	// this <- sb
-	// <local stack vars...>
-	// <- sp
+// enter performs exec without advancing pc, so that callDirect and
+// _newCall can run it inline and resume the callee at pc 1 (the
+// stashing counterpart of enterFuncStashless.enter).
+//
+// Input stack:
+//
+// callee
+// this
+// arg0
+// ...
+// argN
+// <- sp
+//
+// Output stack:
+//
+// this <- sb
+// <local stack vars...>
+// <- sp
+func (e *enterFunc) enter(vm *vm) {
 	sp := vm.sp
 	vm.sb = sp - vm.args - 1
 	vm.newStashValues(e.stashSize)
@@ -5195,7 +5212,6 @@ func (e *enterFunc) exec(vm *vm) {
 		vv[i] = Value{}
 	}
 	vm.sp = sp + ss
-	vm.pc++
 }
 
 // Similar to enterFunc, but for when arguments may be accessed before they are initialised,
@@ -6406,6 +6422,14 @@ func (n _newCall) exec(vm *vm) {
 	if de := f.prg.directEnter; de != nil {
 		// Issue #78 PR1b: run the enter inline (it does not touch
 		// newTarget) and resume at pc 1. Still counted as countNewFast.
+		// pc is set to 0 first so that a panic inside enter observes
+		// the same state as the generic path (pc 0 in the callee).
+		vm.pc = 0
+		de.enter(vm)
+		vm.pc = 1
+	} else if de := f.prg.directEnterFunc; de != nil {
+		// Issue #147: the stashing counterpart of the above.
+		vm.pc = 0
 		de.enter(vm)
 		vm.pc = 1
 	} else {
