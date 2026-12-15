@@ -606,3 +606,37 @@ remains faster.
   The remaining gap is the per-call dispatch cost of many
   small JS functions — the same wall as Recursive — not
   allocation. Full record: `docs/async-promise-144.md`.
+
+### 2026-12-15 — Closure, second round (Issue #147, PR #149, merged)
+
+- Three steps merged, framed as improvement, not victory.
+  Closure (development VM, interleaved medians): 1248 →
+  1092 ms (S1: the {length, name} shape is cached in the
+  shape table) → 891 ms (S2: length/name are served from
+  plain fields until touched, shrinking the shared
+  function allocation from the 240 B to the 208 B size
+  class, −55 MB/op) → ≈899 ms (S5: a micro context for
+  direct calls whose caller has no live try frame; −6.0%
+  on a 5M-call micro-benchmark, within noise on Closure
+  itself). Post-merge spot check: jswani ≈871 ms vs the
+  go-quickjs interpreter ≈635 ms — ≈1.37x, from 1.71x at
+  the round's start. The Mandelbrot and StringLarge wins
+  are kept, and the full Test262 suite passes; the full
+  run caught one S2 key-order regression against
+  array-index keys, fixed with a regression test.
+  Full record: `docs/closure-improvements-149.md`.
+- S3 (copy-by-value captures for read-only bindings) was
+  implemented as a spike and **reverted before merge**:
+  it measured −9.0% in the first A/B but ≈ −3.3% under a
+  stricter 20-round re-measurement — below its pre-set 8%
+  criterion — while raising B/op by 39 MB. It also added
+  the PR's largest complexity (a new ~800-line compiler
+  analysis pass; eligibility rules every future compiler
+  change would have to respect), and the Copilot review
+  found two serious correctness bugs in it (classic-for
+  head consts corrupting the enclosing stash via
+  compile-time `copyStash`; stale `enterCatchBlock` sizes
+  for catch-scope consts), whose fix required a full
+  scope-shape audit. The design, measurements and bug
+  record are preserved in `docs/closure-improvements-149.md`
+  for a future retry.

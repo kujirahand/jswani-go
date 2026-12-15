@@ -238,7 +238,7 @@ func TestRegOpsCallPathEmitted(t *testing.T) {
 // newCtx hands out stale frames, so saveCtx and the callers of newCtx must
 // assign every field of context. Adding a field fails here until they do.
 func TestContextFieldsAllSaved(t *testing.T) {
-	if n := reflect.TypeOf(context{}).NumField(); n != 13 {
+	if n := reflect.TypeOf(context{}).NumField(); n != 14 {
 		t.Fatalf("context has %d fields: assign the new one in saveCtx (or in both newCtx callers), then update this count", n)
 	}
 }
