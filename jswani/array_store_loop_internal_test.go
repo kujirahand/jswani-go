@@ -127,7 +127,10 @@ func TestArrayStoreLoopDifferential(t *testing.T) {
 		// Bound beyond the array length: the generic path extends the
 		// array; the fused loop must hand over at the length edge.
 		`function f(){ var a = new Array(3); for (var i = 0; i <= 40; i++) { a[i] = true; } return [a.length, a[40]].join(",") } f()`,
-		// Stride loop (form B) with a plain stride.
+		// Stride loop with a plain stride. (This shape is the
+		// _nOp3 numeric-slot form — form C of Issue #164: s is
+		// slot-allocated. Before #164 it did not fuse at all;
+		// the differential held trivially.)
 		`function f(){ var a = new Array(200); var s = 3; for (var k = 0; k < 200; k += s) { a[k] = 1; } var c = 0; for (var i = 0; i < 200; i++) { if (a[i] === 1) { c++; } } return c } f()`,
 		// Stride held in a slot the outer loop rewrites between
 		// entries of the inner loop.

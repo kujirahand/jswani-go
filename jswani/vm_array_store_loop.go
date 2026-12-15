@@ -49,8 +49,10 @@ type arrayStoreLoop struct {
 	recv      localSlotRef // the array variable's slot
 	value     Value        // the stored constant
 	op        uint8        // rLt, rLte, rGt or rGte
-	formB     bool         // update is a numStackBin slot-stride add
-	strideIdx int32        // form B: the stride operand's slot
+	formB     bool         // update is a numStackBin stack-slot-stride add
+	formC     bool         // update is an _nOp3 numeric-slot-stride add (Issue #164)
+	strideIdx int32        // form B: the stride operand's stack slot
+	strideAbs uint32       // form C: the stride operand's numeric slot
 	delta     int8         // form A update step (+1 or -1)
 	exitOff   int32        // exit pc relative to the loop head pc
 }
@@ -97,9 +99,12 @@ func storeLoopTest(op uint8, ind, bound float64) bool {
 
 // writeBack commits the induction variable with the same store
 // semantics the replaced update instruction uses: regIncDec's int /
-// raw-float rule for form A, numStackBin's floatToValue for form B.
+// raw-float rule for form A, and the floatToValue stack store both
+// stride forms end in (numStackBin directly, the _nOp3 form through
+// its trailing storeNumStack, whose tmpValue normalises the raw
+// float result the same way).
 func (l *arrayStoreLoop) writeBack(vm *vm, ind float64, indInt bool) {
-	if l.formB {
+	if l.formB || l.formC {
 		// The induction slot is addressed like the numStackBin
 		// destination: sb+args+idx of the head's rkLocal operand.
 		vm.stack[vm.sb+vm.args+int(l.indSrc.idx)] = floatToValue(ind)
@@ -143,8 +148,24 @@ func (l *arrayStoreLoop) exec(vm *vm) {
 		return
 	}
 	var step float64
-	if l.formB {
-		sv := vm.stack[vm.sb+vm.args+int(l.strideIdx)]
+	if l.formB || l.formC {
+		// The stride is read once, at the point the first update
+		// would read it: form B from the frame stack slot the
+		// numStackBin reads, form C from the numeric slot the
+		// _nOp3 reads (numSlot applies the activation's epoch
+		// check, so an unwritten slot reads as undefined and
+		// deopts, exactly like the generic update's coercion
+		// path). Nothing in the loop body can write either
+		// storage — the body is the single element store, whose
+		// operands are the receiver and induction slots — so the
+		// value stays valid for the whole fused run; chunk
+		// re-entry reads it afresh.
+		var sv Value
+		if l.formC {
+			sv = vm.numSlot(l.strideAbs)
+		} else {
+			sv = vm.stack[vm.sb+vm.args+int(l.strideIdx)]
+		}
 		sf, ok := numericFloat(sv)
 		if !ok || sf == 0 || sf != math.Trunc(sf) ||
 			((l.op == rLt || l.op == rLte) && sf < 0) ||

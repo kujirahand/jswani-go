@@ -850,3 +850,35 @@ remains faster.
   at the final HEAD, and a latent `int(idx)` sign bug, a NaN
   estimate edge and two defensive matcher checks were fixed or
   added. Details in the same record.
+
+### 2026-12-16 — array store loop fusion: numeric-slot stride form (Issue #164)
+
+- The #162 fusion's stride form accepted only the `numStackBin`
+  update, which the compiler emits when the stride lives on the
+  frame stack. When the stride binding is slot-allocated instead
+  (a plain local `var s = 3`, a var initialised from a parameter,
+  a sieve-marking outer variable), the update is the `_nOp3`
+  form over the frame's numeric-slot storage, and it did not
+  fuse. The matcher now accepts that shape (form C) and the fused
+  instruction reads the stride from the slot; everything else —
+  entry guards, estimate gate, sparse hand-over, chunking,
+  write-back — is shared with form B.
+- Occurrence: a scan of all 19 benchmark programs finds zero
+  form C loops (the canonical nsieve reads `flags[i]`, which
+  pins its stride to the stack), so the extension is evaluated
+  on synthetic micro-benchmarks, stated as such: a form-C-only
+  strided fill improves −67% and a sieve-marking kernel improves
+  −54% in controlled On/Off A/B (form C alone ≈ −50% at program
+  level), allocations unchanged. The 19 benchmarks are
+  unaffected; Mandelbrot's and StringLarge's interpreter wins
+  hold.
+- Two corrections to the #162 record: a parameter stride
+  produces the `captureBinary` form, not `_nOp3` (still
+  unfused), and the #162 differential case commented as form B
+  with a plain stride was in fact the form C shape.
+- Mutation testing killed 3 of 5 mutants; the two survivors are
+  analysed as redundant defences (the `op == '+'` check is
+  subsumed by the paired `_nAdd` identity check; the direction
+  check is backstopped by the estimate gate and the hand-over).
+  Full record:
+  [array-store-stride-164.md](array-store-stride-164.md).
