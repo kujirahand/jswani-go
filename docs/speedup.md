@@ -718,3 +718,31 @@ remains faster.
   were closed with new pinning tests, and the one survivor (the
   buffer depth guard) was analysed as defensive rather than
   load-bearing. Full record: `docs/json-154.md`.
+
+### 2026-12-15 — ArrayOps allocation round (Issue #156)
+
+- ArrayOps (development VM, interleaved medians of 5 rounds):
+  time 2,034 → 1,513 ms, B/op 274.8 → 164.7 MB, allocs
+  2,126,409 → 447,599 per op (−79%, now below the go-quickjs
+  interpreter's 493,503). Against the go-quickjs interpreter
+  (no JIT) the time ratio improves ~4.0x → ~3.0x under this
+  session's load (a quieter session measured the baseline at
+  ~2.5x) — **improved, not a win**.
+- Root causes: `_defineOwnProperty` allocated a `valueProperty`
+  for plain data descriptors and discarded it (27.6% of alloc
+  space) — the early return now precedes the allocation; the
+  slice/splice std fast paths never fired because
+  `checkStdArrayObj` rejects the species-created shape
+  (`length == count, len(values) == 0`) — a new destination check
+  fills them by bulk copy; filter built its result by append
+  from nil (152 MB of growth copies) — now preallocated; concat,
+  fill (preallocated arrays), push (direct append), flat and
+  join gained dense-array fast paths guarded by an index-free
+  prototype chain check (`protoChainNoIdxProps`, which handles
+  the templated built-in prototypes), and indexOf/includes got
+  exact-semantics numeric scan loops.
+- Mutation testing killed 5 of 6 mutants (two initially
+  surviving guards got new pinning tests); the survivor (flat's
+  prototype-chain guard) was analysed as redundant given the
+  density precondition and kept as defence-in-depth. Full
+  record: `docs/arrayops-156.md`.

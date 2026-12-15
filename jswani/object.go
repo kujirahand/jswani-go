@@ -1212,12 +1212,16 @@ func (o *baseObject) _defineOwnProperty(name unistring.String, getName func() un
 		return Value{}, false
 	}
 
-	if existing == nil {
-		existing = &valueProperty{}
-	}
-
+	// A plain data descriptor (writable/enumerable/configurable, with a
+	// value) is stored as the bare value; return it before allocating a
+	// valueProperty that would only be discarded. This is the shape used
+	// by CreateDataProperty, which the array builtins issue per element.
 	if descr.Writable == FLAG_TRUE && descr.Enumerable == FLAG_TRUE && descr.Configurable == FLAG_TRUE && !isEmptyValue(descr.Value) {
 		return descr.Value, true
+	}
+
+	if existing == nil {
+		existing = &valueProperty{}
 	}
 
 	if descr.Writable != FLAG_NOT_SET {

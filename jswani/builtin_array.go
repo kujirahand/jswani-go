@@ -150,9 +150,49 @@ func (r *Runtime) arrayproto_push(call FunctionCall) Value {
 			panic("unreachable")
 		}
 		if nl < math.MaxUint32 {
-			for i, arg := range call.Arguments {
+			// Direct-append fast path: when the prototype chain carries
+			// no indexed properties, an append at idx == length can
+			// never be intercepted by a prototype setter, so the slots
+			// can be written directly. The loop bails back to setOwnIdx
+			// for any index whose slot is occupied or whose write would
+			// make the array sparse (expand's density rule), preserving
+			// the generic semantics for the remaining arguments. No user
+			// code runs while appending plain values, so the guard
+			// cannot go stale mid-loop.
+			appended := 0
+			if a.extensible && r.protoChainNoIdxProps(a) {
+				for ; appended < len(call.Arguments); appended++ {
+					idx := uint32(l) + uint32(appended)
+					if idx < uint32(len(a.values)) {
+						if !isEmptyValue(a.values[idx]) {
+							break
+						}
+						a.values[idx] = call.Arguments[appended]
+					} else {
+						if idx > 4096 && (a.objCount == 0 || idx/uint32(a.objCount) > 10) {
+							break
+						}
+						if uint32(cap(a.values)) <= idx {
+							// Grow with the array's own policy (expand
+							// amortises better than append's growslice
+							// for large dense arrays); it cannot convert
+							// to sparse storage here because the density
+							// check above is expand's own rule.
+							if !a.expand(idx) {
+								break
+							}
+						} else {
+							a.values = a.values[:idx+1]
+						}
+						a.values[idx] = call.Arguments[appended]
+					}
+					a.length++
+					a.objCount++
+				}
+			}
+			for i := appended; i < len(call.Arguments); i++ {
 				// obj.self may change (array -> sparse array) during the loop.
-				obj.self.setOwnIdx(valueInt(l+int64(i)), arg, true)
+				obj.self.setOwnIdx(valueInt(l+int64(i)), call.Arguments[i], true)
 			}
 			if cur, ok := obj.self.(*arrayObject); ok && cur == a {
 				a.setLengthInt(uint32(nl), true)
@@ -260,6 +300,34 @@ func (r *Runtime) arrayproto_join(call FunctionCall) Value {
 
 	var buf StringBuilder
 
+	// Fast path: a dense standard array whose prototype chain has no
+	// indexed properties. Its slots are exactly what [[Get]] would
+	// return (dense means no holes; no wrappers means no getters), so
+	// they can be read directly. An element's toString can run user
+	// code and mutate the array, so every iteration re-validates that
+	// the receiver is still the same dense array and the slot is still
+	// a plain value, and falls back to [[Get]] otherwise.
+	if arr := r.checkStdArrayObj(o); arr != nil && r.protoChainNoIdxProps(arr) {
+		for i := 0; i < l; i++ {
+			if i > 0 {
+				buf.WriteString(sep)
+			}
+			var element Value
+			if cur, ok := o.self.(*arrayObject); ok && cur == arr && i < len(arr.values) {
+				element = arr.values[i]
+				if _, isProp := asProp(element); isProp {
+					element = o.self.getIdx(valueInt(int64(i)), Value{})
+				}
+			} else {
+				element = o.self.getIdx(valueInt(int64(i)), Value{})
+			}
+			if !isEmptyValue(element) && !isUndefinedValue(element) && !isNullValue(element) {
+				buf.WriteString(element.toString())
+			}
+		}
+		return valStr(buf.String())
+	}
+
 	element0 := o.self.getIdx(valueInt(0), Value{})
 	if !isEmptyValue(element0) && !isUndefinedValue(element0) && !isNullValue(element0) {
 		buf.WriteString(element0.toString())
@@ -357,13 +425,44 @@ func isConcatSpreadable(obj *Object) bool {
 
 func (r *Runtime) arrayproto_concat_append(a *Object, item Value) {
 	aLength := toLength(a.self.getStr("length", Value{}))
-	if obj, ok := asObject(item); ok && isConcatSpreadable(obj) {
-		length := toLength(obj.self.getStr("length", Value{}))
+	var itemObj *Object
+	spreadable := false
+	if obj, ok := asObject(item); ok {
+		itemObj = obj
+		// Note: this lookup may run user code (a @@isConcatSpreadable
+		// getter) that mutates a or item, so the fast-path checks below
+		// run after it and verify nothing about a changed.
+		spreadable = isConcatSpreadable(obj)
+	}
+	// Fast path: a dense standard destination array whose length is
+	// unchanged since entry. Appending slots directly is equivalent to
+	// the CreateDataProperty calls below: the destination has no
+	// property wrappers, is extensible, its length is writable, and a
+	// dense source's slots are exactly what [[Get]] would return (no
+	// holes, no accessors, and define semantics never consult the
+	// destination's prototype).
+	if dst := r.checkStdArrayObj(a); dst != nil && dst.extensible && dst.lengthProp.writable && int64(dst.length) == aLength {
+		if spreadable {
+			if src := r.checkStdArrayObj(itemObj); src != nil && aLength+int64(len(src.values)) < maxInt {
+				dst.values = append(dst.values, src.values...)
+				dst.length += uint32(len(src.values))
+				dst.objCount += len(src.values)
+				return
+			}
+		} else {
+			dst.values = append(dst.values, item)
+			dst.length++
+			dst.objCount++
+			return
+		}
+	}
+	if spreadable {
+		length := toLength(itemObj.self.getStr("length", Value{}))
 		if aLength+length >= maxInt {
 			panic(r.NewTypeError("Invalid array length"))
 		}
 		for i := int64(0); i < length; i++ {
-			v := obj.self.getIdx(valueInt(i), Value{})
+			v := itemObj.self.getIdx(valueInt(i), Value{})
 			if !isEmptyValue(v) {
 				createDataPropertyOrThrow(a, intToValue(aLength), v)
 			}
@@ -405,9 +504,9 @@ func (r *Runtime) arrayproto_slice(call FunctionCall) Value {
 
 	a := arraySpeciesCreate(o, count)
 	if src := r.checkStdArrayObj(o); src != nil {
-		if dst := r.checkStdArrayObjWithProto(a); dst != nil {
-			values := make([]Value, count)
-			copy(values, src.values[start:])
+		if dst := r.checkArrayDstObj(a, count); dst != nil {
+			values := dstValues(dst, count)
+			copy(values, src.values[start:start+count])
 			setArrayValues(dst, values)
 			return valObj(a)
 		}
@@ -498,9 +597,9 @@ func (r *Runtime) arrayproto_splice(call FunctionCall) Value {
 	}
 	a := arraySpeciesCreate(o, actualDeleteCount)
 	if src := r.checkStdArrayObj(o); src != nil {
-		if dst := r.checkStdArrayObjWithProto(a); dst != nil {
-			values := make([]Value, actualDeleteCount)
-			copy(values, src.values[actualStart:])
+		if dst := r.checkArrayDstObj(a, actualDeleteCount); dst != nil {
+			values := dstValues(dst, actualDeleteCount)
+			copy(values, src.values[actualStart:actualStart+actualDeleteCount])
 			setArrayValues(dst, values)
 		} else {
 			for k := int64(0); k < actualDeleteCount; k++ {
@@ -658,7 +757,46 @@ func (r *Runtime) arrayproto_indexOf(call FunctionCall) Value {
 	searchElement := call.Argument(0)
 
 	if arr := r.checkStdArrayObj(o); arr != nil {
-		for i, val := range arr.values[n:] {
+		vals := arr.values[n:]
+		// Numeric search elements dominate dense-array scans; compare
+		// the raw representations directly, handling the int/float
+		// cross-kind equality that StrictEquals requires (1 === 1.0,
+		// -0 === 0, NaN matches nothing).
+		switch searchElement.kind() {
+		case kindInt:
+			si := asIntRaw(searchElement)
+			for i, val := range vals {
+				switch val.kind() {
+				case kindInt:
+					if asIntRaw(val) == si {
+						return intToValue(n + int64(i))
+					}
+				case kindFloat:
+					if asFloatRaw(val) == float64(si) {
+						return intToValue(n + int64(i))
+					}
+				}
+			}
+			return intToValue(-1)
+		case kindFloat:
+			sf := asFloatRaw(searchElement)
+			if sf == sf { // NaN is never strictly equal
+				for i, val := range vals {
+					switch val.kind() {
+					case kindFloat:
+						if asFloatRaw(val) == sf {
+							return intToValue(n + int64(i))
+						}
+					case kindInt:
+						if float64(asIntRaw(val)) == sf {
+							return intToValue(n + int64(i))
+						}
+					}
+				}
+			}
+			return intToValue(-1)
+		}
+		for i, val := range vals {
 			if searchElement.StrictEquals(val) {
 				return intToValue(n + int64(i))
 			}
@@ -704,15 +842,59 @@ func (r *Runtime) arrayproto_includes(call FunctionCall) Value {
 	zero := identical(searchElement, _positiveZero)
 
 	if arr := r.checkStdArrayObj(o); arr != nil {
+		vals := arr.values[n:]
+		// Numeric fast loop with SameValueZero semantics: NaN matches
+		// NaN, +0 and -0 are equal, and int/float representations of
+		// the same number match.
+		switch searchElement.kind() {
+		case kindInt:
+			si := asIntRaw(searchElement)
+			for _, val := range vals {
+				switch val.kind() {
+				case kindInt:
+					if asIntRaw(val) == si {
+						return valueTrue
+					}
+				case kindFloat:
+					if asFloatRaw(val) == float64(si) {
+						return valueTrue
+					}
+				}
+			}
+			return valueFalse
+		case kindFloat:
+			sf := asFloatRaw(searchElement)
+			if sf != sf { // NaN matches NaN under SameValueZero
+				for _, val := range vals {
+					if val.kind() == kindFloat && asFloatRaw(val) != asFloatRaw(val) {
+						return valueTrue
+					}
+				}
+				return valueFalse
+			}
+			for _, val := range vals {
+				switch val.kind() {
+				case kindFloat:
+					if asFloatRaw(val) == sf {
+						return valueTrue
+					}
+				case kindInt:
+					if float64(asIntRaw(val)) == sf {
+						return valueTrue
+					}
+				}
+			}
+			return valueFalse
+		}
 		if zero {
-			for _, val := range arr.values[n:] {
+			for _, val := range vals {
 				if searchElement.StrictEquals(val) {
 					return valueTrue
 				}
 			}
 			return valueFalse
 		}
-		for _, val := range arr.values[n:] {
+		for _, val := range vals {
 			if searchElement.SameAs(val) {
 				return valueTrue
 			}
@@ -897,7 +1079,15 @@ func (r *Runtime) arrayproto_filter(call FunctionCall) Value {
 		}
 		if _, stdSrc := o.self.(*arrayObject); stdSrc {
 			if arr := r.checkStdArrayObj(a); arr != nil {
-				var values []Value
+				// The kept count is bounded by the source length; reserve
+				// for it up front (capped, so a huge sparse source does
+				// not force a huge reservation) instead of growing by
+				// repeated doubling and copying.
+				reserve := length
+				if reserve > 1<<20 {
+					reserve = 1 << 20
+				}
+				values := make([]Value, 0, reserve)
 				for k := int64(0); k < length; k++ {
 					idx := valueInt(k)
 					if val := iterationValue(o, idx); !isEmptyValue(val) {
@@ -1175,12 +1365,53 @@ func (r *Runtime) arrayproto_fill(call FunctionCall) Value {
 		for ; k < final; k++ {
 			arr.values[k] = value
 		}
+	} else if arr := r.checkFillArrayObj(o); arr != nil {
+		// Direct fill of a standard array whose storage does not cover
+		// its whole length yet (e.g. a preallocated new Array(n)): grow
+		// the storage once, then write the range, counting newly filled
+		// holes as elements. checkFillArrayObj guarantees no slot in the
+		// array holds a property wrapper and no indexed property exists
+		// on the prototype chain, so no setter can intercept the writes.
+		vals := arr.values
+		if int64(len(vals)) < final {
+			if int64(cap(vals)) < final {
+				nv := make([]Value, final)
+				copy(nv, vals)
+				vals = nv
+			} else {
+				vals = vals[:final]
+			}
+		}
+		added := 0
+		for i := k; i < final; i++ {
+			if isEmptyValue(vals[i]) {
+				added++
+			}
+			vals[i] = value
+		}
+		arr.values = vals
+		arr.objCount += added
 	} else {
 		for ; k < final; k++ {
 			o.self.setOwnIdx(valueInt(k), value, true)
 		}
 	}
 	return valObj(o)
+}
+
+// checkFillArrayObj returns the arrayObject for a standard array that
+// fill may write to directly even though its storage does not cover its
+// length (so checkStdArrayObj rejects it): no slot may hold a property
+// wrapper, the array must be extensible (filling a hole creates a
+// property), and the prototype chain must carry no indexed properties.
+func (r *Runtime) checkFillArrayObj(o *Object) *arrayObject {
+	if arr, ok := o.self.(*arrayObject); ok &&
+		arr.propValueCount == 0 &&
+		arr.extensible &&
+		r.protoChainNoIdxProps(arr) {
+		return arr
+	}
+	return nil
 }
 
 func (r *Runtime) arrayproto_find(call FunctionCall) Value {
@@ -1271,8 +1502,53 @@ func (r *Runtime) arrayproto_flat(call FunctionCall) Value {
 		depthNum = arg.ToInteger()
 	}
 	a := arraySpeciesCreate(o, 0)
+	// Fast path: a dense standard source (and, recursively, element
+	// arrays) flattened into a dense standard target. No user code can
+	// run during the traversal (dense standard arrays have no getters
+	// and their prototype chain has no indexed properties), so on
+	// bailout the target is still untouched and the generic algorithm
+	// below reproduces the exact semantics.
+	if arr := r.checkStdArrayObj(a); arr != nil {
+		if src := r.checkStdArrayObj(o); src != nil && r.protoChainNoIdxProps(src) {
+			if values, ok := r.flattenStdArrayInto(nil, src, depthNum); ok {
+				setArrayValues(arr, values)
+				return valObj(a)
+			}
+		}
+	}
 	r.flattenIntoArray(a, o, l, 0, depthNum, nil, Value{})
 	return valObj(a)
+}
+
+// flattenStdArrayInto appends the flattened contents of a dense standard
+// array into dst. It reports false when it meets an element array that
+// is not itself a dense standard array with an index-free prototype
+// chain; the caller then discards dst and uses the generic algorithm.
+func (r *Runtime) flattenStdArrayInto(dst []Value, src *arrayObject, depth int64) ([]Value, bool) {
+	for _, el := range src.values {
+		if isEmptyValue(el) {
+			continue
+		}
+		if depth > 0 {
+			if obj, ok := asObject(el); ok && isArray(obj) {
+				sub := r.checkStdArrayObj(obj)
+				if sub == nil || !r.protoChainNoIdxProps(sub) {
+					return nil, false
+				}
+				var ok bool
+				dst, ok = r.flattenStdArrayInto(dst, sub, depth-1)
+				if !ok {
+					return nil, false
+				}
+				continue
+			}
+		}
+		if int64(len(dst)) >= maxInt-1 {
+			panic(r.NewTypeError("Invalid array length"))
+		}
+		dst = append(dst, el)
+	}
+	return dst, true
 }
 
 func (r *Runtime) flattenIntoArray(target, source *Object, sourceLen, start, depth int64, mapperFunction func(FunctionCall) Value, thisArg Value) int64 {
@@ -1531,6 +1807,75 @@ func (r *Runtime) checkStdArray(v Value) *arrayObject {
 	}
 
 	return nil
+}
+
+// objHasNoIdxProps reports whether an object has no own indexed
+// properties, for each of the object representations that can appear on
+// a prototype chain. Note the built-in prototypes are templated objects
+// (Array.prototype is a *templatedArrayObject, Object.prototype a
+// *templatedObject), not plain array/base objects.
+func (r *Runtime) objHasNoIdxProps(o *Object) bool {
+	if p, ok := o.self.(*arrayObject); ok {
+		return p.propValueCount == 0 && p.objCount == 0 && len(p.values) == 0
+	}
+	if p, ok := o.self.(*templatedArrayObject); ok {
+		return p.hasNoIdxProps()
+	}
+	if p, ok := o.self.(*templatedObject); ok {
+		return p.hasNoIdxProps()
+	}
+	if p, ok := o.self.(*baseObject); ok {
+		p.ensurePropOrder()
+		return p.idxProps() == 0
+	}
+	return false
+}
+
+// protoChainNoIdxProps reports whether the array's whole prototype
+// chain carries no indexed properties at all. This is stricter than
+// checkStdArrayObjWithProto (which tolerates plain values on the
+// prototype): with no indexed properties anywhere on the chain, an
+// indexed [[Get]] on a hole finds nothing and an indexed [[Set]] is
+// never intercepted, so direct slot access is equivalent to the generic
+// path.
+func (r *Runtime) protoChainNoIdxProps(a *arrayObject) bool {
+	for proto := a.prototype; proto != nil; proto = proto.self.proto() {
+		if !r.objHasNoIdxProps(proto) {
+			return false
+		}
+	}
+	return true
+}
+
+// checkArrayDstObj returns the arrayObject of a freshly created result
+// array whose indexed storage is still empty and whose length already
+// equals count — the outcome of the default species constructor (via
+// newArrayOfLength) or of a constructor that preset the length. Filling
+// slots [0, count) directly is then equivalent to repeated
+// CreateDataProperty calls: there are no existing own properties to
+// redefine, and CreateDataProperty never consults the prototype chain.
+// The caller must fill every slot in [0, count) so no stale capacity
+// contents can leak into the result.
+func (r *Runtime) checkArrayDstObj(obj *Object, count int64) *arrayObject {
+	if arr, ok := obj.self.(*arrayObject); ok &&
+		arr.propValueCount == 0 &&
+		arr.objCount == 0 &&
+		len(arr.values) == 0 &&
+		arr.length == uint32(count) &&
+		arr.extensible {
+		return arr
+	}
+	return nil
+}
+
+// dstValues returns storage of exactly count slots for a destination array
+// accepted by checkArrayDstObj, reusing the capacity the constructor
+// preallocated when possible.
+func dstValues(arr *arrayObject, count int64) []Value {
+	if int64(cap(arr.values)) >= count {
+		return arr.values[:count]
+	}
+	return make([]Value, count)
 }
 
 func (r *Runtime) array_from(call FunctionCall) Value {
