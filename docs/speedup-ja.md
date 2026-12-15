@@ -503,3 +503,9 @@ PR #45・#47・#48 は巻き戻し、PR-0 のカウンタだけを基盤
 - StringOps（開発 VM）: dee45a5 との同一ツリー統制 A/B で 548.6→523.0ms（−4.7%、アロケーション不変）。go-quickjs インタプリタ（JIT なし）との比率は 1.36倍→約1.27倍（523 vs 410ms、交互計測の中央値）— **勝利ではなく改善**。
 - 実装内容: `stackStrCall` にコンパイル時の `spec` フィールドを追加し、charCodeAt、startsWith/endsWith、slice/substring、trim 系について、レシーバとすべての引数を汎用経路と同じ decline／throw 規律で読んだうえで、IC が解決した kind が一致するとき専用ボディを実行する。解決は第1ラウンドの atomic メモを再利用し、新しい共有可変状態は作らない。flat ASCII の startsWith/endsWith はペイロードを直接比較し、trim は flat ASCII レシーバのみを特殊化する。
 - 計測で不採用: indexOf の BMH 走査（ベンチの短い haystack パターンでは勝つが長文で大きく負ける）、charCodeAt の数値式への折り込み（数値キャプチャ機械への深い介入に対して約3%、それでも勝利に届かない）。副次効果: StringLarge −4.4%、その他のベンチはセッション内ドリフトの範囲で不変。ミューテーションテストは5件中4件を検出（生存した kind 一致チェックは、エントリが解決済み kind で再ディスパッチするため正確性の要ではないガードと分析）。記録の全文: `docs/string-ops2-158-ja.md`。
+
+### 2026-12-15 — ObjectAccess: 列挙と動的キーの経路（Issue #160）
+
+- ObjectAccess（開発 VM）: 00f309e との統制交互 A/B で 1,048→940ms（−10.4%）、B/op 124.3→115.9MB、アロケーション 662,864→53,863（−91.9%）。go-quickjs インタプリタ（JIT なし）との比率は約2.45倍→約2.17倍 — **勝利ではなく改善**。残りの時間は主に呼び出し機械の壁（メソッド呼び出し、`hasOwnProperty`）と dict モードの map 操作。
+- 実装内容: Object.values/Object.entries は素の baseObject を直接反復する（`forEachOwnEnumerable`: キー列をスナップショットし、各キーをライブに ownProp で読む — getter・削除・列挙可能性の変化は汎用イテレータ層経由と完全に同じ挙動）。entries のペア配列は flat な名前/値スライスの上に1つの []plainArray チャンクで一括構築する。for-in の訪問済み名前ハッシュセットは走査するリストに変え、セットは深い階層が長い場合にだけ遅延構築する（セクションベンチで for-in の B/op 32.9→11.6MB）。動的文字列キー読みは、ToPropertyKey 実行後に素の baseObject の own data プロパティをスロットから直接読む（`ownDataProp` を getElemLocal/_getElem/_getElemRecv/_getKey に組み込み。アクセサとミスはフォールバック）。整数キーは意図的に getElemNum のまま。
+- StringLarge の交互 A/B では約+4%が出たが、変更したパスはそこでは一切実行されず、ヌル変更（旧ツリーに未使用関数を1つ追加）でも同程度の変動が再現したため、コードレイアウトのノイズとして記録の全文に明記した。他のベンチはアロケーションと結果が不変で、Mandelbrot と StringLarge はインタプリタへの勝利を維持。ミューテーションテストは7件すべて検出（生存した変異から見つかった到達不能な整数キー分岐は、テスト不能なコードとして残さず削除）。記録の全文: `docs/object-access-160-ja.md`。

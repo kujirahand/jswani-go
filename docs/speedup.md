@@ -772,3 +772,37 @@ remains faster.
   the kind-agreement check, was analysed as a non-load-bearing
   guard since the entry re-dispatches on the resolved kind).
   Full record: `docs/string-ops2-158.md`.
+
+### 2026-12-15 — ObjectAccess: enumeration and dynamic-key paths (Issue #160)
+
+- ObjectAccess (development VM): controlled interleaved A/B
+  against 00f309e gives 1,048 → 940 ms (−10.4%), B/op
+  124.3 → 115.9 MB, allocations 662,864 → 53,863 (−91.9%).
+  Against the go-quickjs interpreter (no JIT) the ratio improves
+  ~2.45x → ~2.17x — **improved, not a win**. The remaining time
+  is mostly the call-machinery wall (method calls,
+  `hasOwnProperty`) and dictionary-mode map operations.
+- Implementation: Object.values/Object.entries iterate a plain
+  baseObject directly (`forEachOwnEnumerable`: key snapshot,
+  then a live ownProp read per key — getters, deletions and
+  enumerability changes behave exactly as through the generic
+  iterator layers); entry pairs are built in bulk from one
+  []plainArray chunk over a flat name/value slice; for-in's
+  visited-name hash set becomes a scanned list with a lazily
+  built set only for long deep chains (for-in B/op in the
+  section bench 32.9 → 11.6 MB); dynamic string-key reads serve
+  own data properties of plain baseObjects directly from the
+  slot after ToPropertyKey has run (`ownDataProp` in
+  getElemLocal/_getElem/_getElemRecv/_getKey; accessors and
+  misses fall back). Integer keys deliberately stay on
+  getElemNum.
+- An interleaved StringLarge A/B showed ~+4%, but the changed
+  paths never execute there and a null change (one dead
+  function added to the old tree) reproduced a similar shift;
+  recorded as code-layout noise in the full record. All other
+  benchmarks unchanged in allocations and results; Mandelbrot
+  and StringLarge keep their interpreter wins. Mutation
+  testing killed 7 of 7 mutants (one, an unreachable
+  integer-key branch found by a surviving mutant, was removed
+  instead of kept untested). Full record:
+  `docs/object-access-160.md`.

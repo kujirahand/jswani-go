@@ -3520,6 +3520,51 @@ func icDataValue(b *baseObject, slot int) (Value, bool) {
 	return p, true
 }
 
+// ownDataProp serves a dynamic-key read of an own data property of a
+// plain baseObject directly from its slot, in shape mode or dictionary
+// mode. ok is false when the receiver is not a plain baseObject, the
+// property is absent, or it is an accessor; the generic [[Get]] must
+// then run (it walks the prototype chain and invokes getters). The
+// caller must already have performed every observable step of the
+// generic path that precedes the lookup (in particular ToPropertyKey,
+// which may run user code and mutate the receiver): ownProp reads the
+// live state, so such mutations are honoured. The slot interpretation
+// duplicates icDataValue's instead of sharing a helper so the propIC
+// hot path keeps its original call structure.
+func ownDataProp(recv Value, name unistring.String) (Value, bool) {
+	obj, ok := asObject(recv)
+	if !ok {
+		return Value{}, false
+	}
+	b, ok := obj.self.(*baseObject)
+	if !ok {
+		return Value{}, false
+	}
+	p := b.ownProp(name)
+	if isEmptyValue(p) {
+		return Value{}, false
+	}
+	if prop, ok := asProp(p); ok {
+		if prop.accessor || prop.getterFunc != nil || isEmptyValue(prop.value) {
+			return Value{}, false
+		}
+		return prop.value, true
+	}
+	return p, true
+}
+
+// dynKeyName extracts the property name of an already-computed string
+// property key for ownDataProp. Integer keys are excluded on purpose:
+// compiled integer-index reads are served by getElemNum, so they do not
+// reach the instructions that consult dynKeyName in practice.
+func dynKeyName(key Value) (unistring.String, bool) {
+	switch kindOf(key) {
+	case kindASCII, kindUnicode, kindConcat, kindImported:
+		return key.string(), true
+	}
+	return "", false
+}
+
 // load returns the cached data property of v, own or found on the prototype chain. ok is false if the slow path
 // has to be taken.
 func (ic *propIC) load(v Value) (res Value, ok bool) {
@@ -3907,6 +3952,11 @@ func (g *getElemLocal) read(vm *vm) (Value, bool) {
 		return Value{}, false
 	}
 	propName := toPropertyKey(key)
+	if name, ok := dynKeyName(propName); ok {
+		if res, ok := ownDataProp(v, name); ok {
+			return res, true
+		}
+	}
 	return nilSafe(obj.get(propName, v)), true
 }
 
@@ -3985,6 +4035,15 @@ func (_getElem) exec(vm *vm) {
 	}
 	propName := toPropertyKey(vm.stack[vm.sp-1])
 
+	if name, ok := dynKeyName(propName); ok {
+		if res, ok := ownDataProp(v, name); ok {
+			vm.stack[vm.sp-2] = res
+			vm.sp--
+			vm.pc++
+			return
+		}
+	}
+
 	vm.stack[vm.sp-2] = nilSafe(obj.get(propName, v))
 
 	vm.sp--
@@ -4005,6 +4064,15 @@ func (_getElemRecv) exec(vm *vm) {
 	}
 	propName := toPropertyKey(vm.stack[vm.sp-2])
 
+	if name, ok := dynKeyName(propName); ok {
+		if res, ok := ownDataProp(v, name); ok {
+			vm.stack[vm.sp-3] = res
+			vm.sp -= 2
+			vm.pc++
+			return
+		}
+	}
+
 	vm.stack[vm.sp-3] = nilSafe(obj.get(propName, recv))
 
 	vm.sp -= 2
@@ -4022,6 +4090,15 @@ func (_getKey) exec(vm *vm) {
 	if obj == nil {
 		vm.throw(vm.r.NewTypeError("Cannot read property '%s' of undefined", propName.String()))
 		return
+	}
+
+	if name, ok := dynKeyName(propName); ok {
+		if res, ok := ownDataProp(v, name); ok {
+			vm.stack[vm.sp-2] = res
+			vm.sp--
+			vm.pc++
+			return
+		}
 	}
 
 	vm.stack[vm.sp-2] = nilSafe(obj.get(propName, v))
