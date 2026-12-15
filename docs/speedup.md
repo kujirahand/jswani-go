@@ -835,3 +835,12 @@ remains faster.
   through vacuous tests, which were fixed to assert fusion
   actually engages). Full record:
   [array-store-loop-162.md](array-store-loop-162.md).
+- Review follow-up: a pre-merge review found a regression shape —
+  a deep prototype chain plus a short overwrite loop made fusion
+  ~12x slower than the generic path, because the entry guard walks
+  the whole chain per entry while the generic overwrite path never
+  walks it. Entry is now gated on an estimated remaining-iteration
+  count (< 32 deopts before the guards). Re-measured: the shape is
+  back on par (43 vs 41 ms), the long-loop gain over the same
+  chain is intact, and NSieve keeps its win (198 vs 556 ms A/B in
+  the re-check series). Details in the same record.

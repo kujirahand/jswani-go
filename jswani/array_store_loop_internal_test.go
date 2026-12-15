@@ -266,6 +266,115 @@ func TestArrayStoreLoopInternalState(t *testing.T) {
 	}
 }
 
+// TestArrayStoreLoopEstimate pins the remaining-iteration estimate
+// that gates fused entry: strict comparisons round the quotient
+// up, inclusive ones round it down and add the final iteration, and
+// the bound need not be integral.
+func TestArrayStoreLoopEstimate(t *testing.T) {
+	cases := []struct {
+		op          uint8
+		ind, bound  float64
+		step, want  float64
+	}{
+		{rLt, 0, 10, 1, 10},
+		{rLte, 2, 50, 1, 49},
+		{rLt, 0, 10.5, 1, 11},
+		{rLte, 0, 10.5, 1, 11},
+		{rLte, 0, 10, 1, 11},
+		{rGt, 5, 0, -1, 5},
+		{rGte, 3, -2, -1, 6},
+		{rLt, 0, 20, 3, 7},
+		{rLte, 0, 20, 3, 7},
+		{rLt, 0, 18, 3, 6},
+		{rGt, 20, 0, -3, 7},
+		// The threshold boundary: exactly arrayStoreLoopMinIters
+		// iterations still enter, one fewer deopts.
+		{rLt, 0, arrayStoreLoopMinIters, 1, arrayStoreLoopMinIters},
+		{rLt, 0, arrayStoreLoopMinIters - 1, 1, arrayStoreLoopMinIters - 1},
+	}
+	for i, c := range cases {
+		if got := storeLoopEstimate(c.op, c.ind, c.bound, c.step); got != c.want {
+			t.Fatalf("case %d: storeLoopEstimate(%d, %v, %v, %v) = %v, want %v",
+				i, c.op, c.ind, c.bound, c.step, got, c.want)
+		}
+	}
+}
+
+// TestArrayStoreLoopDeepChain is the regression test for the
+// entry-guard cost found in review: with a deep prototype chain, a
+// short loop overwriting existing elements must not pay the chain
+// walk on every entry (the estimate deopts it to the generic path),
+// while a long loop over the same chain still fuses and pays the
+// walk once per chunk. Both shapes must produce exactly the generic
+// results; the performance side is pinned by
+// BenchmarkArrayStoreLoopDeepChainShortLoop below.
+func TestArrayStoreLoopDeepChain(t *testing.T) {
+	src := `function f(){
+		var chain = Array.prototype;
+		for (var j = 0; j < 200; j++) { var o = { v: j }; Object.setPrototypeOf(o, chain); chain = o; }
+		var a = [1, 2];
+		Object.setPrototypeOf(a, chain);
+		for (var r = 0; r < 100; r++) { for (var i = 0; i < 2; i++) { a[i] = 7; } }
+		var b = new Array(5000);
+		Object.setPrototypeOf(b, chain);
+		for (var i = 0; i < 5000; i++) { b[i] = 3; }
+		return [a[0], a[1], b[0], b[4999], b.length].join(",");
+	} f()`
+	if n := storeLoopCount(compileStoreLoopTest(t, src, true)); n != 2 {
+		t.Fatalf("%d loops fused, want 2 (short + long over the deep chain)", n)
+	}
+	run := func(on bool) string {
+		r := New()
+		v, err := r.RunProgram(compileStoreLoopTest(t, src, on))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.String()
+	}
+	off, on := run(false), run(true)
+	if off != on {
+		t.Fatalf("off=%q on=%q", off, on)
+	}
+	if on != "7,7,3,3,5000" {
+		t.Fatalf("got %q, want 7,7,3,3,5000", on)
+	}
+}
+
+// BenchmarkArrayStoreLoopDeepChainShortLoop measures the review
+// regression shape: a 200-deep prototype chain, a 2-iteration loop
+// overwriting existing elements, entered 200k times. Before the
+// iteration-estimate gate this ran more than 10x slower with fusion
+// on than off (compare JSWANI_ARRAY_STORE_LOOPS=0); with the gate
+// the two are on par, because short loops deopt before the chain
+// walk.
+func BenchmarkArrayStoreLoopDeepChainShortLoop(b *testing.B) {
+	src := `function f(){
+		var chain = Array.prototype;
+		for (var j = 0; j < 200; j++) { var o = { v: j }; Object.setPrototypeOf(o, chain); chain = o; }
+		var a = [1, 2];
+		Object.setPrototypeOf(a, chain);
+		var s = 0;
+		for (var r = 0; r < 200000; r++) { for (var i = 0; i < 2; i++) { a[i] = 7; } s += a[0]; }
+		return s;
+	} f()`
+	old := enableArrayStoreLoopFusion
+	enableArrayStoreLoopFusion = true
+	p, err := Compile("deep-chain-bench.js", src, false)
+	enableArrayStoreLoopFusion = old
+	if err != nil {
+		b.Fatal(err)
+	}
+	if storeLoopCount(p) == 0 {
+		b.Fatal("no loop fused; the benchmark would not measure the gate")
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := New().RunProgram(p); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func TestArrayStoreLoopInterrupt(t *testing.T) {
 	r := New()
 	started := make(chan struct{})

@@ -8,6 +8,22 @@ import "math"
 // latency bounded like the dispatch loop (see numericLoopChunk).
 const arrayStoreLoopChunk = 1024
 
+// arrayStoreLoopMinIters is the smallest estimated iteration count
+// for which entering the fused loop pays for its entry guards. The
+// dominant guard is the prototype-chain walk in
+// protoChainNoIdxProps, whose cost grows with the chain depth
+// (measured at roughly 11ns per level), while one fused iteration
+// saves roughly 50ns over the generic store path (the NSieve A/B
+// delta spread over its fused stores). A threshold of 32 therefore
+// covers chains of well over a hundred levels, and the loops it
+// turns away are short enough that running them on the generic
+// path — the only path before this fusion existed — costs under a
+// microsecond per entry anyway. Without the threshold, a deep
+// prototype chain combined with a short loop overwriting existing
+// elements regressed by more than 10x, because the generic
+// overwrite path never walks the chain (Issue #162).
+const arrayStoreLoopMinIters = 32
+
 // arrayStoreLoop is a whole constant-element-store loop fused into one
 // instruction (Issue #162, extending the numeric loop fusion of
 // Issue #139 to array element stores). It replaces the loop's
@@ -37,6 +53,27 @@ type arrayStoreLoop struct {
 	strideIdx int32        // form B: the stride operand's slot
 	delta     int8         // form A update step (+1 or -1)
 	exitOff   int32        // exit pc relative to the loop head pc
+}
+
+// storeLoopEstimate estimates how many iterations the loop will
+// still run from the current induction value, assuming the bound
+// and the step stay as they are (the matcher guarantees the loop
+// body writes neither). The bound need not be integral, so the
+// strict comparisons round the quotient up while the inclusive
+// ones round it down and add the final iteration. The estimate
+// only steers the entry decision in exec — the fused and generic
+// paths are semantically identical — so it does not need to be
+// exact.
+func storeLoopEstimate(op uint8, ind, bound, step float64) float64 {
+	dist := bound - ind
+	if step < 0 {
+		dist = -dist
+	}
+	n := dist / math.Abs(step)
+	if op == rLt || op == rGt {
+		return math.Ceil(n)
+	}
+	return math.Floor(n) + 1
 }
 
 func storeLoopTest(op uint8, ind, bound float64) bool {
@@ -114,6 +151,13 @@ func (l *arrayStoreLoop) exec(vm *vm) {
 		step = sf
 	} else {
 		step = float64(l.delta)
+	}
+	if storeLoopEstimate(l.op, ind, bound, step) < arrayStoreLoopMinIters {
+		// Too few iterations remain to pay for the entry guards
+		// (above all the prototype-chain walk); run the original
+		// instructions instead.
+		deopt()
+		return
 	}
 	recv, ok := loadLocalSlot(vm, l.recv)
 	if !ok {

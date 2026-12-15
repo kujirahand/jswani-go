@@ -113,6 +113,12 @@ check-for-check. Execution is chunked at 1024 iterations with the
 induction variable committed at each boundary, bounding interrupt
 and profiler latency like `numericLoop`.
 
+Entry is additionally gated on an estimate of the remaining
+iteration count (`storeLoopEstimate`, from the induction value,
+the bound and the step): below `arrayStoreLoopMinIters` (32)
+iterations the instruction deopts before paying the entry guards.
+See "Review follow-up" below for why.
+
 ## A shape that did not make the cut
 
 A slot-stride update only reaches the `numStackBin` form when the
@@ -185,3 +191,50 @@ fusion-off run within run-to-run jitter.
   the `ind < 0` check (backstopped by the density rule), and the
   write-back representation rule (copied verbatim from
   `numericLoop`, whose own suite covers it).
+
+## Review follow-up: the short-loop entry gate
+
+A pre-merge review measured a performance regression shape the
+benchmarks do not contain: a deep prototype chain (depth ~200)
+combined with a short loop (2 iterations) overwriting existing
+elements, entered many times. The entry guard
+`protoChainNoIdxProps` walks the whole chain on every entry, while
+the generic overwrite path never walks the chain at all, so fusion
+was ~12x *slower* there (same binary, fusion on/off: 478 ms vs
+41 ms for 200k entries). No semantic issue — only guard cost.
+
+Fix: before loading the receiver, `exec` estimates the remaining
+iterations from the induction value, the bound and the step
+(`storeLoopEstimate`: strict comparisons round the quotient up,
+inclusive ones round it down and add the final iteration; the bound
+need not be integral). Below `arrayStoreLoopMinIters` = 32 the
+instruction delegates to the original head test and the generic
+path runs, so the guards are never paid. The threshold is grounded
+in two measurements: the chain walk costs roughly 11 ns per level,
+and one fused iteration saves roughly 50 ns (the NSieve A/B delta
+over its fused stores), so 32 iterations cover chains of well over
+a hundred levels; loops turned away cost under a microsecond per
+entry on the generic path, which was the only path before this
+fusion existed. The estimate only steers the entry decision — both
+paths are semantically identical — so it does not need to be
+exact, and it is recomputed at every chunk re-entry, where the
+remaining count of a long loop stays far above the threshold until
+the tail, which then finishes on the generic path.
+
+Re-measurement (same binary, fusion on/off, min of 3):
+
+| shape | before fix (on) | after fix (on) | off |
+|---|---:|---:|---:|
+| chain depth 200, 2 iters × 200k entries | 478 ms | 43 ms | 41 ms |
+| chain depth 200, 5000 iters × 200 entries | 13 ms | 12 ms | 89 ms |
+| NSieve (benchtime=3x, median of 3) | 179 ms | 198 ms | 556 ms |
+
+The regression is gone, the long-loop gain over the same deep
+chain is intact, and NSieve keeps its controlled A/B win (−64%
+in this series, within run-to-run variance of the −68% above).
+Coverage: `TestArrayStoreLoopEstimate` pins the estimate's
+arithmetic including the threshold boundary, and
+`TestArrayStoreLoopDeepChain` pins both shapes (short and long
+loops over a 200-deep chain) differentially against the generic
+path, with `BenchmarkArrayStoreLoopDeepChainShortLoop` keeping
+the regression shape measurable.
