@@ -1,0 +1,181 @@
+package jswani
+
+import "math"
+
+// arrayStoreLoopChunk bounds the iterations one arrayStoreLoop
+// execution runs before it writes the induction variable back and
+// returns to the run loop, keeping interrupt and profiler polling
+// latency bounded like the dispatch loop (see numericLoopChunk).
+const arrayStoreLoopChunk = 1024
+
+// arrayStoreLoop is a whole constant-element-store loop fused into one
+// instruction (Issue #162, extending the numeric loop fusion of
+// Issue #139 to array element stores). It replaces the loop's
+// regCmpJump head; every original instruction stays in place, so any
+// guard failure delegates to the replaced test instruction and the
+// original sequence runs unchanged.
+//
+// The fused body is a single `a[i] = <constant>` store. Element writes
+// go directly into the array's dense backing slice as the loop runs —
+// they are the same writes the generic path performs — so the loop
+// can hand control back to the original instructions at any iteration
+// (after writing the induction variable back) and the generic path
+// continues seamlessly. Nothing observable runs inside the loop: the
+// entry guards establish that no setter can intercept the stores (the
+// prototype chain carries no indexed properties), no element is a
+// property cell, and the array is extensible, so a store within the
+// array's length is exactly the final write of arrayObject._setOwnIdx.
+type arrayStoreLoop struct {
+	test      instruction // the replaced regCmpJump / regCmpJumpK (deopt path)
+	indSrc    regSrc
+	indDst    regDst // form A (regIncDec update) write-back target
+	bound     regSrc
+	recv      localSlotRef // the array variable's slot
+	value     Value        // the stored constant
+	op        uint8        // rLt, rLte, rGt or rGte
+	formB     bool         // update is a numStackBin slot-stride add
+	strideIdx int32        // form B: the stride operand's slot
+	delta     int8         // form A update step (+1 or -1)
+	exitOff   int32        // exit pc relative to the loop head pc
+}
+
+func storeLoopTest(op uint8, ind, bound float64) bool {
+	switch op {
+	case rLt:
+		return ind < bound
+	case rLte:
+		return ind <= bound
+	case rGt:
+		return ind > bound
+	default: // rGte
+		return ind >= bound
+	}
+}
+
+// writeBack commits the induction variable with the same store
+// semantics the replaced update instruction uses: regIncDec's int /
+// raw-float rule for form A, numStackBin's floatToValue for form B.
+func (l *arrayStoreLoop) writeBack(vm *vm, ind float64, indInt bool) {
+	if l.formB {
+		// The induction slot is addressed like the numStackBin
+		// destination: sb+args+idx of the head's rkLocal operand.
+		vm.stack[vm.sb+vm.args+int(l.indSrc.idx)] = floatToValue(ind)
+		return
+	}
+	if p, ok := l.indDst.slot(vm); ok {
+		if indInt && ind >= -maxInt && ind <= maxInt {
+			*p = intToValue(int64(ind))
+		} else {
+			*p = valFloatRaw(ind)
+		}
+	}
+}
+
+func (l *arrayStoreLoop) exec(vm *vm) {
+	deopt := func() { l.test.exec(vm) }
+	indVal, ok := l.indSrc.get(vm)
+	if !ok {
+		deopt()
+		return
+	}
+	ind, ok := regNum(indVal)
+	if !ok || ind != math.Trunc(ind) || ind < 0 || ind >= 4294967296.0 {
+		// A non-numeric or non-integral induction variable makes the
+		// store a named-property write, not an element write.
+		deopt()
+		return
+	}
+	boundVal, ok := l.bound.get(vm)
+	if !ok {
+		deopt()
+		return
+	}
+	bound, ok := regNum(boundVal)
+	if !ok {
+		deopt()
+		return
+	}
+	if !storeLoopTest(l.op, ind, bound) {
+		deopt()
+		return
+	}
+	var step float64
+	if l.formB {
+		sv := vm.stack[vm.sb+vm.args+int(l.strideIdx)]
+		sf, ok := numericFloat(sv)
+		if !ok || sf == 0 || sf != math.Trunc(sf) ||
+			((l.op == rLt || l.op == rLte) && sf < 0) ||
+			((l.op == rGt || l.op == rGte) && sf > 0) {
+			// The generic update coerces or moves against the test;
+			// either way it is not a monotone index walk.
+			deopt()
+			return
+		}
+		step = sf
+	} else {
+		step = float64(l.delta)
+	}
+	recv, ok := loadLocalSlot(vm, l.recv)
+	if !ok {
+		// loadLocalSlot already threw (TDZ); return without
+		// advancing the pc, exactly like setElemLocal.
+		return
+	}
+	recvObj, ok := asObject(recv)
+	if !ok {
+		deopt()
+		return
+	}
+	arr, ok := recvObj.self.(*arrayObject)
+	if !ok || !arr.extensible || arr.propValueCount != 0 ||
+		!vm.r.protoChainNoIdxProps(arr) {
+		deopt()
+		return
+	}
+	_, indInt := asInt(indVal)
+	values := arr.values
+	iter := 0
+	for storeLoopTest(l.op, ind, bound) {
+		if ind < 0 || ind >= float64(arr.length) {
+			// The generic loop would extend the array or write a
+			// named property here. The stores so far are exactly
+			// the generic ones, so commit the induction variable
+			// and let the original head test route control.
+			l.writeBack(vm, ind, indInt)
+			l.test.exec(vm)
+			return
+		}
+		idx := uint32(ind)
+		if int(idx) < len(values) {
+			if isEmptyValue(values[idx]) {
+				arr.objCount++
+			}
+			values[idx] = l.value
+		} else {
+			// An extension write: mirror the density rule of
+			// arrayObject.expand — if the generic path would
+			// migrate the array to sparse storage, hand over.
+			if idx > 4096 && (arr.objCount == 0 || idx/uint32(arr.objCount) > 10) {
+				l.writeBack(vm, ind, indInt)
+				l.test.exec(vm)
+				return
+			}
+			values = append(values, make([]Value, int(idx)+1-len(values))...)
+			arr.values = values
+			arr.objCount++
+			values[idx] = l.value
+		}
+		ind += step
+		iter++
+		if iter >= arrayStoreLoopChunk {
+			// The loop is not finished: commit the induction
+			// variable and re-enter through the run loop so
+			// interrupts and profiling stay live. The element
+			// writes are already in place.
+			l.writeBack(vm, ind, indInt)
+			return
+		}
+	}
+	l.writeBack(vm, ind, indInt)
+	vm.pc += int(l.exitOff)
+}
