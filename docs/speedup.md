@@ -692,3 +692,29 @@ remains faster.
   that exposed a lazy-materialisation gap which had
   silently disabled the cursor on the first `for-of` in a
   fresh runtime. Full record: `docs/mapset-152.md`.
+
+### 2026-12-15 — JSON allocation round (Issue #154)
+
+- JSON (development VM, interleaved medians of 3 duel rounds):
+  time 1229 → 892 ms, B/op 386.7 → 255.5 MB, allocs
+  3,439,177 → 2,011,887 per op (−42%). Against the go-quickjs
+  interpreter (no JIT) the time ratio improves ~2.22x → ~1.69x —
+  **improved, not a win**; the round's goal was allocation and
+  lookup reduction, not beating quickjs.
+- Parse: dense arrays co-allocate their Object and arrayObject
+  shells (`plainArray`), and parsed objects are built in bulk —
+  the shape transition chain is folded directly and the overflow
+  slots allocated once at final size, with a one-entry memo for
+  repeated key sequences, instead of one growing `addSlot` per key.
+- Stringify: the output buffer is cached on the Runtime (outermost
+  call only), already-fetched values skip the per-key lookup,
+  dense arrays and shape-mode objects are serialized by direct
+  slot reads with an entry-time enumerable-key snapshot and
+  per-key fallback on mid-call shape changes, the `toJSON` lookup
+  is skipped when the value's shape and prototype chain provably
+  lack one, and integers are appended via `strconv.AppendInt`.
+- Mutation testing killed 6 of 7 mutants; two gaps it exposed
+  (dense-array `delete` holes, delete-last-then-add siblings)
+  were closed with new pinning tests, and the one survivor (the
+  buffer depth guard) was analysed as defensive rather than
+  load-bearing. Full record: `docs/json-154.md`.

@@ -231,6 +231,13 @@ type Runtime struct {
 
 	shapes shapeTable
 
+	// jsonStringifyBuf caches the output buffer of the outermost
+	// JSON.stringify call so repeated calls do not regrow it from zero.
+	// jsonStringifyDepth tracks re-entrant stringify calls (via toJSON or
+	// a replacer), which must not touch the cached buffer.
+	jsonStringifyBuf   *bytes.Buffer
+	jsonStringifyDepth int
+
 	fieldsInfoCache  map[reflect.Type]*reflectFieldsInfo
 	methodsInfoCache map[reflect.Type]*reflectMethodsInfo
 

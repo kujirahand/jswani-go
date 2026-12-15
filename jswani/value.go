@@ -1,6 +1,7 @@
 package jswani
 
 import (
+	"bytes"
 	"fmt"
 	"hash/maphash"
 	"math"
@@ -956,7 +957,8 @@ func (o *Object) SetPrototype(proto *Object) error {
 // Note, this implements json.Marshaler so that json.Marshal() can be used without the need to Export().
 func (o *Object) MarshalJSON() ([]byte, error) {
 	ctx := _builtinJSON_stringifyContext{
-		r: o.runtime,
+		r:   o.runtime,
+		buf: &bytes.Buffer{},
 	}
 	ex := o.runtime.vm.try(func() {
 		if !ctx.do(valObj(o)) {

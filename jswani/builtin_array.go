@@ -6,10 +6,19 @@ import (
 	"sync"
 )
 
-func (r *Runtime) newArray(prototype *Object) (a *arrayObject) {
-	v := &Object{runtime: r}
+// plainArray is allocated by Runtime.newArray so that the Object and its
+// arrayObject share one allocation (mirroring plainObject for base objects).
+type plainArray struct {
+	obj Object
+	arr arrayObject
+}
 
-	a = &arrayObject{}
+func (r *Runtime) newArray(prototype *Object) (a *arrayObject) {
+	p := new(plainArray)
+	v := &p.obj
+	v.runtime = r
+
+	a = &p.arr
 	a.class = classArray
 	a.val = v
 	a.extensible = true

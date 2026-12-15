@@ -196,14 +196,108 @@ type _builtinJSON_stringifyContext struct {
 	propertyList     []Value
 	replacerFunction func(FunctionCall) Value
 	gap, indent      string
-	buf              bytes.Buffer
+	buf              *bytes.Buffer
 	allAscii         bool
+	// pooled is true when buf is the Runtime's cached buffer, to be
+	// returned when the outermost stringify finishes.
+	pooled bool
+
+	// objProtoToJSON / arrProtoToJSON record whether the standard
+	// prototype chains contained an own "toJSON" when this stringify call
+	// started; toJSONFlagsReady is set only by builtinJSON_stringify.
+	// Together with the shape's recorded toJSON slot they let strFetched
+	// skip the per-object toJSON lookup for plain objects and arrays.
+	// toJSONInvoked disables the skip once user code has run, since it
+	// could have installed a prototype toJSON mid-serialization.
+	objProtoToJSON, arrProtoToJSON bool
+	toJSONFlagsReady, toJSONInvoked bool
+}
+
+// protoChainHasToJSON reports whether any object in proto's prototype
+// chain has an own "toJSON" property.
+func protoChainHasToJSON(proto *Object) bool {
+	for p := proto; p != nil; p = p.Prototype() {
+		if !isEmptyValue(p.self.getOwnPropStr("toJSON")) {
+			return true
+		}
+	}
+	return false
+}
+
+// toJSONSkippable reports whether the toJSON lookup for value can be
+// skipped because the value provably has no toJSON: its own shape records
+// no "toJSON" slot and its prototype is a standard prototype whose chain
+// had no "toJSON" when this stringify call started.
+func (ctx *_builtinJSON_stringifyContext) toJSONSkippable(value Value) bool {
+	if !ctx.toJSONFlagsReady || ctx.toJSONInvoked || ctx.replacerFunction != nil {
+		return false
+	}
+	o, ok := asObject(value)
+	if !ok {
+		return false
+	}
+	if self, ok := o.self.(*baseObject); ok {
+		if self.dict() || self.shape == nil || self.shape.toJSONPlus != 0 {
+			return false
+		}
+		if self.prototype == ctx.r.global.ObjectPrototype {
+			return !ctx.objProtoToJSON
+		}
+		return false
+	}
+	if self, ok := o.self.(*arrayObject); ok {
+		if self.dict() || (self.shape != nil && self.shape.toJSONPlus != 0) {
+			return false
+		}
+		if self.prototype == ctx.r.getArrayPrototype() {
+			return !ctx.arrProtoToJSON
+		}
+	}
+	return false
+}
+
+// jsonStringifyBufMaxCache bounds the capacity of the cached stringify
+// buffer; larger outputs do not pin their memory in the Runtime.
+const jsonStringifyBufMaxCache = 32 << 20
+
+// takeJSONStringifyBuf returns an output buffer for a stringify call. The
+// outermost call (depth 0) gets the Runtime's cached buffer, or a fresh
+// one that becomes the cache when returned; nested calls (via toJSON or a
+// replacer) always get a fresh buffer.
+func (r *Runtime) takeJSONStringifyBuf() (*bytes.Buffer, bool) {
+	if r.jsonStringifyDepth != 0 {
+		return &bytes.Buffer{}, false
+	}
+	if r.jsonStringifyBuf != nil {
+		buf := r.jsonStringifyBuf
+		r.jsonStringifyBuf = nil
+		return buf, true
+	}
+	return &bytes.Buffer{}, true
+}
+
+// putJSONStringifyBuf returns a buffer obtained from takeJSONStringifyBuf
+// to the Runtime cache, provided it did not grow unboundedly.
+func (r *Runtime) putJSONStringifyBuf(buf *bytes.Buffer, pooled bool) {
+	if !pooled {
+		return
+	}
+	if buf.Cap() <= jsonStringifyBufMaxCache {
+		buf.Reset()
+		r.jsonStringifyBuf = buf
+	}
 }
 
 func (r *Runtime) builtinJSON_stringify(call FunctionCall) Value {
+	buf, pooled := r.takeJSONStringifyBuf()
+	r.jsonStringifyDepth++
+	defer func() { r.jsonStringifyDepth-- }()
+
 	ctx := _builtinJSON_stringifyContext{
 		r:        r,
 		allAscii: true,
+		buf:      buf,
+		pooled:   pooled,
 	}
 
 	replacer, _ := asObject(call.Argument(1))
@@ -282,15 +376,22 @@ func (r *Runtime) builtinJSON_stringify(call FunctionCall) Value {
 		}
 	}
 
+	ctx.objProtoToJSON = protoChainHasToJSON(r.global.ObjectPrototype)
+	ctx.arrProtoToJSON = protoChainHasToJSON(r.getArrayPrototype())
+	ctx.toJSONFlagsReady = true
+
 	if ctx.do(call.Argument(0)) {
+		text := ctx.buf.String()
+		r.putJSONStringifyBuf(ctx.buf, ctx.pooled)
 		if ctx.allAscii {
-			return valStr(strASCII(asciiString(ctx.buf.String())))
+			return valStr(strASCII(asciiString(text)))
 		} else {
 			return valStr(strImported(&importedString{
-				s: ctx.buf.String(),
+				s: text,
 			}))
 		}
 	}
+	r.putJSONStringifyBuf(ctx.buf, ctx.pooled)
 	return _undefined
 }
 
@@ -301,16 +402,26 @@ func (ctx *_builtinJSON_stringifyContext) do(v Value) bool {
 }
 
 func (ctx *_builtinJSON_stringifyContext) str(key Value, holder *Object) bool {
-	value := nilSafe(holder.get(key, Value{}))
+	return ctx.strFetched(key, holder, nilSafe(holder.get(key, Value{})))
+}
+
+// strFetched is str with the holder lookup already done. Callers that hold
+// the value directly (dense array elements, shape slots) use it to skip the
+// per-key property lookup; the value must be exactly what
+// holder.get(key) would return for an own data property.
+func (ctx *_builtinJSON_stringifyContext) strFetched(key Value, holder *Object, value Value) bool {
 
 	switch kindOf(value) {
 	case kindObject, kindBigInt:
-		if toJSON, ok := asObject(ctx.r.getVStr(value, "toJSON")); ok {
-			if c, ok := toJSON.self.assertCallable(); ok {
-				value = c(FunctionCall{
-					This:      value,
-					Arguments: []Value{key},
-				})
+		if !ctx.toJSONSkippable(value) {
+			if toJSON, ok := asObject(ctx.r.getVStr(value, "toJSON")); ok {
+				if c, ok := toJSON.self.assertCallable(); ok {
+					ctx.toJSONInvoked = true
+					value = c(FunctionCall{
+						This:      value,
+						Arguments: []Value{key},
+					})
+				}
 			}
 		}
 	}
@@ -380,7 +491,8 @@ func (ctx *_builtinJSON_stringifyContext) str(key Value, holder *Object) bool {
 		s, _ := asString(value)
 		ctx.quote(s)
 	case kindInt:
-		ctx.buf.WriteString(value.String())
+		var tmp [20]byte
+		ctx.buf.Write(strconv.AppendInt(tmp[:0], asIntRaw(value), 10))
 	case kindFloat:
 		if f := asFloatRaw(value); !math.IsNaN(f) && !math.IsInf(f, 0) {
 			ctx.buf.WriteString(value.String())
@@ -442,8 +554,18 @@ func (ctx *_builtinJSON_stringifyContext) ja(array *Object) {
 		separator = ","
 	}
 
+	// Without a replacer function, elements held directly in a dense
+	// array's storage are exactly what the generic lookup would return for
+	// an own data property, so they can be serialized without building the
+	// index key and going through the property machinery. Holes and
+	// wrapped properties (accessors, non-default attributes) may consult
+	// the prototype chain or run user code and keep the generic path.
+	var dense *arrayObject
+	if ctx.replacerFunction == nil {
+		dense, _ = array.self.(*arrayObject)
+	}
 	for i := int64(0); i < length; i++ {
-		if !ctx.str(valStr(strASCII(asciiString(strconv.FormatInt(i, 10)))), array) {
+		if !ctx.strArrayElem(array, dense, i) {
 			ctx.buf.WriteString("null")
 		}
 		if i < length-1 {
@@ -458,7 +580,62 @@ func (ctx *_builtinJSON_stringifyContext) ja(array *Object) {
 	ctx.buf.WriteByte(']')
 }
 
+// strArrayElem serializes one array element, returning false when the
+// element must be written as null. dense, when non-nil, is the array's own
+// dense storage (see ja).
+func (ctx *_builtinJSON_stringifyContext) strArrayElem(array *Object, dense *arrayObject, i int64) bool {
+	if dense != nil && i < int64(len(dense.values)) {
+		if prop := dense.values[i]; !isEmptyValue(prop) {
+			if _, isProp := asProp(prop); !isProp {
+				if prop.kind() == kindObject || prop.kind() == kindBigInt {
+					// toJSON processing needs the real key.
+					return ctx.strFetched(valStr(strASCII(asciiString(strconv.FormatInt(i, 10)))), array, prop)
+				}
+				// For non-object values the key is never consulted (no
+				// replacer function in this path), so it is not built.
+				return ctx.strFetched(Value{}, array, prop)
+			}
+		}
+	}
+	return ctx.str(valStr(strASCII(asciiString(strconv.FormatInt(i, 10)))), array)
+}
+
 func (ctx *_builtinJSON_stringifyContext) jo(object *Object) {
+	// Fast path: without a replacer (function or property list), a plain
+	// shape-mode object whose keys are all non-index names enumerates in
+	// shape order, which is exactly the [[OwnPropertyKeys]] order for such
+	// objects, and raw slots are enumerable data properties with default
+	// attributes. Reading them directly skips the per-key lookup.
+	if ctx.propertyList == nil && ctx.replacerFunction == nil {
+		if bo, ok := object.self.(*baseObject); ok && !bo.dict() && bo.shape != nil && !shapeHasIndexName(bo.shape.names) {
+			ctx.joRun(object, bo)
+			return
+		}
+	}
+	ctx.joRun(object, nil)
+}
+
+func shapeHasIndexName(names []unistring.String) bool {
+	for _, name := range names {
+		if isArrayIdxName(name) {
+			return true
+		}
+	}
+	return false
+}
+
+// joRun serializes an object. When bo is non-nil, the member names and
+// their enumerability are snapshotted from bo's shape on entry (mirroring
+// EnumerableOwnPropertyNames), while the values are read live: raw slots
+// are read directly, and everything else — including every member once
+// user code (a getter or toJSON) has changed the shape, which invalidates
+// the slot indices — goes through the generic per-key lookup with the
+// snapshotted name.
+func (ctx *_builtinJSON_stringifyContext) joRun(object *Object, bo *baseObject) {
+	var sh *shape
+	if bo != nil {
+		sh = bo.shape
+	}
 	var stepback string
 	if ctx.gap != "" {
 		stepback = ctx.indent
@@ -476,39 +653,49 @@ func (ctx *_builtinJSON_stringifyContext) jo(object *Object) {
 		separator = ","
 	}
 
-	var props []Value
-	if ctx.propertyList == nil {
-		// Reuse the key slice for this nesting depth: a nested jo() call
-		// uses a deeper slot, so this slice is not overwritten while it
-		// is being iterated here.
-		depth := len(ctx.stack) - 1
-		for len(ctx.keysStack) <= depth {
-			ctx.keysStack = append(ctx.keysStack, nil)
-		}
-		props = object.self.stringKeys(false, ctx.keysStack[depth][:0])
-		ctx.keysStack[depth] = props
-	} else {
-		props = ctx.propertyList
-	}
-
 	empty := true
-	for _, name := range props {
-		off := ctx.buf.Len()
-		if !empty {
-			ctx.buf.WriteString(separator)
-		}
-		ctx.quote(name.toString())
-		if ctx.gap != "" {
-			ctx.buf.WriteString(": ")
-		} else {
-			ctx.buf.WriteByte(':')
-		}
-		if ctx.str(name, object) {
-			if empty {
-				empty = false
+	if bo != nil {
+		// Snapshot enumerability on entry; shape.n <= shapeMaxProps (64),
+		// so a uint64 mask covers every slot.
+		var enumMask uint64
+		for idx := range sh.names {
+			if prop, isProp := asProp(*bo.shapeSlot(idx)); !isProp || prop.enumerable {
+				enumMask |= 1 << uint(idx)
 			}
+		}
+		for idx, name := range sh.names {
+			if enumMask&(1<<uint(idx)) == 0 {
+				continue
+			}
+			key := valStr(stringValueFromRaw(name))
+			if bo.shape == sh {
+				slot := *bo.shapeSlot(idx)
+				if _, isProp := asProp(slot); !isProp {
+					ctx.joWriteProp(key, &empty, separator, func() bool { return ctx.strFetched(key, object, slot) })
+					continue
+				}
+			}
+			// Accessor or non-default data property, or the shape changed
+			// while serializing: read through the regular per-key path.
+			ctx.joWriteProp(key, &empty, separator, func() bool { return ctx.str(key, object) })
+		}
+	} else {
+		var props []Value
+		if ctx.propertyList == nil {
+			// Reuse the key slice for this nesting depth: a nested jo() call
+			// uses a deeper slot, so this slice is not overwritten while it
+			// is being iterated here.
+			depth := len(ctx.stack) - 1
+			for len(ctx.keysStack) <= depth {
+				ctx.keysStack = append(ctx.keysStack, nil)
+			}
+			props = object.self.stringKeys(false, ctx.keysStack[depth][:0])
+			ctx.keysStack[depth] = props
 		} else {
-			ctx.buf.Truncate(off)
+			props = ctx.propertyList
+		}
+		for _, name := range props {
+			ctx.joWriteProp(name, &empty, separator, func() bool { return ctx.str(name, object) })
 		}
 	}
 
@@ -523,6 +710,28 @@ func (ctx *_builtinJSON_stringifyContext) jo(object *Object) {
 		}
 	}
 	ctx.buf.WriteByte('}')
+}
+
+// joWriteProp writes one object member (separator, quoted key, colon and
+// value) at the current buffer position. writeVal serializes the value and
+// returns false when the member must be omitted, in which case the buffer
+// is rolled back to where the member started.
+func (ctx *_builtinJSON_stringifyContext) joWriteProp(key Value, empty *bool, separator string, writeVal func() bool) {
+	off := ctx.buf.Len()
+	if !*empty {
+		ctx.buf.WriteString(separator)
+	}
+	ctx.quote(key.toString())
+	if ctx.gap != "" {
+		ctx.buf.WriteString(": ")
+	} else {
+		ctx.buf.WriteByte(':')
+	}
+	if writeVal() {
+		*empty = false
+	} else {
+		ctx.buf.Truncate(off)
+	}
 }
 
 func (ctx *_builtinJSON_stringifyContext) quote(str String) {
