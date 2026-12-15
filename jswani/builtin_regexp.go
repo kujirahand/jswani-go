@@ -1317,16 +1317,17 @@ func (r *Runtime) regexpproto_stdReplacer(call FunctionCall) Value {
 
 	// Issue #141: a global replace whose replacement string contains
 	// no '$' never uses capture groups, so the matches only need
-	// their ranges. Collect flat pairs instead of []regexpResult and
-	// build the result from them. Patterns with capture groups make
-	// findAllMatchPairs report failure and take the general path.
+	// their ranges. Issue #150: stream the matches into the result
+	// builder instead of materialising the ranges at all. Patterns
+	// with capture groups make the scan report failure and take the
+	// general path.
 	if rcall == nil && rx.pattern.global && !stringContainsDollar(replaceStr) {
-		if pairs, ok := rx.pattern.findAllMatchPairs(s, 0, rx.pattern.sticky); ok {
-			if len(pairs) > 0 {
-				r.updateRegExpLegacyProps(s, regexpResult{indexes: pairs[len(pairs)-2:]})
+		if res, last, ok := r.stringReplaceEach(s, rx.pattern, replaceStr); ok {
+			if last.indexes != nil {
+				r.updateRegExpLegacyProps(s, last)
 			}
 			rx.setOwnStr("lastIndex", intToValue(0), true)
-			return r.stringReplacePairs(s, pairs, replaceStr)
+			return res
 		}
 	}
 

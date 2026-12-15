@@ -112,20 +112,74 @@ func (p *regexpPattern) findAllMatchPairs(s String, start int, sticky bool) (pai
 }
 
 func (r *regexp2Wrapper) findAllMatchPairs(s String, start int, sticky, fullUnicode bool) ([]int, bool) {
+	var c matchPairCollector
+	ok := r.forEachMatchPair(s, start, sticky, fullUnicode, c.add)
+	if !ok {
+		return nil, false
+	}
+	return c.pairs(), true
+}
+
+// forEachMatchPair is the scan behind findAllMatchPairs, streaming
+// each whole-match range to fn instead of collecting it (Issue
+// #150). fn returns false to stop the scan early. The result is
+// false only when a match reports capture groups, exactly like
+// findAllMatchPairs.
+func (p *regexpPattern) forEachMatchPair(s String, start int, sticky bool, fn func(mstart, mend int) bool) bool {
+	return p.regexp2Wrapper.forEachMatchPair(s, start, sticky, p.unicode, fn)
+}
+
+func (r *regexp2Wrapper) forEachMatchPair(s String, start int, sticky, fullUnicode bool, fn func(mstart, mend int) bool) bool {
 	a, u := devirtualizeString(s)
 	if u != nil {
 		if fullUnicode {
-			return r.findAllMatchPairsUnicode(u, start, sticky)
+			return r.forEachMatchPairUnicode(u, start, sticky, fn)
 		}
-		return r.findAllMatchPairsUTF16(strUnicode(u), start, sticky)
+		return r.forEachMatchPairUTF16(strUnicode(u), start, sticky, fn)
 	}
-	return r.findAllMatchPairsUTF16(strASCII(a), start, sticky)
+	return r.forEachMatchPairUTF16(strASCII(a), start, sticky, fn)
 }
 
-func (r *regexp2Wrapper) findAllMatchPairsUTF16(s String, start int, sticky bool) ([]int, bool) {
+// matchPairCollector gathers match ranges in bounded chunks, so
+// collecting never copies ranges that are already stored (the
+// pattern findAllSubmatchIndexUTF16 uses for its results). The
+// chunks are flattened once, when the total count is known.
+type matchPairCollector struct {
+	chunks [][]int
+	cur    []int
+	count  int
+}
+
+func (c *matchPairCollector) add(mstart, mend int) bool {
+	if cap(c.cur)-len(c.cur) < 2 {
+		if c.cur != nil {
+			c.chunks = append(c.chunks, c.cur)
+		}
+		n := 256
+		if s := cap(c.cur); s > 0 {
+			n = min(s*2, 16384)
+		}
+		c.cur = make([]int, 0, n)
+	}
+	c.cur = append(c.cur, mstart, mend)
+	c.count++
+	return true
+}
+
+func (c *matchPairCollector) pairs() []int {
+	if len(c.chunks) == 0 {
+		return c.cur
+	}
+	out := make([]int, 0, c.count*2)
+	for _, ch := range c.chunks {
+		out = append(out, ch...)
+	}
+	return append(out, c.cur...)
+}
+
+func (r *regexp2Wrapper) forEachMatchPairUTF16(s String, start int, sticky bool, fn func(mstart, mend int) bool) bool {
 	bp, runes := borrowRunes(s)
 	defer runeBufPool.Put(bp)
-	pairs := make([]int, 0, 256)
 	aborted := false
 	err := r.rx.FindRunesMatches(runes, start, func(match regexp2.MatchView) bool {
 		if match.GroupCount() > 1 {
@@ -143,19 +197,15 @@ func (r *regexp2Wrapper) findAllMatchPairsUTF16(s String, start int, sticky bool
 				start = pos + length
 			}
 		}
-		pairs = append(pairs, pos, pos+length)
-		return true
+		return fn(pos, pos+length)
 	})
 	if err != nil {
 		panic(rangeError(err.Error()))
 	}
-	if aborted {
-		return nil, false
-	}
-	return pairs, true
+	return !aborted
 }
 
-func (r *regexp2Wrapper) findAllMatchPairsUnicode(s unicodeString, start int, sticky bool) ([]int, bool) {
+func (r *regexp2Wrapper) forEachMatchPairUnicode(s unicodeString, start int, sticky bool, fn func(mstart, mend int) bool) bool {
 	var posMap []int
 	var runes []rune
 	var mappedStart int
@@ -173,7 +223,6 @@ func (r *regexp2Wrapper) findAllMatchPairsUnicode(s unicodeString, start int, st
 		savedRune, runes[mappedStart] = runes[mappedStart], second
 		defer func() { runes[mappedStart] = savedRune }()
 	}
-	pairs := make([]int, 0, 256)
 	aborted := false
 	err := r.rx.FindRunesMatches(runes, mappedStart, func(match regexp2.MatchView) bool {
 		if match.GroupCount() > 1 {
@@ -194,16 +243,12 @@ func (r *regexp2Wrapper) findAllMatchPairsUnicode(s unicodeString, start int, st
 				start = mEnd
 			}
 		}
-		pairs = append(pairs, mStart, mEnd)
-		return true
+		return fn(mStart, mEnd)
 	})
 	if err != nil {
 		panic(rangeError(err.Error()))
 	}
-	if aborted {
-		return nil, false
-	}
-	return pairs, true
+	return !aborted
 }
 
 // regexpPatternAlloc lets a cloned regexpPattern and its regexp2Wrapper share one allocation.

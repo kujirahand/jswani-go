@@ -786,6 +786,62 @@ func (r *Runtime) stringReplacePairs(s String, pairs []int, replacement String) 
 	return valStr(buf.String())
 }
 
+// stringReplaceEach builds a global replacement by streaming the
+// matches of rx over s straight into the output builder, without
+// materialising the match ranges (Issue #150). It is the streaming
+// counterpart of stringReplacePairs, under the same precondition (a
+// literal replacement string with no '$'). ok is false when a match
+// reports capture groups; nothing observable has happened then and
+// the caller must take the general path. The returned regexpResult
+// holds the last match range for the legacy RegExp properties; its
+// indexes are nil when nothing matched, in which case the result is
+// s itself, exactly as stringReplacePairs returns it.
+func (r *Runtime) stringReplaceEach(s String, rx *regexpPattern, replacement String) (Value, regexpResult, bool) {
+	a, u := devirtualizeString(s)
+	ra, ru := devirtualizeString(replacement)
+	lastIndex := 0
+	lastStart, lastEnd := -1, -1
+	if u == nil && ru == nil {
+		var out strings.Builder
+		out.Grow(s.Length())
+		ok := rx.forEachMatchPair(s, 0, rx.sticky, func(mstart, mend int) bool {
+			out.WriteString(string(a[lastIndex:mstart]))
+			out.WriteString(string(ra))
+			lastIndex = mend
+			lastStart, lastEnd = mstart, mend
+			return true
+		})
+		if !ok {
+			return Value{}, regexpResult{}, false
+		}
+		if lastStart == -1 {
+			return valStr(s), regexpResult{}, true
+		}
+		out.WriteString(string(a[lastIndex:]))
+		return valStr(strASCII(asciiString(out.String()))), regexpResult{indexes: []int{lastStart, lastEnd}}, true
+	}
+	var buf StringBuilder
+	ok := rx.forEachMatchPair(s, 0, rx.sticky, func(mstart, mend int) bool {
+		if mstart > lastIndex {
+			buf.WriteString(s.Substring(lastIndex, mstart))
+		}
+		buf.WriteString(replacement)
+		lastIndex = mend
+		lastStart, lastEnd = mstart, mend
+		return true
+	})
+	if !ok {
+		return Value{}, regexpResult{}, false
+	}
+	if lastStart == -1 {
+		return valStr(s), regexpResult{}, true
+	}
+	if lastIndex < s.Length() {
+		buf.WriteString(s.Substring(lastIndex, s.Length()))
+	}
+	return valStr(buf.String()), regexpResult{indexes: []int{lastStart, lastEnd}}, true
+}
+
 func (r *Runtime) stringproto_replace(call FunctionCall) Value {
 	r.checkObjectCoercible(call.This)
 	searchValue := call.Argument(0)
@@ -1195,18 +1251,37 @@ func (r *Runtime) stringproto_trimStart(call FunctionCall) Value {
 	return r.trimString(call, true, false)
 }
 
+// isASCIIWhitespace reports whether b is one of the ASCII whitespace
+// bytes. WhitespaceChars also lists non-ASCII code points, which can
+// never occur in an asciiString, so this test is exact there.
+func isASCIIWhitespace(b byte) bool {
+	return b == ' ' || ('\t' <= b && b <= '\r')
+}
+
 func (r *Runtime) trimString(call FunctionCall, left, right bool) Value {
 	r.checkObjectCoercible(call.This)
 	s := call.This.toString()
 	a, u := devirtualizeString(s)
 	if u == nil {
+		// ASCII fast path (Issue #150): scan bytes directly instead
+		// of the rune-wise cutset scan of strings.TrimLeft/Right.
+		// The result is a substring view, like theirs.
+		str := string(a)
 		if left {
-			a = asciiString(strings.TrimLeft(string(a), WhitespaceChars))
+			i := 0
+			for i < len(str) && isASCIIWhitespace(str[i]) {
+				i++
+			}
+			str = str[i:]
 		}
 		if right {
-			a = asciiString(strings.TrimRight(string(a), WhitespaceChars))
+			j := len(str)
+			for j > 0 && isASCIIWhitespace(str[j-1]) {
+				j--
+			}
+			str = str[:j]
 		}
-		return valStr(strASCII(a))
+		return valStr(strASCII(asciiString(str)))
 	}
 
 	start, end := 0, u.Length()
@@ -1499,6 +1574,7 @@ func (r *Runtime) getStringPrototype() *Object {
 		r.global.StringPrototype = ret
 		o := r.newTemplatedObject(getStringProtoTemplate(), ret)
 		o.class = classString
+		r.buildStrMethodTable()
 	}
 	return ret
 }

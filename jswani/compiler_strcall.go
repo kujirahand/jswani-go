@@ -1,0 +1,402 @@
+package jswani
+
+// stackStrCall fuses a method call on a local receiver whose method
+// name belongs to the standard String.prototype methods (Issue #150):
+//
+//	loadRecv; getPropCallee(name); argLoads...; call(n)   (or callNum)
+//
+// When the receiver is a primitive string and the string inline
+// cache resolves the callee to a standard method object, the call
+// runs through Runtime.callStringMethod directly, skipping the
+// callee push, the call instruction, the context push/pop and the
+// FunctionCall plumbing. Every other case executes the original
+// first instruction and continues with the untouched sequence, so
+// the fusion is invisible unless it fires. As with the other stack
+// fusions, only the first instruction is replaced; the originals
+// stay in place, so a jump into the middle of the sequence runs
+// them unchanged.
+//
+// The absorbed argument instructions are restricted to side-effect
+// free loads (stack/stash slots, constants, numeric slots and
+// register binary operations on readable operands), evaluated in
+// order into a small array. A lexical load that hits the temporal
+// dead zone starts the throw exactly like the original load would;
+// the fused instruction then returns without touching the stack or
+// the program counter, following the loadLocalSlot precedent.
+
+var enableStackStrCall = true
+
+// strCallArg is one absorbed load instruction, reduced to a pure
+// read. kind selects the reader; idx holds the load's operand (for
+// strArgLocal it is the operand of the mirrored load instruction,
+// whose localSlotKind is in local).
+type strCallArg struct {
+	kind  uint8
+	idx   int32
+	local int32
+	v     Value
+	bin   *regBin
+	elem  *getElemLocal
+}
+
+const (
+	strArgStack uint8 = iota
+	strArgLocal
+	strArgConst
+	strArgNumSlot
+	strArgRegBin
+	strArgElem
+)
+
+// Read outcomes for strCallArg.read.
+const (
+	strReadOK = iota
+	strReadFallback // not readable purely; run the original sequence
+	strReadThrew    // a TDZ throw was started; return without touching anything
+)
+
+func (a *strCallArg) read(vm *vm) (Value, int) {
+	switch a.kind {
+	case strArgStack:
+		return stackOperand(vm, loadStack(a.idx)), strReadOK
+	case strArgLocal:
+		v, ok := loadLocalSlot(vm, localSlotRef{idx: a.idx, kind: localSlotKind(a.local)})
+		if !ok {
+			return Value{}, strReadThrew
+		}
+		return v, strReadOK
+	case strArgConst:
+		return a.v, strReadOK
+	case strArgNumSlot:
+		return tmpValue(vm.numSlot(uint32(a.idx))), strReadOK
+	case strArgRegBin:
+		x, ok := a.bin.a.get(vm)
+		if !ok {
+			return Value{}, strReadFallback
+		}
+		y, ok := a.bin.b.get(vm)
+		if !ok {
+			return Value{}, strReadFallback
+		}
+		if isRegCompare(a.bin.op) {
+			c, ok := regCompare(a.bin.op, x, y)
+			if !ok {
+				return Value{}, strReadFallback
+			}
+			return valBool(c), strReadOK
+		}
+		v, ok := regArith(a.bin.op, x, y)
+		if !ok {
+			return Value{}, strReadFallback
+		}
+		return v, strReadOK
+	case strArgElem:
+		// Only the plain-array-element prefix of getElemLocal.read:
+		// its generic path can run user code (getters, ToPropertyKey),
+		// so anything else falls back.
+		recv, ok := loadLocalSlot(vm, a.elem.recv)
+		if !ok {
+			return Value{}, strReadThrew
+		}
+		key, ok := loadLocalSlot(vm, a.elem.idx)
+		if !ok {
+			return Value{}, strReadThrew
+		}
+		if arr, i, ok := plainArrayElem(recv, key); ok {
+			return arr.values[i], strReadOK
+		}
+		return Value{}, strReadFallback
+	}
+	return Value{}, strReadFallback
+}
+
+type stackStrCall struct {
+	orig instruction  // the replaced first instruction (stackCallee or a local load)
+	recv strCallArg   // receiver reader mirroring the head load
+	get  *getPropCallee
+	args []strCallArg
+	argc int
+	// numTmp is the fused tmp of an absorbed callNum, or -1 for a
+	// plain call.
+	numTmp int32
+	// span is the number of code slots from the head instruction
+	// through the call instruction, inclusive.
+	span int
+	// memoObj/memoKind memoise the last callee object that the
+	// runtime's method table resolved at this call site, so the
+	// steady state is a pointer comparison instead of a map lookup.
+	// Identity is exact: a different callee object re-resolves
+	// through the table.
+	memoObj  *Object
+	memoKind strMethodKind
+}
+
+// methodKind resolves a callee to its fast-path method kind,
+// memoising the last hit in the instruction.
+func (s *stackStrCall) methodKind(r *Runtime, callee Value) (strMethodKind, bool) {
+	obj, ok := asObject(callee)
+	if !ok {
+		return strMethodNone, false
+	}
+	if obj == s.memoObj {
+		return s.memoKind, true
+	}
+	kind, ok := r.strMethodKindOf(callee)
+	if ok {
+		s.memoObj, s.memoKind = obj, kind
+	}
+	return kind, ok
+}
+
+func (s *stackStrCall) exec(vm *vm) {
+	recv, st := s.recv.read(vm)
+	if st == strReadThrew {
+		return
+	}
+	if st == strReadOK {
+		if _, isStr := asString(recv); isStr {
+			if callee, ok := s.get.loadStrPrim(recv, vm.r); ok {
+				if kind, ok := s.methodKind(vm.r, callee); ok {
+					var argv [4]Value
+					handled := true
+					for i := range s.args {
+						v, st := s.args[i].read(vm)
+						if st == strReadThrew {
+							return
+						}
+						if st != strReadOK {
+							handled = false
+							break
+						}
+						argv[i] = v
+					}
+					if handled {
+						if res, done := vm.r.callStringMethod(kind, recv, argv[:s.argc]); done {
+							vm.push(res)
+							vm.pc += s.span
+							if s.numTmp >= 0 {
+								// The result stays on the stack for
+								// the absorbed _toNum, exactly as
+								// with callNum when the callee
+								// completes synchronously; _toNum
+								// performs the capture and advances
+								// pc past itself. numCapture is
+								// cleared like callNum clears it.
+								vm.numCapture = 0
+							}
+							return
+						}
+					}
+				}
+			}
+		}
+	}
+	s.orig.exec(vm)
+}
+
+// absorbStrCallArg reduces one instruction to pure argument reads,
+// or reports false when the instruction is not an absorbable load.
+// Most loads yield one argument in one code slot; a loadStackPair
+// yields two arguments over two slots, and a regBin spans its own
+// slot plus the slots of the original instructions it replaced.
+func absorbStrCallArg(ins instruction) (out []strCallArg, slots int, ok bool) {
+	switch a := ins.(type) {
+	case loadStack:
+		return []strCallArg{{kind: strArgStack, idx: int32(a)}}, 1, true
+	case loadStackLex:
+		return []strCallArg{{kind: strArgLocal, idx: int32(a), local: int32(localStackLex)}}, 1, true
+	case loadStack1:
+		return []strCallArg{{kind: strArgLocal, idx: int32(a), local: int32(localStack1)}}, 1, true
+	case loadStack1Lex:
+		return []strCallArg{{kind: strArgLocal, idx: int32(a), local: int32(localStack1Lex)}}, 1, true
+	case loadStash:
+		return []strCallArg{{kind: strArgLocal, idx: int32(a), local: int32(localStash)}}, 1, true
+	case loadStashLex:
+		return []strCallArg{{kind: strArgLocal, idx: int32(a), local: int32(localStashLex)}}, 1, true
+	case loadVal:
+		return []strCallArg{{kind: strArgConst, v: a.v}}, 1, true
+	case loadSlotBoxed:
+		return []strCallArg{{kind: strArgNumSlot, idx: int32(a.abs)}}, 1, true
+	case loadStackPair:
+		return []strCallArg{
+			{kind: strArgStack, idx: int32(a.a)},
+			{kind: strArgStack, idx: int32(a.b)},
+		}, 2, true
+	case *regBin:
+		if a.store {
+			return nil, 0, false
+		}
+		return []strCallArg{{kind: strArgRegBin, bin: a}}, 1 + int(a.skip), true
+	case *getElemLocal:
+		return []strCallArg{{kind: strArgElem, elem: a}}, 1, true
+	}
+	return nil, 0, false
+}
+
+// fuseStackStrCallAt tries to fuse the sequence starting at code[i].
+func fuseStackStrCallAt(code []instruction, i int) {
+	var head instruction
+	var recv strCallArg
+	var get *getPropCallee
+	if i+1 >= len(code) {
+		return
+	}
+	switch h := code[i].(type) {
+	case stackCallee:
+		g, ok := code[i+1].(*getPropCallee)
+		if !ok || g != h.get {
+			return
+		}
+		head, get = h, g
+		recv = strCallArg{kind: strArgStack, idx: int32(h.recv)}
+	case loadStackLex, loadStack1, loadStack1Lex, loadStash, loadStashLex:
+		g, ok := code[i+1].(*getPropCallee)
+		if !ok {
+			return
+		}
+		r, _, ok := absorbStrCallArg(h)
+		if !ok || len(r) != 1 {
+			return
+		}
+		head, get, recv = h, g, r[0]
+	case *getElemLocal:
+		g, ok := code[i+1].(*getPropCallee)
+		if !ok {
+			return
+		}
+		head, get = h, g
+		recv = strCallArg{kind: strArgElem, elem: h}
+	default:
+		return
+	}
+	if !strMethodNameSet[get.name] {
+		return
+	}
+	j := i + 2
+	var args []strCallArg
+	for j < len(code) && len(args) < 4 {
+		a, slots, ok := absorbStrCallArg(code[j])
+		if !ok || len(args)+len(a) > 4 {
+			break
+		}
+		args = append(args, a...)
+		j += slots
+	}
+	if j >= len(code) {
+		return
+	}
+	numTmp := int32(-1)
+	switch c := code[j].(type) {
+	case call:
+		if int(c) != len(args) {
+			return
+		}
+	case callNum:
+		if int(c.numargs) != len(args) {
+			return
+		}
+		numTmp = int32(c.tmp)
+	default:
+		return
+	}
+	code[i] = &stackStrCall{
+		orig:   head,
+		recv:   recv,
+		get:    get,
+		args:   args,
+		argc:   len(args),
+		numTmp: numTmp,
+		span:   j - i + 1,
+	}
+}
+
+// concatChain3 is a fused `a + b + c` for the frequent string
+// concatenation chain shape (Issue #150): two _add instructions with
+// one pure load between them. When all three operands are flat ASCII
+// strings at run time, the result is built with a single allocation
+// instead of an intermediate string plus a second concatenation.
+// Anything else replays the original first _add and lets the rest of
+// the original sequence run.
+type concatChain3 struct {
+	mid  strCallArg
+	orig _add
+	span int32
+}
+
+func (c *concatChain3) exec(vm *vm) {
+	// Inspect the two stacked operands first: they are already
+	// computed, so this is free, and when either is not a flat ASCII
+	// string (the numeric chains this shape also matches) the
+	// original _add runs with its original evaluation order intact.
+	// Only when both are ASCII strings — where the first _add is a
+	// pure concatenation that cannot run user code — is the middle
+	// load read ahead of it.
+	x := vm.stack[vm.sp-2]
+	y := vm.stack[vm.sp-1]
+	if x.kind() != kindASCII || y.kind() != kindASCII {
+		c.orig.exec(vm)
+		return
+	}
+	z, st := c.mid.read(vm)
+	if st == strReadThrew {
+		return
+	}
+	if st != strReadOK || z.kind() != kindASCII {
+		c.orig.exec(vm)
+		return
+	}
+	xs, ys, zs := asASCIIPayload(x), asASCIIPayload(y), asASCIIPayload(z)
+	total := len(xs) + len(ys) + len(zs)
+	if total < 0 || total >= 1<<31 {
+		c.orig.exec(vm)
+		return
+	}
+	vm.stack[vm.sp-2] = valStr(strASCII(asciiString(string(xs) + string(ys) + string(zs))))
+	vm.sp--
+	vm.pc += int(c.span)
+}
+
+// fuseConcatChainAt rewrites code[i] when it starts the shape
+// [_add][pure load][_add]. A jump into the middle lands on original
+// instructions and stays correct, exactly as in fuseStackStrCallAt.
+func fuseConcatChainAt(code []instruction, i int) {
+	if _, ok := code[i].(_add); !ok {
+		return
+	}
+	mid, slots, ok := absorbStrCallArg(code[i+1])
+	if !ok || len(mid) != 1 {
+		return
+	}
+	// Fuse only when the third operand is a string literal. The
+	// shape also matches numeric chains (a + b + c on numbers),
+	// which are far more common in numeric code; fusing those would
+	// put an extra dispatch in front of every numeric add for no
+	// benefit. A literal third operand is the classic
+	// prefix + value + "suffix" string shape.
+	if mid[0].kind != strArgConst || mid[0].v.kind() != kindASCII {
+		return
+	}
+	j := i + 1 + slots
+	if j >= len(code) {
+		return
+	}
+	if _, ok := code[j].(_add); !ok {
+		return
+	}
+	code[i] = &concatChain3{mid: mid[0], span: int32(j - i + 1)}
+}
+
+// fuseStackStrCalls runs over finalised code, after
+// fuseStackConsumers has formed the stackCallee heads.
+func (p *Program) fuseStackStrCalls() {
+	if !enableStackStrCall {
+		return
+	}
+	code := p.code
+	for i := 0; i+1 < len(code); i++ {
+		fuseStackStrCallAt(code, i)
+		if i+2 < len(code) {
+			fuseConcatChainAt(code, i)
+		}
+	}
+}

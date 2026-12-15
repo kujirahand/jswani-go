@@ -203,6 +203,9 @@ func TestReprGuardValueAssertions(t *testing.T) {
 		if file == "vm_set_add.go" && trimmed == "switch t := p.self.(type) {" {
 			return
 		}
+		if file == "compiler_strcall.go" && (trimmed == "switch a := ins.(type) {" || trimmed == "switch h := code[i].(type) {" || trimmed == "switch c := code[j].(type) {") {
+			return
+		}
 		total += len(reValueAssert.FindAllString(line, -1))
 	})
 	if total > maxValueAssertions {
