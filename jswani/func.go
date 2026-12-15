@@ -59,10 +59,55 @@ type funcObjectImpl interface {
 type baseFuncObject struct {
 	baseObject
 
-	// lenProp and nameProp hold the initial "length" and "name" properties, so that they need no
-	// allocation of their own.
-	lenProp  valueProperty
-	nameProp valueProperty
+	// funcName and funcLength hold the "name" and "length" properties in
+	// plain form. The properties are virtual (served from these fields by
+	// the accessors below) until user code redefines or deletes them,
+	// which materialises them as real own properties. Keeping two
+	// valueProperty structs (80 bytes) out of every function object
+	// matters because functions are created in bulk by closure-heavy
+	// code. The only length that cannot be served this way is a
+	// non-integer one (+Infinity, produced by Function.prototype.bind);
+	// init installs the properties eagerly for that case.
+	funcName   unistring.String
+	funcLength int64
+
+	// lenName caches the materialised property pair, allocated on first
+	// use (a descriptor read, a redefinition, ...). Once a property is
+	// installed for real, its slot points at the corresponding field
+	// here, so in-place descriptor updates (Object.seal,
+	// defineProperty) observe a single identity.
+	lenName *lenNameProps
+
+	// lenState and nameState track how the two properties are currently
+	// represented (see lenNameState).
+	lenState  lenNameState
+	nameState lenNameState
+}
+
+// lenNameState describes how a function object's "length" or "name"
+// property is currently represented.
+type lenNameState uint8
+
+const (
+	// lenNameVirtual: the property is served from the plain fields.
+	lenNameVirtual lenNameState = iota
+	// lenNameOriginal: the property was materialised as a real own
+	// property but still counts as created at function creation time
+	// for property key order.
+	lenNameOriginal
+	// lenNameGone: the property was deleted. Without this state a
+	// deleted property would resurrect from the plain fields.
+	lenNameGone
+	// lenNameRecreated: the property was re-created after a deletion:
+	// a normal own property at its stored position in the key order.
+	lenNameRecreated
+)
+
+// lenNameProps is the lazily allocated backing pair for the "length" and
+// "name" properties of a function object.
+type lenNameProps struct {
+	length valueProperty
+	name   valueProperty
 }
 
 type baseJsFuncObject struct {
@@ -214,12 +259,12 @@ func (f *funcObject) getOwnPropStr(name unistring.String) Value {
 		return f.addPrototype()
 	}
 
-	return f.baseObject.getOwnPropStr(name)
+	return f.baseFuncObject.getOwnPropStr(name)
 }
 
 func (f *funcObject) setOwnStr(name unistring.String, val Value, throw bool) bool {
 	f._addProto(name)
-	return f.baseObject.setOwnStr(name, val, throw)
+	return f.baseFuncObject.setOwnStr(name, val, throw)
 }
 
 func (f *funcObject) setForeignStr(name unistring.String, val, receiver Value, throw bool) (bool, bool) {
@@ -228,12 +273,12 @@ func (f *funcObject) setForeignStr(name unistring.String, val, receiver Value, t
 
 func (f *funcObject) defineOwnPropertyStr(name unistring.String, descr PropertyDescriptor, throw bool) bool {
 	f._addProto(name)
-	return f.baseObject.defineOwnPropertyStr(name, descr, throw)
+	return f.baseFuncObject.defineOwnPropertyStr(name, descr, throw)
 }
 
 func (f *funcObject) deleteStr(name unistring.String, throw bool) bool {
 	f._addProto(name)
-	return f.baseObject.deleteStr(name, throw)
+	return f.baseFuncObject.deleteStr(name, throw)
 }
 
 func (f *funcObject) addPrototype() Value {
@@ -243,7 +288,7 @@ func (f *funcObject) addPrototype() Value {
 }
 
 func (f *funcObject) hasOwnPropertyStr(name unistring.String) bool {
-	if f.baseObject.hasOwnPropertyStr(name) {
+	if f.baseFuncObject.hasOwnPropertyStr(name) {
 		return true
 	}
 
@@ -563,41 +608,310 @@ func (f *arrowFuncObject) export(*objectExportCtx) interface{} {
 func (f *baseFuncObject) init(name unistring.String, length Value) {
 	f.baseObject.init()
 
-	f.lenProp.configurable = true
-	f.lenProp.value = length
-
-	f.nameProp.configurable = true
-	f.nameProp.value = valStr(stringValueFromRaw(name))
-
-	if f.initLengthNameSlots() {
+	f.funcName = name
+	if kindOf(length) == kindInt {
+		f.funcLength, _ = asInt(length)
 		return
 	}
-	f._put("length", valProp(&f.lenProp))
-	f._put("name", valProp(&f.nameProp))
+
+	// A non-integer length (only +Infinity, produced by
+	// Function.prototype.bind) cannot be served from the plain fields:
+	// install the properties eagerly, as before.
+	props := &lenNameProps{
+		length: valueProperty{value: length, configurable: true},
+		name:   valueProperty{value: valStr(stringValueFromRaw(name)), configurable: true},
+	}
+	f.lenName = props
+	f.lenState = lenNameOriginal
+	f.nameState = lenNameOriginal
+	if f.initLengthNameSlots(props) {
+		return
+	}
+	f._put("length", valProp(&props.length))
+	f._put("name", valProp(&props.name))
 }
 
 // initLengthNameSlots installs the "length" and "name" properties of a
 // freshly initialised function object by transitioning its (empty) shape
 // directly, instead of going through the generic _put path (an own-property
-// lookup plus a slot append per property). Function objects are created in
-// bulk by closure-heavy code, so this is on a hot path. It reports false
-// when the direct transition is unavailable (no runtime, or the shape
-// table cannot grow), in which case the caller falls back to _put, which
-// demotes the object to dictionary mode exactly as before.
-func (f *baseFuncObject) initLengthNameSlots() bool {
+// lookup plus a slot append per property). It reports false when the direct
+// transition is unavailable (no runtime, or the shape table cannot grow),
+// in which case the caller falls back to _put, which demotes the object to
+// dictionary mode exactly as before.
+func (f *baseFuncObject) initLengthNameSlots(props *lenNameProps) bool {
 	o := &f.baseObject
 	if o.shape != nil || o.dict() || o.val == nil || o.val.runtime == nil {
 		return false
 	}
-	shapes := &o.val.runtime.shapes
-	withName := shapes.funcLenNameShape()
+	withName := o.val.runtime.shapes.funcLenNameShape()
 	if withName == nil {
 		return false
 	}
-	o.inl[0] = valProp(&f.lenProp)
-	o.inl[1] = valProp(&f.nameProp)
+	o.inl[0] = valProp(&props.length)
+	o.inl[1] = valProp(&props.name)
 	o.shape = withName
 	return true
+}
+
+// isLenName reports whether name is one of the two virtualised properties.
+func isLenName(name unistring.String) bool {
+	return name == "length" || name == "name"
+}
+
+// lenNameStateOf returns the representation state of the named property.
+func (f *baseFuncObject) lenNameStateOf(name unistring.String) lenNameState {
+	if name == "length" {
+		return f.lenState
+	}
+	return f.nameState
+}
+
+func (f *baseFuncObject) setLenNameState(name unistring.String, state lenNameState) {
+	if name == "length" {
+		f.lenState = state
+	} else {
+		f.nameState = state
+	}
+}
+
+// lenNameVirtual reports whether the named property is still served from
+// the plain fields.
+func (f *baseFuncObject) lenNameVirtual(name unistring.String) bool {
+	return isLenName(name) && f.lenNameStateOf(name) == lenNameVirtual
+}
+
+// lenNameExists reports whether the named property exists as an own
+// property, virtually or for real.
+func (f *baseFuncObject) lenNameExists(name unistring.String) bool {
+	return isLenName(name) && f.lenNameStateOf(name) != lenNameGone
+}
+
+// lenNameValue returns the value of a virtual "length" or "name" property.
+func (f *baseFuncObject) lenNameValue(name unistring.String) Value {
+	if name == "length" {
+		return intToValue(f.funcLength)
+	}
+	return valStr(stringValueFromRaw(f.funcName))
+}
+
+// ensureLenName returns the backing property pair, building it from the
+// plain fields on first use.
+func (f *baseFuncObject) ensureLenName() *lenNameProps {
+	if f.lenName == nil {
+		f.lenName = &lenNameProps{
+			length: valueProperty{value: intToValue(f.funcLength), configurable: true},
+			name:   valueProperty{value: valStr(stringValueFromRaw(f.funcName)), configurable: true},
+		}
+	}
+	return f.lenName
+}
+
+// lenNameProp returns the backing property for the named virtual property.
+func (f *baseFuncObject) lenNameProp(name unistring.String) *valueProperty {
+	props := f.ensureLenName()
+	if name == "length" {
+		return &props.length
+	}
+	return &props.name
+}
+
+// materialiseLenName installs the named virtual property as a real own
+// property, backed by the cached valueProperty, so that the generic
+// property machinery can operate on it.
+func (f *baseFuncObject) materialiseLenName(name unistring.String) {
+	f.baseObject._put(name, valProp(f.lenNameProp(name)))
+}
+
+func (f *baseFuncObject) getOwnPropStr(name unistring.String) Value {
+	if f.lenNameVirtual(name) {
+		return valProp(f.lenNameProp(name))
+	}
+	return f.baseObject.getOwnPropStr(name)
+}
+
+func (f *baseFuncObject) getStr(name unistring.String, receiver Value) Value {
+	if f.lenNameVirtual(name) {
+		return f.lenNameValue(name)
+	}
+	return f.baseObject.getStr(name, receiver)
+}
+
+func (f *baseFuncObject) hasAndGetStr(name unistring.String, receiver Value) (Value, bool) {
+	if f.lenNameVirtual(name) {
+		return f.lenNameValue(name), true
+	}
+	return f.baseObject.hasAndGetStr(name, receiver)
+}
+
+func (f *baseFuncObject) hasOwnPropertyStr(name unistring.String) bool {
+	if f.lenNameVirtual(name) {
+		return true
+	}
+	return f.baseObject.hasOwnPropertyStr(name)
+}
+
+func (f *baseFuncObject) setOwnStr(name unistring.String, val Value, throw bool) bool {
+	if f.lenNameVirtual(name) {
+		// The virtual properties are non-writable: fail exactly like the
+		// generic path does for the installed property.
+		f.val.runtime.typeErrorResult(throw, "Cannot assign to read only property '%s'", name)
+		return false
+	}
+	ok := f.baseObject.setOwnStr(name, val, throw)
+	if ok && isLenName(name) && f.lenNameStateOf(name) == lenNameGone {
+		// The assignment re-created the property after a deletion.
+		if _, exists := f.baseObject.ownGet(name); exists {
+			f.setLenNameState(name, lenNameRecreated)
+		}
+	}
+	return ok
+}
+
+func (f *baseFuncObject) setForeignStr(name unistring.String, val, receiver Value, throw bool) (bool, bool) {
+	if f.lenNameVirtual(name) {
+		return f.baseObject._setForeignStr(name, valProp(f.lenNameProp(name)), val, receiver, throw)
+	}
+	return f.baseObject.setForeignStr(name, val, receiver, throw)
+}
+
+func (f *baseFuncObject) deleteStr(name unistring.String, throw bool) bool {
+	if !isLenName(name) {
+		return f.baseObject.deleteStr(name, throw)
+	}
+	switch f.lenNameStateOf(name) {
+	case lenNameGone:
+		return true
+	case lenNameVirtual:
+		// Deletion succeeds while the property is configurable. The
+		// backing property may have been made non-configurable in
+		// place (Object.seal) without materialising it.
+		if f.lenName != nil && !f.baseObject.checkDeleteProp(name, f.lenNameProp(name), throw) {
+			return false
+		}
+		f.setLenNameState(name, lenNameGone)
+		return true
+	default: // lenNameOriginal, lenNameRecreated: a real own property
+		if !f.baseObject.deleteStr(name, throw) {
+			return false
+		}
+		f.setLenNameState(name, lenNameGone)
+		return true
+	}
+}
+
+func (f *baseFuncObject) defineOwnPropertyStr(name unistring.String, descr PropertyDescriptor, throw bool) bool {
+	if !isLenName(name) {
+		return f.baseObject.defineOwnPropertyStr(name, descr, throw)
+	}
+	switch f.lenNameStateOf(name) {
+	case lenNameVirtual:
+		f.materialiseLenName(name)
+		f.setLenNameState(name, lenNameOriginal)
+		return f.baseObject.defineOwnPropertyStr(name, descr, throw)
+	case lenNameGone:
+		ok := f.baseObject.defineOwnPropertyStr(name, descr, throw)
+		if ok {
+			f.setLenNameState(name, lenNameRecreated)
+		}
+		return ok
+	default:
+		return f.baseObject.defineOwnPropertyStr(name, descr, throw)
+	}
+}
+
+// lenNameOrderedNames returns the own string property names with the
+// "length" and "name" properties that still count as created at function
+// creation time (virtual or materialised, in that order) first, followed
+// by the remaining stored names in their stored order. A property
+// re-created after a deletion keeps its stored position.
+func (f *baseFuncObject) lenNameOrderedNames(stored []unistring.String) []unistring.String {
+	frontLen := f.lenNameStateOf("length") == lenNameVirtual || f.lenNameStateOf("length") == lenNameOriginal
+	frontName := f.lenNameStateOf("name") == lenNameVirtual || f.lenNameStateOf("name") == lenNameOriginal
+	if !frontLen && !frontName {
+		return stored
+	}
+	names := make([]unistring.String, 0, len(stored)+2)
+	if frontLen {
+		names = append(names, "length")
+	}
+	if frontName {
+		names = append(names, "name")
+	}
+	for _, n := range stored {
+		if n == "length" && frontLen || n == "name" && frontName {
+			continue
+		}
+		names = append(names, n)
+	}
+	return names
+}
+
+func (f *baseFuncObject) stringKeys(all bool, keys []Value) []Value {
+	f.baseObject.ensurePropOrder()
+	names := f.lenNameOrderedNames(f.baseObject.ownNames())
+	if keys == nil {
+		keys = make([]Value, 0, len(names))
+	}
+	for _, k := range names {
+		if !all {
+			if f.lenNameVirtual(k) {
+				continue // the virtual properties are non-enumerable
+			}
+			prop := f.baseObject.ownProp(k)
+			if prop, ok := asProp(prop); ok && !prop.enumerable {
+				continue
+			}
+		}
+		keys = append(keys, valStr(stringValueFromRaw(k)))
+	}
+	return keys
+}
+
+// funcPropIter iterates the own string properties of a function object in
+// lenNameOrderedNames order, serving virtual properties from the cached
+// backing pair. It mirrors objectPropIter, including the copy-on-write
+// marker cleanup on the stored names.
+type funcPropIter struct {
+	f      *baseFuncObject
+	names  []unistring.String
+	stored []unistring.String
+	idx    int
+	nextFn iterNextFunc
+}
+
+func (i *funcPropIter) iter() iterNextFunc {
+	if i.nextFn == nil {
+		i.nextFn = i.next
+	}
+	return i.nextFn
+}
+
+func (i *funcPropIter) next() (propIterItem, iterNextFunc) {
+	for i.idx < len(i.names) {
+		name := i.names[i.idx]
+		i.idx++
+		var prop Value
+		if i.f.lenNameVirtual(name) {
+			prop = valProp(i.f.lenNameProp(name))
+		} else {
+			prop = i.f.baseObject.ownProp(name)
+		}
+		if !isEmptyValue(prop) {
+			return propIterItem{name: valStr(stringValueFromRaw(name)), value: prop}, i.iter()
+		}
+	}
+	clearNamesCopyMarker(i.stored)
+	return propIterItem{}, nil
+}
+
+func (f *baseFuncObject) iterateStringKeys() iterNextFunc {
+	f.baseObject.ensurePropOrder()
+	stored := f.baseObject.ownNamesForIter()
+	return (&funcPropIter{
+		f:      f,
+		names:  f.lenNameOrderedNames(stored),
+		stored: stored,
+	}).iter()
 }
 
 func hasInstance(val *Object, v Value) bool {
