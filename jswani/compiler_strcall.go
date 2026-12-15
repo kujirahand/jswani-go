@@ -1,6 +1,10 @@
 package jswani
 
-import "sync/atomic"
+import (
+	"sync/atomic"
+
+	"github.com/kujirahand/jswani-go/unistring"
+)
 
 // stackStrCall fuses a method call on a local receiver whose method
 // name belongs to the standard String.prototype methods (Issue #150):
@@ -134,6 +138,281 @@ type stackStrCall struct {
 	// one entry also means the pair can never be observed torn, with
 	// one callee's identity paired with another callee's kind.
 	memo atomic.Pointer[strCallMemo]
+	// spec is the method kind this call site is specialised for,
+	// derived at fuse time from the property name (Issue #158). The
+	// specialised body runs only when the callee resolved at run
+	// time has exactly this kind; a swapped standard method (say
+	// charCodeAt replaced by charAt) resolves to a different kind
+	// and the generic fused path runs it instead. strMethodNone
+	// disables the specialisation. Set once at fuse time and never
+	// mutated, so sharing a Program between goroutines is safe.
+	spec strMethodKind
+}
+
+// strSpecNameKinds maps property names to the method kinds that
+// have a specialised body in execSpec (Issue #158). A name absent
+// here keeps the generic fused path.
+var strSpecNameKinds = map[unistring.String]strMethodKind{
+	"charCodeAt": strMethodCharCodeAt,
+	"startsWith": strMethodStartsWith,
+	"endsWith":   strMethodEndsWith,
+	"slice":      strMethodSlice,
+	"substring":  strMethodSubstring,
+	"trim":       strMethodTrim,
+	"trimStart":  strMethodTrimStart,
+	"trimEnd":    strMethodTrimEnd,
+	"trimLeft":   strMethodTrimStart,
+	"trimRight":  strMethodTrimEnd,
+}
+
+// Outcomes of the specialised path in execSpec.
+const (
+	specDone = iota
+	specDeclined // nothing observable happened; run the generic fused path
+	specThrew    // a TDZ throw was started; return without touching anything
+)
+
+// execSpec attempts the specialised body for s.spec. It mirrors the
+// generic fused path's safety discipline exactly: the receiver and
+// every absorbed argument are read in order (a TDZ read starts its
+// throw and aborts, a non-pure read declines), the callee is
+// resolved through the same string IC and must resolve to exactly
+// the specialised kind, and only then does the body run. Declining
+// is always safe because the reads are pure: the generic path
+// re-reads everything itself.
+func (s *stackStrCall) execSpec(vm *vm) int {
+	recv, st := s.recv.read(vm)
+	if st == strReadThrew {
+		return specThrew
+	}
+	if st != strReadOK {
+		return specDeclined
+	}
+	str, isStr := asString(recv)
+	if !isStr {
+		return specDeclined
+	}
+	callee, ok := s.get.loadStrPrim(recv, vm.r)
+	if !ok {
+		return specDeclined
+	}
+	kind, ok := s.methodKind(vm.r, callee)
+	if !ok || kind != s.spec {
+		return specDeclined
+	}
+	var argv [4]Value
+	for i := range s.args {
+		v, st := s.args[i].read(vm)
+		if st == strReadThrew {
+			return specThrew
+		}
+		if st != strReadOK {
+			return specDeclined
+		}
+		argv[i] = v
+	}
+	args := argv[:s.argc]
+	var res Value
+	switch kind {
+	case strMethodCharCodeAt:
+		pos, ok := strPosArg(strMethodArg(args, 0))
+		if !ok {
+			return specDeclined
+		}
+		if pos < 0 || pos >= int64(str.Length()) {
+			res = _NaN
+		} else {
+			res = intToValue(int64(str.CharAt(toIntStrict(pos)) & 0xFFFF))
+		}
+	case strMethodStartsWith, strMethodEndsWith:
+		r, ok := s.specStartsEnds(recv, str, args, kind == strMethodStartsWith)
+		if !ok {
+			return specDeclined
+		}
+		res = r
+	case strMethodSlice, strMethodSubstring:
+		r, ok := specSliceSubstring(str, args, kind == strMethodSubstring)
+		if !ok {
+			return specDeclined
+		}
+		res = r
+	case strMethodTrim, strMethodTrimStart, strMethodTrimEnd:
+		r, ok := specTrim(recv, kind)
+		if !ok {
+			return specDeclined
+		}
+		res = r
+	default:
+		return specDeclined
+	}
+	vm.push(res)
+	vm.pc += s.span
+	if s.numTmp >= 0 {
+		vm.numCapture = 0
+	}
+	return specDone
+}
+
+// specSliceSubstring is the specialised slice/substring body: the
+// same position conversions and clamping as the generic body in
+// callStringMethod, with the argument gates unchanged (positions
+// must be side-effect-free numbers or undefined).
+func specSliceSubstring(str String, args []Value, substring bool) (Value, bool) {
+	l := int64(str.Length())
+	start, ok := strPosArg(strMethodArg(args, 0))
+	if !ok {
+		return Value{}, false
+	}
+	var end int64
+	if arg1 := strMethodArg(args, 1); !isUndefinedValue(arg1) {
+		e, ok := strPosArg(arg1)
+		if !ok {
+			return Value{}, false
+		}
+		end = e
+	} else {
+		end = l
+	}
+	if substring {
+		if start < 0 {
+			start = 0
+		} else if start > l {
+			start = l
+		}
+		if end < 0 {
+			end = 0
+		} else if end > l {
+			end = l
+		}
+		if start > end {
+			start, end = end, start
+		}
+		return valStr(str.Substring(toIntStrict(start), toIntStrict(end))), true
+	}
+	if start < 0 {
+		start += l
+		if start < 0 {
+			start = 0
+		}
+	} else if start > l {
+		start = l
+	}
+	if end < 0 {
+		end += l
+		if end < 0 {
+			end = 0
+		}
+	} else if end > l {
+		end = l
+	}
+	if end > start {
+		return valStr(str.Substring(toIntStrict(start), toIntStrict(end))), true
+	}
+	return valStr(stringEmpty), true
+}
+
+// specTrim is the specialised trim/trimStart/trimEnd body for flat
+// ASCII receivers: the same byte scan as the ASCII path of
+// trimString (the ASCII whitespace bytes are exact there because
+// the remaining WhitespaceChars entries are non-ASCII code points,
+// which a flat ASCII string cannot contain). Any other receiver
+// representation declines to the generic path, which handles
+// Unicode strings and ropes through devirtualizeString.
+func specTrim(recv Value, kind strMethodKind) (Value, bool) {
+	if recv.kind() != kindASCII {
+		return Value{}, false
+	}
+	str := string(asASCIIPayload(recv))
+	if kind != strMethodTrimEnd {
+		i := 0
+		for i < len(str) && isASCIIWhitespace(str[i]) {
+			i++
+		}
+		str = str[i:]
+	}
+	if kind != strMethodTrimStart {
+		j := len(str)
+		for j > 0 && isASCIIWhitespace(str[j-1]) {
+			j--
+		}
+		str = str[:j]
+	}
+	return valStr(strASCII(asciiString(str))), true
+}
+
+// specStartsEnds is the specialised startsWith/endsWith body. The
+// argument gates are the same as in callStringMethod (the search
+// value must already be a string, the position a side-effect-free
+// number or undefined); anything else declines. When both strings
+// are flat ASCII the comparison runs on the raw payloads, which is
+// exact because ASCII bytes are their own code units; otherwise it
+// falls back to the code-unit loop of the generic body.
+func (s *stackStrCall) specStartsEnds(recv Value, str String, args []Value, start bool) (Value, bool) {
+	searchVal := strMethodArg(args, 0)
+	search, ok := asString(searchVal)
+	if !ok {
+		return Value{}, false
+	}
+	l := int64(str.Length())
+	var pos int64
+	posGiven := false
+	if posArg := strMethodArg(args, 1); !isUndefinedValue(posArg) {
+		p, ok := strPosArg(posArg)
+		if !ok {
+			return Value{}, false
+		}
+		pos, posGiven = p, true
+	}
+	if start {
+		startPos := int64(0)
+		if posGiven {
+			startPos = min(max(pos, 0), l)
+		}
+		from := toIntStrict(startPos)
+		if recv.kind() == kindASCII && searchVal.kind() == kindASCII {
+			rp := asASCIIPayload(recv)
+			sp := asASCIIPayload(searchVal)
+			if from+len(sp) > len(rp) {
+				return valueFalse, true
+			}
+			return valBool(string(rp[from:from+len(sp)]) == string(sp)), true
+		}
+		searchLength := search.Length()
+		if int64(searchLength+from) > l {
+			return valueFalse, true
+		}
+		for i := 0; i < searchLength; i++ {
+			if str.CharAt(from+i) != search.CharAt(i) {
+				return valueFalse, true
+			}
+		}
+		return valueTrue, true
+	}
+	endPos := l
+	if posGiven {
+		endPos = min(max(pos, 0), l)
+	}
+	end := toIntStrict(endPos)
+	if recv.kind() == kindASCII && searchVal.kind() == kindASCII {
+		rp := asASCIIPayload(recv)
+		sp := asASCIIPayload(searchVal)
+		from := end - len(sp)
+		if from < 0 {
+			return valueFalse, true
+		}
+		return valBool(string(rp[from:end]) == string(sp)), true
+	}
+	searchLength := search.Length()
+	from := end - searchLength
+	if from < 0 {
+		return valueFalse, true
+	}
+	for i := 0; i < searchLength; i++ {
+		if str.CharAt(from+i) != search.CharAt(i) {
+			return valueFalse, true
+		}
+	}
+	return valueTrue, true
 }
 
 // strCallMemo is an immutable memoised resolution of one callee
@@ -161,6 +440,11 @@ func (s *stackStrCall) methodKind(r *Runtime, callee Value) (strMethodKind, bool
 }
 
 func (s *stackStrCall) exec(vm *vm) {
+	if s.spec != strMethodNone {
+		if st := s.execSpec(vm); st != specDeclined {
+			return
+		}
+	}
 	recv, st := s.recv.read(vm)
 	if st == strReadThrew {
 		return
@@ -319,6 +603,7 @@ func fuseStackStrCallAt(code []instruction, i int) {
 		argc:   len(args),
 		numTmp: numTmp,
 		span:   j - i + 1,
+		spec:   strSpecNameKinds[get.name],
 	}
 }
 

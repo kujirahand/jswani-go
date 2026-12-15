@@ -497,3 +497,9 @@ PR #45・#47・#48 は巻き戻し、PR-0 のカウンタだけを基盤
 - ArrayOps（開発 VM、交互5ラウンド中央値）: 時間 2,034→1,513ms、B/op 274.8→164.7MB、allocs 2,126,409→447,599/op（−79%、go-quickjs インタプリタの493,503を下回った）。go-quickjs インタプリタ（JIT なし）との時間比は、このセッションの負荷条件で約4.0倍→約3.0倍（より静かな別セッションでは基点は約2.5倍）— **勝利ではなく改善**。
 - 根本原因: `_defineOwnProperty` が plain data descriptor 用に `valueProperty` を確保して捨てていた（確保空間の27.6%）— 早期 return を確保より前へ移動。slice/splice の std 高速経路は、`checkStdArrayObj` が species 生成の形状（`length == count, len(values) == 0`）を拒否するため一度も発火していなかった — 宛先チェックを新設して一括コピーで埋める。filter は結果を nil からの append で構築していた（成長コピー152MB）— 事前確保に変更。concat、fill（事前確保配列）、push（直接追加）、flat、join に、チェーンにインデックス付きプロパティがないことを検査するガード（`protoChainNoIdxProps`、templated な組み込みプロトタイプにも対応）付きの密配列高速経路を追加し、indexOf/includes には意味論が正確な数値走査ループを入れた。
 - ミューテーションテストは6件中5件を検出（最初に生き残った2つのガードには固定テストを追加）。生存者（flat のプロトタイプチェーンガード）は密度の前提条件の下では冗長と分析し、防御として残した。記録の全文: `docs/arrayops-156-ja.md`。
+
+### 2026-12-15 — StringOps 第2ラウンド: メソッド特殊化（Issue #158）
+
+- StringOps（開発 VM）: dee45a5 との同一ツリー統制 A/B で 548.6→523.0ms（−4.7%、アロケーション不変）。go-quickjs インタプリタ（JIT なし）との比率は 1.36倍→約1.27倍（523 vs 410ms、交互計測の中央値）— **勝利ではなく改善**。
+- 実装内容: `stackStrCall` にコンパイル時の `spec` フィールドを追加し、charCodeAt、startsWith/endsWith、slice/substring、trim 系について、レシーバとすべての引数を汎用経路と同じ decline／throw 規律で読んだうえで、IC が解決した kind が一致するとき専用ボディを実行する。解決は第1ラウンドの atomic メモを再利用し、新しい共有可変状態は作らない。flat ASCII の startsWith/endsWith はペイロードを直接比較し、trim は flat ASCII レシーバのみを特殊化する。
+- 計測で不採用: indexOf の BMH 走査（ベンチの短い haystack パターンでは勝つが長文で大きく負ける）、charCodeAt の数値式への折り込み（数値キャプチャ機械への深い介入に対して約3%、それでも勝利に届かない）。副次効果: StringLarge −4.4%、その他のベンチはセッション内ドリフトの範囲で不変。ミューテーションテストは5件中4件を検出（生存した kind 一致チェックは、エントリが解決済み kind で再ディスパッチするため正確性の要ではないガードと分析）。記録の全文: `docs/string-ops2-158-ja.md`。
