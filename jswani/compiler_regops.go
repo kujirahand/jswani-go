@@ -580,6 +580,10 @@ func (p *Program) fuseRegOps() {
 	p.fuseLoadStackPair()
 	p.fuseStackConsumers()
 	p.fuseStackStrCalls()
+	// Last: the array store loop matcher consumes the finalised
+	// setElemLocalK and numStackBin forms, and no later pass may
+	// rewrite the instructions inside a matched loop.
+	p.fuseArrayStoreLoops()
 }
 
 func fuseRegAt(code []instruction, i int) int {

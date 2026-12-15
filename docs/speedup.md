@@ -806,3 +806,47 @@ remains faster.
   integer-key branch found by a surviving mutant, was removed
   instead of kept untested). Full record:
   `docs/object-access-160.md`.
+
+### 2026-12-15 — third win: NSieve via array store loop fusion (Issue #162)
+
+- A spike first split out why each of the five remaining numeric
+  benchmarks is ineligible for `numericLoop` (PartialSums: Math
+  calls; SpectralNorm: a user-function call plus element access;
+  NSieve: element stores and a slot-stride update; FannkuchRedux:
+  loop structure; NBody: property access and Math.sqrt), then
+  prototyped the most promising shape under a pre-set 15% bar.
+- New `arrayStoreLoop` instruction: a loop whose body is a single
+  constant element store (`a[i] = <constant>`, with a `regIncDec`
+  ±1 update or a `numStackBin` slot-stride update) is fused at the
+  head test. Entry guards prove the stores uninterceptible (plain
+  extensible dense array, no property cells, no indexed properties
+  on the prototype chain); stores write directly into the backing
+  slice, and the loop hands back to the original instructions —
+  seamlessly, since the writes are already in place — when an
+  index leaves the array's length or an extension write would
+  trip the sparse-migration density rule.
+- NSieve (development VM): controlled same-tree A/B 557 → 179 ms
+  (−68%), allocations unchanged. Head-to-head against the
+  go-quickjs interpreter (no JIT): **172 vs 207 ms (0.83x)** —
+  the third interpreter win, after Mandelbrot and StringLarge,
+  both of which hold in the same series. The other four numeric
+  benchmarks contain no fused shape and are unchanged.
+  Mutation testing killed 6 of 6 mutants (two initially survived
+  through vacuous tests, which were fixed to assert fusion
+  actually engages). Full record:
+  [array-store-loop-162.md](array-store-loop-162.md).
+- Review follow-up: a pre-merge review found a regression shape —
+  a deep prototype chain plus a short overwrite loop made fusion
+  ~12x slower than the generic path, because the entry guard walks
+  the whole chain per entry while the generic overwrite path never
+  walks it. Entry is now gated on an estimated remaining-iteration
+  count (< 32 deopts before the guards). Re-measured: the shape is
+  back on par (43 vs 41 ms), the long-loop gain over the same
+  chain is intact, and NSieve keeps its win (198 vs 556 ms A/B in
+  the re-check series). The agy code review then caught that the
+  gate had silently vacated most of the runtime test coverage
+  (cases ran 3–19 iterations and deopted at the gate): the cases
+  now run ≥ 32 iterations, all 6 mutants were re-verified killed
+  at the final HEAD, and a latent `int(idx)` sign bug, a NaN
+  estimate edge and two defensive matcher checks were fixed or
+  added. Details in the same record.
