@@ -317,6 +317,13 @@ func (r *Runtime) popFromStringStack() {
 	r.toStringStack = r.toStringStack[:len(r.toStringStack)-1]
 }
 
+// maxJoinPreallocLen caps the exact-size grow of the join
+// preallocation pass (Issue #173). The cap fits in an int on both
+// 32-bit and 64-bit platforms, and the pass accumulates towards it
+// with per-step checks, so the total it hands to the builder can
+// never overflow or wrap.
+const maxJoinPreallocLen = 1 << 30
+
 func (r *Runtime) arrayproto_join(call FunctionCall) Value {
 	o := call.This.ToObject(r)
 
@@ -348,6 +355,79 @@ func (r *Runtime) arrayproto_join(call FunctionCall) Value {
 	// the receiver is still the same dense array and the slot is still
 	// a plain, present value, and falls back to [[Get]] otherwise.
 	if arr := r.checkStdArrayObj(o); arr != nil && r.protoChainNoIdxProps(arr) {
+		// Preallocation pass: when every slot the write loop below will
+		// read directly is a plain string (or null/undefined/empty, which
+		// contribute nothing), the exact result length is known up front,
+		// so the builder can be grown once instead of doubling through
+		// the writes. The pass runs no user code and only sizes the
+		// builder: the write loop still revalidates every slot, and any
+		// slot that does not qualify (a property wrapper, a non-string,
+		// or an index past the stored values) skips preallocation.
+		//
+		// The accumulation is overflow-safe. A rope's recorded length is
+		// not trustworthy: repeated doubling wraps it (it can even go
+		// negative) without allocating the bytes, so an element or
+		// separator length that is negative, or that would push the
+		// total past maxJoinPreallocLen, skips preallocation instead of
+		// letting the sum wrap into the accepted range and growing the
+		// builder by gigabytes for a join that is about to fail.
+		preallocLen := 0
+		canPrealloc := true
+		unicodeHint := false
+		for i := 0; i < l; i++ {
+			if i >= len(arr.values) {
+				canPrealloc = false
+				break
+			}
+			element := arr.values[i]
+			if _, isProp := asProp(element); isProp {
+				canPrealloc = false
+				break
+			}
+			if isEmptyValue(element) || isUndefinedValue(element) || isNullValue(element) {
+				continue
+			}
+			s, ok := asString(element)
+			if !ok {
+				canPrealloc = false
+				break
+			}
+			n := s.Length()
+			if n < 0 || n > maxJoinPreallocLen-preallocLen {
+				canPrealloc = false
+				break
+			}
+			preallocLen += n
+			if element.kind() == kindUnicode {
+				unicodeHint = true
+			}
+		}
+		if canPrealloc {
+			total := preallocLen
+			if l > 1 {
+				sepLen := sep.Length()
+				if sepLen < 0 || sepLen > (maxJoinPreallocLen-preallocLen)/(l-1) {
+					canPrealloc = false
+				} else {
+					total += sepLen * (l - 1)
+					if sep.kind() == kindUnicode {
+						unicodeHint = true
+					}
+				}
+			}
+			if canPrealloc {
+				// A unicode element or separator switches the builder
+				// to its unicode side on the first write, discarding
+				// anything grown on the ASCII side, so grow the side
+				// the writes will actually use.
+				if unicodeHint {
+					buf.LikelyUnicode(total)
+				} else {
+					buf.Grow(total)
+				}
+				countJoinPrealloc()
+			}
+		}
 		for i := 0; i < l; i++ {
 			if i > 0 {
 				buf.WriteString(sep)

@@ -61,6 +61,7 @@ func ResetOpCounts() {
 	atomic.StoreUint64(&callDirectCount, 0)
 	atomic.StoreUint64(&splitStreamCount, 0)
 	atomic.StoreUint64(&sortSnapshotCount, 0)
+	atomic.StoreUint64(&joinPreallocCount, 0)
 }
 
 // Call-path counters for Issue #35: how many `new` expressions took the
@@ -91,6 +92,20 @@ var sortSnapshotCount uint64
 
 func countSortSnapshot() {
 	atomic.AddUint64(&sortSnapshotCount, 1)
+}
+
+var joinPreallocCount uint64
+
+func countJoinPrealloc() {
+	atomic.AddUint64(&joinPreallocCount, 1)
+}
+
+// JoinPreallocCount returns how many Array.prototype.join calls on the
+// dense fast path preallocated the result builder to the exact total
+// length (Issue #173). It is a separate function so the CallPathCounts
+// signature stays unchanged.
+func JoinPreallocCount() uint64 {
+	return atomic.LoadUint64(&joinPreallocCount)
 }
 
 // SortSnapshotCount returns how many Array.prototype.sort calls took
