@@ -168,3 +168,17 @@ hand-written sections are the wall, and both remain.
   survived: removing the buffer depth guard. It is defensive —
   `take` detaches the cached buffer, so a nested sort can never
   receive the same buffer — and is kept as defense in depth.
+- Follow-up (pre-merge strict review): two further mutants were
+  found to survive the original test set — removing the `clear`
+  in `putSortEntries` (a stale decorated key could then leak
+  into a later sort's `undefined` ordering, because
+  `takeSortEntries` leaves the key slots of `undefined` values
+  untouched) and reversing the generic write-back loop (the
+  order is observable when the comparator installed a setter
+  that inspects the partially written array). The current code
+  was verified correct for both (including a differential probe
+  against Node), and regression tests were added before merging:
+  `defaultDecoratedBufferReuseUndefinedFirst`,
+  `defaultDecoratedBufferReuseUndefinedMiddle`, and
+  `cmpWriteBackAscendingOrderObservedBySetter` in the semantics
+  test now detect both mutants.

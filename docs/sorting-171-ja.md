@@ -163,3 +163,16 @@ B/op・allocs とも不変（±0.3%）で、全ベンチプログラムの期待
   深さガード除去。これは防御的なもの — `take` がキャッシュを
   切り離すため、ネストしたソートが同じバッファを受け取ること
   は構造上あり得ない — であり、多層防御として残す。
+- フォローアップ（マージ前の厳格事前レビュー）: 当初のテスト
+  セットではさらに2件の変異が生存することが分かった —
+  `putSortEntries` の `clear` 除去（`takeSortEntries` が
+  undefined のキースロットを上書きしないため、前回ソートの
+  装飾キーが後続ソートの undefined の順序へ混入し得る）と、
+  汎用書き戻しループの逆順化（比較関数が仕込んだ setter が
+  部分書き込み状態を観測すると順序が見える）。現行コードは
+  両方とも正しいことを確認済み（Node との差分プローブ含む）
+  で、マージ前に回帰テストを追加した: 意味論テストの
+  `defaultDecoratedBufferReuseUndefinedFirst`、
+  `defaultDecoratedBufferReuseUndefinedMiddle`、
+  `cmpWriteBackAscendingOrderObservedBySetter` が両変異を
+  検出する。

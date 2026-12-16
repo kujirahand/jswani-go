@@ -253,6 +253,47 @@ for (var s = 0; s < sizes.length; s++) {
 out.join(',');`, "true,true,true,true,true,true,true,true"},
 
 		// --- toSorted ---
+		// The decorated-entry buffer is pooled per Runtime and must be
+		// cleared when returned (putSortEntries): takeSortEntries
+		// leaves the key slots of undefined values untouched, so a
+		// stale key from a previous sort in the same Runtime would
+		// otherwise leak into the ordering of undefined, which must
+		// always sort after every defined value.
+		{"defaultDecoratedBufferReuseUndefinedFirst", `
+var a = [9, 1];
+a.sort();
+var b = [undefined, 5];
+b.sort();
+b.map(String).join(',');`, "5,undefined"},
+		{"defaultDecoratedBufferReuseUndefinedMiddle", `
+var a = [30, 10, 20];
+a.sort();
+var b = [7, undefined, 42];
+b.sort();
+b.map(String).join(',') + '|' + b.length;`, "42,7,undefined|3"},
+		// When the comparator changed the array's shape (here: it
+		// turned index 1 into an accessor), the write-back goes
+		// through the generic path and must write the sorted items
+		// back in ascending index order: the setter installed by the
+		// comparator observes index 0 already holding its sorted
+		// value and index 2 still holding its original value.
+		{"cmpWriteBackAscendingOrderObservedBySetter", `
+var a = [30, 10, 20];
+var observed = '';
+var installed = false;
+a.sort(function (x, y) {
+  if (!installed) {
+    installed = true;
+    Object.defineProperty(a, '1', {
+      configurable: true,
+      enumerable: true,
+      set: function (v) { observed = a[0] + '|' + a[2] + '|' + v; }
+    });
+  }
+  return x - y;
+});
+observed;`, "10|20|20"},
+
 		{"toSortedDoesNotMutate", `
 var a = [3, 1, 2];
 var b = a.toSorted(function (x, y) { return x - y; });
