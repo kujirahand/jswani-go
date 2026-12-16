@@ -16,6 +16,14 @@ func countCallDirect() {}
 
 func countNewMicro() {}
 
+func countSplitStream() {}
+
+// SplitStreamCount returns the Issue #168 streaming-split counter;
+// without the jswani_opcount build tag it is always zero.
+func SplitStreamCount() uint64 {
+	return 0
+}
+
 // CallPathCounts returns the Issue #35 call-path counters; without the
 // jswani_opcount build tag they are always zero.
 func CallPathCounts() (newFast, ctxSlim uint64) {

@@ -59,6 +59,7 @@ func ResetOpCounts() {
 	atomic.StoreUint64(&newMicroCount, 0)
 	atomic.StoreUint64(&ctxSlimCount, 0)
 	atomic.StoreUint64(&callDirectCount, 0)
+	atomic.StoreUint64(&splitStreamCount, 0)
 }
 
 // Call-path counters for Issue #35: how many `new` expressions took the
@@ -77,6 +78,20 @@ func countCtxSlim() {
 
 func countNewMicro() {
 	atomic.AddUint64(&newMicroCount, 1)
+}
+
+var splitStreamCount uint64
+
+func countSplitStream() {
+	atomic.AddUint64(&splitStreamCount, 1)
+}
+
+// SplitStreamCount returns how many RegExp.prototype[Symbol.split]
+// calls built their fields on the streaming match-pair path
+// (Issue #168). It is a separate function so the CallPathCounts
+// signature stays unchanged.
+func SplitStreamCount() uint64 {
+	return atomic.LoadUint64(&splitStreamCount)
 }
 
 func countCallDirect() {

@@ -538,8 +538,18 @@ func TestRegexpConsecutiveMatchCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if regex.self.(*regexpObject).pattern.regexp2Wrapper.cache != nil {
-		t.Fatal("Cache is not nil (non-unicode)")
+	// Issue #168: the non-unicode path caches the target's UTF-16
+	// conversion whether or not the last exec matched (the
+	// conversion is a pure function of the target, and the next
+	// call on a different string recycles the buffer). The final
+	// exec in the script failed on ' test5test6', so the cache
+	// must hold that string's conversion.
+	cache := regex.self.(*regexpObject).pattern.regexp2Wrapper.cache
+	if cache == nil {
+		t.Fatal("Cache is nil (non-unicode)")
+	}
+	if !cache.target.SameAs(valStr(strASCII(asciiString(" test5test6")))) || len(cache.runes) != len(" test5test6") || cache.posMap != nil {
+		t.Fatal("Cache does not hold the last target's conversion (non-unicode)")
 	}
 
 	regex, err = f(true)

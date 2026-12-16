@@ -918,3 +918,42 @@ remains faster.
   TestNewMicroPathSelection; all three guard mutations are
   detected. Full record:
   [binary-trees-166.md](binary-trees-166.md).
+
+### 2026-12-16 — StringRegexp: regexp path waste (Issue #168)
+
+- Profiling split the gap into path waste and engine wall. The
+  waste: the match-pair collector's first chunk was 256 ints
+  regardless of match count (its `add` alone was 31% of the
+  benchmark's allocated bytes); the single-match path converted
+  the target to UTF-16 into a fresh buffer on every call and
+  cleared its cache on every non-match; split materialised full
+  capture results even for group-less patterns. The wall: the
+  regexp2 engine's scan cost (~37% of the match section's CPU),
+  replace's callback call cost, and per-literal RegExp
+  construction.
+- Fixes: the collector starts at 32 ints and doubles as before;
+  `findSubmatchIndexUTF16` recycles the detached cache entry's
+  rune buffer via a new `fillRunes` helper and caches the
+  conversion whether or not the call matched (readers guard on
+  `target.SameAs`); split streams match ranges through
+  `forEachMatchPair` into a `splitFieldBuilder` for group-less
+  patterns, running the scan to completion past the limit so
+  the legacy RegExp properties still reflect the last match of
+  the whole scan. A wrapper scratch field and a
+  collect-then-convert split were measured and rejected (the
+  first regressed search — the wrapper is cloned per literal
+  evaluation; the second cost more than the collected path).
+- Measured (alternating-rounds A/B, 7 rounds, medians): the
+  whole benchmark 0.930x, sections test 0.780 / match 0.786 /
+  exec 0.836 / search 0.877 / split 0.904, replace 1.020
+  (untouched). Deterministic totals: B/op 677.9 → 394.8 MB
+  (−41.8%), allocs −10.5%. Same-session 1x ratio to the
+  go-quickjs interpreter moved ~3.2x → ~2.3x — an improvement,
+  not a win; the remaining gap is the engine wall above.
+  Semantics are pinned by
+  jswani/tests/regexp_fastpath_semantics_test.go (written
+  before optimising) and the streaming path's activation by an
+  opcount test; five guard mutations are detected and one is
+  equivalent by construction (the split `mstart == 0` skip is
+  subsumed by `mstart == lastIndex`). Full record:
+  [string-regexp-168.md](string-regexp-168.md).
