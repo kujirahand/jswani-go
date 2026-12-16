@@ -891,3 +891,30 @@ remains faster.
   the flipped mutant; only the `op == '+'` survivor stands, as
   a redundant pair. Full record:
   [array-store-stride-164.md](array-store-stride-164.md).
+
+### 2026-12-16 — BinaryTrees: micro context for constructions (Issue #166)
+
+- Profiling found no single dominant waste: allocations are already
+  minimal (exactly one 112-byte co-allocated object per tree node),
+  the add-store IC hits at ~8–15 ns, and the cost is the wall
+  combination of recursive call unit cost, GC pressure proportional
+  to 112 B × 1.35M short-lived objects, and diffuse dispatch
+  (~31 instructions per node; construction ~386 ns/node, traversal
+  ~177 ns/visit in variant experiments).
+- One asymmetry was left: `_newCall` entered constructors through
+  pushCtxSlim while ordinary direct calls already used pushCtxMicro
+  under the same conditions. `_newCall` now takes the micro context
+  when the constructor is noNumSlots and `canPushCtxMicro` holds,
+  with a `NewMicroCount` opcount counter so tests can assert the
+  path is exercised (~1.35M constructions in BinaryTrees).
+- Measured effect: construction-only variant medians 131.8 → 129.5 ms
+  (−1.7% on the construction component, ~−1% of the whole bench);
+  the full-benchmark A/B is inside this shared VM's noise (single
+  runs of one binary range 762–1080 ms), so no larger number is
+  claimed. Allocs and B/op are identical. A prototype-resolution
+  shortcut for `_newCall` was measured and dropped (no gain over
+  the micro change). Semantics are pinned by
+  jswani/tests/new_microctx_test.go and the path selection by
+  TestNewMicroPathSelection; all three guard mutations are
+  detected. Full record:
+  [binary-trees-166.md](binary-trees-166.md).

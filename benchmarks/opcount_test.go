@@ -44,27 +44,32 @@ func TestOpCounts(t *testing.T) {
 		// call-heavy programs (the Issue #34 lesson).
 		newFast, ctxSlim := jswani.CallPathCounts()
 		callDirect := jswani.CallDirectCount()
+		newMicro := jswani.NewMicroCount()
 		fmt.Fprintf(&tsv, "%s\t%s\t%d\n", file, "callpath.newFast", newFast)
 		fmt.Fprintf(&tsv, "%s\t%s\t%d\n", file, "callpath.ctxSlim", ctxSlim)
 		fmt.Fprintf(&tsv, "%s\t%s\t%d\n", file, "callpath.callDirect", callDirect)
+		fmt.Fprintf(&tsv, "%s\t%s\t%d\n", file, "callpath.newMicro", newMicro)
 		switch file {
 		case "binary-trees.js":
 			// 135,854 `new` expressions, all on plain constructors.
 			if newFast < 100000 {
 				t.Errorf("%s: newFast = %d, want >= 100000", file, newFast)
 			}
-			if ctxSlim < 100000 {
-				t.Errorf("%s: ctxSlim = %d, want >= 100000", file, ctxSlim)
+			// Constructions enter through pushCtxMicro (the
+			// callDirect conditions hold at every `new` site here),
+			// so the micro counter, not ctxSlim, tracks them.
+			if newMicro < 100000 {
+				t.Errorf("%s: newMicro = %d, want >= 100000", file, newMicro)
 			}
 			// Issue #78: bottomUpTree/itemCheck recurse 271,708 times.
 			if callDirect < 270000 {
 				t.Errorf("%s: callDirect = %d, want >= 270000", file, callDirect)
 			}
 		case "recursive.js":
-			// 385,894 plain-function calls, all slot-free.
-			if ctxSlim < 300000 {
-				t.Errorf("%s: ctxSlim = %d, want >= 300000", file, ctxSlim)
-			}
+			// 385,894 plain-function calls, all slot-free. They
+			// enter through callDirect/pushCtxMicro, so ctxSlim no
+			// longer tracks them (it reads 0); callDirect below is
+			// the counter that proves the fast path is exercised.
 			// Issue #78: nearly all calls take the direct-enter path
 			// and the stashless enter is no longer dispatched.
 			if callDirect < 385000 {
@@ -127,5 +132,87 @@ func TestOpCounts(t *testing.T) {
 		if err := os.WriteFile(out, []byte(tsv.String()), 0o644); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// TestNewMicroPathSelection pins the _newCall micro-context path
+// selection (Issue #166): the counter must advance exactly for
+// constructions of noNumSlots constructors made with no live try
+// frame of the calling activation, and must not advance when the
+// caller holds a try frame or the constructor uses numeric slots.
+// This detects removal of either guard condition directly. (The
+// semantics tests in jswani/tests also catch both removals, through
+// the corrupted caller slot state a wrong restore leaves behind;
+// the counter assertion is the deterministic, direct route.)
+func TestNewMicroPathSelection(t *testing.T) {
+	run := func(src string) uint64 {
+		t.Helper()
+		jswani.ResetOpCounts()
+		vm := newRuntime(t)
+		if _, err := vm.RunString(src); err != nil {
+			t.Fatalf("run %q: %v", src, err)
+		}
+		return jswani.NewMicroCount()
+	}
+
+	// Plain constructor, no try frame anywhere: every construction
+	// takes the micro path.
+	if got := run(`(function () {
+		function C(x) { this.x = x; }
+		for (var i = 0; i < 30; i++) { new C(i); }
+	})()`); got != 30 {
+		t.Errorf("plain constructions: newMicro = %d, want 30", got)
+	}
+
+	// Caller inside a try block: the guard must refuse the micro
+	// path for every construction, throwing or not.
+	if got := run(`(function () {
+		function C(x) { this.x = x; if (x === 2) { throw new Error("t"); } }
+		var n = 0;
+		for (var i = 0; i < 5; i++) {
+			try { new C(i); n++; } catch (e) { n += 10; }
+		}
+		return n;
+	})()`); got != 0 {
+		t.Errorf("constructions under a live try frame: newMicro = %d, want 0", got)
+	}
+
+	// The caller's own try frame is what the guard inspects: when
+	// the construction happens in an intermediate function without
+	// a try of its own, the micro path is taken even though an
+	// outer activation holds a try frame (its callStackLen points
+	// at the intermediate function's frame, not the new one).
+	if got := run(`(function () {
+		function C(x) { this.x = x; }
+		function mid(x) { return new C(x); }
+		function top(x) {
+			try { return mid(x); } catch (e) { return null; }
+		}
+		top(1); top(2);
+	})()`); got != 2 {
+		t.Errorf("constructions via a try-free intermediary: newMicro = %d, want 2", got)
+	}
+
+	// Constructions inside a catch or finally block must not take
+	// the micro path either: the block's try frame is still live.
+	if got := run(`(function () {
+		function C(x) { this.x = x; }
+		try { throw new Error("x"); } catch (e) { new C(1); }
+		try { new C(2); } finally { new C(3); }
+	})()`); got != 0 {
+		t.Errorf("constructions inside catch/finally: newMicro = %d, want 0", got)
+	}
+
+	// A constructor that uses numeric slots must never take the
+	// micro path.
+	if got := run(`(function () {
+		function N(x) {
+			var a = 0;
+			for (var i = 0; i < x; i++) { a += i * 1.5; }
+			this.a = a;
+		}
+		for (var i = 0; i < 10; i++) { new N(4); }
+	})()`); got != 0 {
+		t.Errorf("numeric-slot constructions: newMicro = %d, want 0", got)
 	}
 }
