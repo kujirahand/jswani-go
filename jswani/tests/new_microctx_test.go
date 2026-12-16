@@ -76,13 +76,17 @@ func TestNewMicroCtxCtorThrowsToCallerCatch(t *testing.T) {
 
 func TestNewMicroCtxThrowThroughConstruction(t *testing.T) {
 	// A throw from a helper called by the constructor crosses the
-	// construction frame (entered without a live caller try frame)
-	// and is caught outside; state afterwards is exact.
+	// construction frame and is caught outside; state afterwards is
+	// exact. The construction goes through mid, which has no try
+	// frame of its own, so the construction frame itself is entered
+	// through the micro path (under top's try alone it would be
+	// refused, as the path-selection test pins).
 	runTPKScript(t, `(function () {
 		function fail(x) { throw new Error("f" + x); }
 		function M(x) { this.a = x; this.b = fail(x); }
+		function mid(x) { return new M(x); }
 		function top(x) {
-			try { new M(x); return "no"; }
+			try { mid(x); return "no"; }
 			catch (e) { return e.message; }
 		}
 		var s = 0;
@@ -123,8 +127,28 @@ func TestNewMicroCtxNewTarget(t *testing.T) {
 		Object.setPrototypeOf(Sub, T);
 		var a = new T();
 		var b = Reflect.construct(T, [], Sub);
-		return [a.nt, b instanceof Sub, b instanceof T].join(",");
-	})()`, "true,true,false")
+		// An outer constructor's new.target must still be its own
+		// after a nested construction completes.
+		function Inner() { this.nt = new.target === Inner; }
+		function Outer() {
+			var i = new Inner();
+			this.ok = i.nt && (new.target === Outer);
+		}
+		var o = new Outer();
+		return [a.nt, b instanceof Sub, b instanceof T, o.ok].join(",");
+	})()`, "true,true,false,true")
+}
+
+func TestNewMicroCtxDefaultParamsCtor(t *testing.T) {
+	// A constructor with default parameters (some closing over the
+	// parameters) enters through the plain enter instruction rather
+	// than a directEnter fast path; construction results are exact.
+	runTPKScript(t, `(function () {
+		function F1(a = 1, b = () => a, c = b() + 10) { this.a = a; this.c = c; }
+		var x = new F1(5);
+		var y = new F1();
+		return [x.a, x.c, y.a, y.c].join(",");
+	})()`, "5,15,1,11")
 }
 
 func TestNewMicroCtxNumSlotsCtor(t *testing.T) {
@@ -150,8 +174,10 @@ func TestNewMicroCtxNumSlotsCtor(t *testing.T) {
 
 func TestNewMicroCtxPrototypeVariations(t *testing.T) {
 	// Prototype resolution is unchanged: reassignment between
-	// constructions, a primitive prototype value and an accessor
-	// prototype all behave as on the generic path.
+	// constructions and non-object prototype values behave as on
+	// the generic path. (A plain function's "prototype" is a
+	// non-configurable data property, so it cannot be turned into
+	// an accessor at all.)
 	runTPKScript(t, `(function () {
 		function F() {}
 		var p1 = {tag: "p1"}, p2 = {tag: "p2"};

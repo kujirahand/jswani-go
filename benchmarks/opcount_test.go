@@ -140,9 +140,10 @@ func TestOpCounts(t *testing.T) {
 // constructions of noNumSlots constructors made with no live try
 // frame of the calling activation, and must not advance when the
 // caller holds a try frame or the constructor uses numeric slots.
-// This detects removal of either guard condition, which the pure
-// semantics tests cannot observe (a wrongly restored fused state is
-// only visible through the caller's slot state).
+// This detects removal of either guard condition directly. (The
+// semantics tests in jswani/tests also catch both removals, through
+// the corrupted caller slot state a wrong restore leaves behind;
+// the counter assertion is the deterministic, direct route.)
 func TestNewMicroPathSelection(t *testing.T) {
 	run := func(src string) uint64 {
 		t.Helper()
@@ -174,6 +175,32 @@ func TestNewMicroPathSelection(t *testing.T) {
 		return n;
 	})()`); got != 0 {
 		t.Errorf("constructions under a live try frame: newMicro = %d, want 0", got)
+	}
+
+	// The caller's own try frame is what the guard inspects: when
+	// the construction happens in an intermediate function without
+	// a try of its own, the micro path is taken even though an
+	// outer activation holds a try frame (its callStackLen points
+	// at the intermediate function's frame, not the new one).
+	if got := run(`(function () {
+		function C(x) { this.x = x; }
+		function mid(x) { return new C(x); }
+		function top(x) {
+			try { return mid(x); } catch (e) { return null; }
+		}
+		top(1); top(2);
+	})()`); got != 2 {
+		t.Errorf("constructions via a try-free intermediary: newMicro = %d, want 2", got)
+	}
+
+	// Constructions inside a catch or finally block must not take
+	// the micro path either: the block's try frame is still live.
+	if got := run(`(function () {
+		function C(x) { this.x = x; }
+		try { throw new Error("x"); } catch (e) { new C(1); }
+		try { new C(2); } finally { new C(3); }
+	})()`); got != 0 {
+		t.Errorf("constructions inside catch/finally: newMicro = %d, want 0", got)
 	}
 
 	// A constructor that uses numeric slots must never take the

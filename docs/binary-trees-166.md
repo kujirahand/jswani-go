@@ -108,11 +108,20 @@ it is the same trap as Issue #165):
 - Disabling the micro branch entirely: detected by the same test
   (0, want 30) and by the binary-trees opcount assertion.
 
-The pure semantics tests do not detect the first two mutations: a
-wrongly restored fused state is only observable when the catching
-activation itself uses numeric slots across the construction, so the
-counter-based path-selection assertion is the detection route. All
-mutations were reverted from backup copies.
+Both guard removals are also detected by the semantics tests,
+because the catching callers in them do use numeric slots across the
+construction: removing the try-frame guard makes
+`TestNewMicroCtxCtorThrowsToCallerCatch` produce `NaN` instead of
+30 (and loses the sum in the throw-through case), and removing the
+`noNumSlots` condition makes `TestNewMicroCtxNumSlotsCtor` produce
+34 instead of 40. An earlier draft of this section claimed the
+semantics tests could not detect them; that was wrong (the first
+mutation attempts had hit the identical condition in `callDirect`,
+see above) and was corrected after the strict review re-analysed
+the slot allocation and the mutations were re-run against the
+`_newCall` block itself. The counter-based path-selection assertion
+remains the direct, deterministic detection route. All mutations
+were reverted from backup copies.
 
 ## Validation
 
