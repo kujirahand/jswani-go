@@ -1,8 +1,18 @@
 package tests
 
 import (
+	"fmt"
+	"math/bits"
 	"testing"
 )
+
+// ropeOverflowDoublings returns the number of self-concatenations the
+// prelude below performs. It is derived from the word size so that the
+// constructed ropes sit just below the int overflow boundary on both
+// 32-bit and 64-bit platforms.
+func ropeOverflowDoublings() int {
+	return bits.UintSize - 3
+}
 
 // TestStringRopeLengthOverflow pins the behaviour of string concatenation
 // when the combined length of a rope (concatString) would exceed the
@@ -13,13 +23,16 @@ import (
 // RangeError ("Invalid string length").
 //
 // The prelude builds, without allocating the content:
-//   - cur: a rope of length 2^62
-//   - R:   a rope of length 2^63 - 2 (the largest length reachable here)
-const ropeOverflowPrelude = `
+//   - cur: a rope of length 2^(W-2)
+//   - R:   a rope of length 2^W - 2 (the largest length reachable here)
+//
+// W is the word size (bits.UintSize). On 64-bit platforms these lengths
+// are 2^62 and 2^63 - 2; on 32-bit platforms 2^30 and 2^31 - 2.
+var ropeOverflowPrelude = fmt.Sprintf(`
 var cur = "ab";
 var R = "ab";
-for (var i = 0; i < 61; i++) { cur += cur; R += cur; }
-`
+for (var i = 0; i < %d; i++) { cur += cur; R += cur; }
+`, ropeOverflowDoublings())
 
 func TestStringRopeLengthOverflow(t *testing.T) {
 	tests := []struct{ name, src, want string }{
@@ -28,7 +41,7 @@ func TestStringRopeLengthOverflow(t *testing.T) {
 [R.length > 0, cur.length > 0, !!R, (R + "x").length > 0, ("x" + R).length > 0].join(",");`,
 			"true,true,true,true,true"},
 		// asciiString.Concat with a rope operand used to record
-		// length 2 + (2^63 - 2), wrapping to math.MinInt.
+		// length 2 + (2^W - 2), wrapping to math.MinInt.
 		{"asciiReceiverOverflow", ropeOverflowPrelude + `
 try { "xy" + R; "no-throw"; } catch (e) { e.name + ": " + e.message; }`,
 			"RangeError: Invalid string length"},
@@ -36,8 +49,8 @@ try { "xy" + R; "no-throw"; } catch (e) { e.name + ": " + e.message; }`,
 		{"unicodeReceiverOverflow", ropeOverflowPrelude + `
 try { "éy" + R; "no-throw"; } catch (e) { e.name + ": " + e.message; }`,
 			"RangeError: Invalid string length"},
-		// concatString.Concat: 2^62 + 2^62 wraps to math.MinInt. The
-		// wrapped total used to take the flatten path (totalLen <=
+		// concatString.Concat: 2^(W-2) + 2^(W-2) wraps to math.MinInt.
+		// The wrapped total used to take the flatten path (totalLen <=
 		// concatThreshold) and attempt to materialise the string.
 		{"ropeReceiverOverflow", ropeOverflowPrelude + `
 try { cur + cur; "no-throw"; } catch (e) { e.name + ": " + e.message; }`,
