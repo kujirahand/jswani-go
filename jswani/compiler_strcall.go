@@ -644,7 +644,7 @@ func (c *concatChain3) exec(vm *vm) {
 	}
 	xs, ys, zs := asASCIIPayload(x), asASCIIPayload(y), asASCIIPayload(z)
 	total := len(xs) + len(ys) + len(zs)
-	if total < 0 || total >= 1<<31 {
+	if total < 0 || uint64(total) >= uint64(1)<<31 {
 		c.orig.exec(vm)
 		return
 	}
