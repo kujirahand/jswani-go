@@ -112,3 +112,37 @@ error was overwritten; `compileRegexp` now returns there, with a
 regression test. Remaining leniency (quantified assertions such as
 `\b{2}`, class-escape ranges such as `[a-\d]`) is currently caught by
 regexp2 itself and left as-is.
+
+## Batch 3: basic RegExp `v` flag support
+
+The 12 CharacterClassEscapes tests were skipped not for their class
+escape semantics but because the engine rejected the `v` flag itself.
+This batch adds basic `v` (unicodeSets) support: the flag parses
+(duplicates and the `u`+`v` combination are errors), matching uses the
+unicode code path (a new `regexpPattern.unicodeMode()` covers the
+match entry points, and the two places that derived fullUnicode from
+the flags string now accept `v` too), and the flag surface is correct
+(`flags` emits `v`, `unicodeSets` getter added, `unicode` stays false,
+`toString` includes `v`). The v-mode class set operations (`&&`, `--`,
+nested classes, `\q`, properties of strings) are NOT implemented;
+patterns using them still fail in regexp2, and the `regexp-v-flag`
+feature blacklist (about 187 tests) stays in place.
+
+With this, the 12 CharacterClassEscapes tests pass and are unskipped.
+
+- Regression tests: `jswani/tests/regexp_v_flag_test.go`.
+- Mutation testing: 2 mutants (unicodeMode ignoring unicodeSets,
+  allowing the `u`+`v` combination) were both detected; the first one
+  initially survived, which led to an added astral-dot test.
+
+Review notes (strict review, Claude Opus): two generic paths
+(matchAll iterator and Symbol.replace) still derived fullUnicode from
+a flags-string check for `u` only; both now accept `v` as well, with a
+regression test using a custom `exec` on an astral string. The review
+also pointed out that `v` patterns skipped validation entirely, so
+`[a&&b]` silently matched with the legacy meaning; the validator now
+runs for `v` too, and the unimplemented set syntax (nested classes,
+`&&`, `--`, and the syntax characters `v` reserves inside classes) is
+rejected with a SyntaxError instead. Benchmark check: interleaved A/B
+runs of StringRegexp and StringOps against main showed no slowdown
+(allocations identical; medians within the noise of a busy machine).

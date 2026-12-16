@@ -63,8 +63,13 @@ type regexpPattern struct {
 
 	global, ignoreCase, multiline, dotAll, sticky, unicode bool
 
+	unicodeSets bool
+
 	regexp2Wrapper *regexp2Wrapper
 }
+
+// unicodeMode reports whether code-point (u or v flag) semantics apply.
+func (p *regexpPattern) unicodeMode() bool { return p.unicode || p.unicodeSets }
 
 type regexpResult struct {
 	indexes []int
@@ -94,11 +99,11 @@ func compileRegexp2(src string, multiline, dotAll, ignoreCase, unicode bool) (*r
 }
 
 func (p *regexpPattern) findSubmatchIndex(s String, start int) regexpResult {
-	return p.regexp2Wrapper.findSubmatchIndex(s, start, p.unicode, true)
+	return p.regexp2Wrapper.findSubmatchIndex(s, start, p.unicodeMode(), true)
 }
 
 func (p *regexpPattern) findAllSubmatchIndex(s String, start int, limit int, sticky bool) []regexpResult {
-	return p.regexp2Wrapper.findAllSubmatchIndex(s, start, limit, sticky, p.unicode)
+	return p.regexp2Wrapper.findAllSubmatchIndex(s, start, limit, sticky, p.unicodeMode())
 }
 
 // findAllMatchPairs is findAllSubmatchIndex reduced to the whole-match
@@ -108,7 +113,7 @@ func (p *regexpPattern) findAllSubmatchIndex(s String, start int, limit int, sti
 // regexpResult per match. ok is false when a match reports capture
 // groups; the caller must then use findAllSubmatchIndex instead.
 func (p *regexpPattern) findAllMatchPairs(s String, start int, sticky bool) (pairs []int, ok bool) {
-	return p.regexp2Wrapper.findAllMatchPairs(s, start, sticky, p.unicode)
+	return p.regexp2Wrapper.findAllMatchPairs(s, start, sticky, p.unicodeMode())
 }
 
 func (r *regexp2Wrapper) findAllMatchPairs(s String, start int, sticky, fullUnicode bool) ([]int, bool) {
@@ -126,7 +131,7 @@ func (r *regexp2Wrapper) findAllMatchPairs(s String, start int, sticky, fullUnic
 // false only when a match reports capture groups, exactly like
 // findAllMatchPairs.
 func (p *regexpPattern) forEachMatchPair(s String, start int, sticky bool, fn func(mstart, mend int) bool) bool {
-	return p.regexp2Wrapper.forEachMatchPair(s, start, sticky, p.unicode, fn)
+	return p.regexp2Wrapper.forEachMatchPair(s, start, sticky, p.unicodeMode(), fn)
 }
 
 func (r *regexp2Wrapper) forEachMatchPair(s String, start int, sticky, fullUnicode bool, fn func(mstart, mend int) bool) bool {
@@ -273,6 +278,8 @@ func (p *regexpPattern) clone() *regexpPattern {
 		dotAll:     p.dotAll,
 		sticky:     p.sticky,
 		unicode:    p.unicode,
+
+		unicodeSets: p.unicodeSets,
 	}
 	if p.regexp2Wrapper != nil {
 		p.regexp2Wrapper.cloneInto(&a.w)

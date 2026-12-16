@@ -109,6 +109,15 @@ func regexpGroupInfo(p []rune) (int, map[string]bool) {
 // unicode-mode grammar restrictions. It returns a descriptive error
 // for invalid patterns, nil for valid ones.
 func validateUnicodeRegexp(pattern string) error {
+	return validateUnicodeRegexpMode(pattern, false)
+}
+
+// validateUnicodeRegexpMode is validateUnicodeRegexp with an extra
+// unicodeSets mode: the v-mode class set operations are not implemented
+// yet, so their syntax (nested classes, &&, --) and the syntax
+// characters that v mode reserves inside classes are rejected instead
+// of being silently given the legacy meaning.
+func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 	p := []rune(pattern)
 	n := len(p)
 	groupCount, names := regexpGroupInfo(p)
@@ -247,6 +256,21 @@ func validateUnicodeRegexp(pattern string) error {
 				inClass = false
 				quantifiable = true
 				afterQuantifier = false
+			} else if unicodeSets {
+				switch c {
+				case '[':
+					return fmt.Errorf("nested character classes are not supported")
+				case '(', ')', '{', '}', '/':
+					return fmt.Errorf("unescaped syntax character in class set")
+				case '&':
+					if at(i+1) == '&' {
+						return fmt.Errorf("class intersection is not supported")
+					}
+				case '-':
+					if at(i+1) == '-' {
+						return fmt.Errorf("class subtraction is not supported")
+					}
+				}
 			}
 			continue
 		}
