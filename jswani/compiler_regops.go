@@ -578,6 +578,7 @@ func (p *Program) fuseRegOps() {
 	p.fuseNumericLoops()
 	p.fuseSetElemLocalK()
 	p.fuseLoadStackPair()
+	p.fuseElemCopy()
 	p.fuseStackConsumers()
 	p.fuseStackStrCalls()
 	// Last: the array store loop matcher consumes the finalised
