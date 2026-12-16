@@ -13,14 +13,26 @@ In particular, we focus on the following areas:
 
 ## Performance compared with goja
 
-On an Apple M4 running Go 1.27.3, jswani ran [19 benchmarks](benchmarks/README.md) **about 2.14× as fast as goja** in both runs. For each run, we summed the time per operation (ms/op) across the suite for each engine and divided goja’s total by jswani’s.
+In the latest measurements of the [19 benchmarks](benchmarks/README.md), **jswani is 2.64× faster than goja on geomean** across the suite. The standout result is **Mandelbrot, at 20.67× faster than goja**.
 
-| Run | jswani total | goja total | Speedup |
-|---|---:|---:|---:|
-| 1 | 6,746.70 ms | 14,469.00 ms | 2.1446× |
-| 2 | 6,717.20 ms | 14,383.96 ms | 2.1414× |
+| Metric | vs goja |
+|---|---:|
+| Geomean (19 benchmarks) | **2.64× faster** |
+| Mandelbrot | **20.67× faster** |
 
 Results vary by workload and environment. See [how to reproduce the measurements and which optimizations contributed](docs/stack-fuse.md).
+
+## Highlights of v0.0.4
+
+The fourth release, [v0.0.4](https://github.com/kujirahand/jswani-go/releases/tag/v0.0.4), continues the performance work and adds catchable interrupts:
+
+- **2.64× faster than goja on geomean** across the 19 benchmarks, with **Mandelbrot at 20.67× faster than goja** (see the comparison section above)
+- **Catchable, staged interrupts** — a new `InterruptCatchable` path (PR #170, for asagao-browser #814) lets a timed-out script be caught in JavaScript first (soft), escalates through a `finally`-propagating interruption (hard), and only then aborts fatally, so frameworks such as React can restore their internal state instead of being left broken
+- **Numeric loop fusion extended** — `arrayStoreLoop` fuses constant array-store loops (#162, PR #163; NSieve −68%) and its numeric-slot stride form (#164, PR #165)
+- **Large allocation cuts** — ObjectAccess allocs −91.9% (#160, PR #161), ArrayOps allocs −78.9% and time −25.6% (#156, PR #157), Map/Set allocs −59.3% (#152, PR #153), StringRegexp bytes allocated −41.8% (#168, PR #169)
+- **Faster core paths** — JSON time −27% (#154, PR #155), StringOps −33% plus specialised string-method bodies (#150/#158, PRs #151/#159), Closure and constructor entry improvements (#147/#166, PRs #148/#149/#167), and a snapshot fast path for `Array.prototype.sort` on dense arrays (#171, PR #172)
+
+See the [release notes](https://github.com/kujirahand/jswani-go/releases/tag/v0.0.4) for the full list of changes since v0.0.3.
 
 ## Highlights of v0.0.3
 
