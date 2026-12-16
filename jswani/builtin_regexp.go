@@ -1047,6 +1047,54 @@ func advanceStringIndex64(s String, pos int64, unicode bool) int64 {
 	return next + 1
 }
 
+// splitFieldBuilder accumulates the fields of a split while the
+// match ranges stream past (see regexpproto_stdSplitter). Its
+// per-match step mirrors the field construction of the collected
+// path in regexpproto_stdSplitter exactly, including the
+// empty-match handling; the only difference is that reaching the
+// limit records limitReached instead of leaving the loop, because
+// the scan must run to completion for the legacy RegExp
+// properties.
+type splitFieldBuilder struct {
+	s            String
+	targetLength int
+	limit        int
+
+	valueArray   []Value
+	lastIndex    int
+	found        int
+	limitReached bool
+	count        int
+	lastStart    int
+	lastEnd      int
+}
+
+func (b *splitFieldBuilder) add(mstart, mend int) bool {
+	b.count++
+	b.lastStart, b.lastEnd = mstart, mend
+	if b.limitReached {
+		return true
+	}
+	if mstart == mend {
+		// FIXME Ugh, this is a hack (mirrors the collected path)
+		if mstart == 0 || mstart == b.targetLength || mstart == b.lastIndex {
+			return true
+		}
+	}
+	if b.lastIndex != mstart {
+		b.valueArray = append(b.valueArray, valStr(b.s.Substring(b.lastIndex, mstart)))
+		b.found++
+	} else if b.lastIndex != -1 {
+		b.valueArray = append(b.valueArray, valStr(stringEmpty))
+		b.found++
+	}
+	b.lastIndex = mend
+	if b.found == b.limit {
+		b.limitReached = true
+	}
+	return true
+}
+
 func (r *Runtime) regexpproto_stdSplitter(call FunctionCall) Value {
 	rxObj := r.toObject(call.This)
 	s := call.Argument(0).toString()
@@ -1080,6 +1128,39 @@ func (r *Runtime) regexpproto_stdSplitter(call FunctionCall) Value {
 	}
 
 	targetLength := s.Length()
+
+	// Issue #168: a pattern without capture groups only needs the
+	// match ranges to build the fields, so stream them through
+	// forEachMatchPair instead of materialising capture results.
+	// The scan runs to completion even after the limit is reached,
+	// because the legacy RegExp properties reflect the last match
+	// of the whole scan, exactly as on the collected path below.
+	// A pattern with capture groups makes the scan report failure
+	// before the callback observes a single match, and the
+	// collected path is taken instead; the fields are local to
+	// this call, so abandoning the streamed attempt is invisible.
+	b := &splitFieldBuilder{s: s, targetLength: targetLength, limit: limit}
+	if pattern.forEachMatchPair(s, 0, false, b.add) {
+		countSplitStream()
+		if b.count > 0 {
+			r.updateRegExpLegacyProps(s, regexpResult{indexes: []int{b.lastStart, b.lastEnd}})
+		}
+		if targetLength == 0 {
+			if b.count == 0 {
+				return valObj(r.newArrayValues([]Value{valStr(s)}))
+			}
+			return valObj(r.newArrayValues(nil))
+		}
+		if !b.limitReached {
+			if b.lastIndex != targetLength {
+				b.valueArray = append(b.valueArray, valStr(s.Substring(b.lastIndex, targetLength)))
+			} else {
+				b.valueArray = append(b.valueArray, valStr(stringEmpty))
+			}
+		}
+		return valObj(r.newArrayValues(b.valueArray))
+	}
+
 	var valueArray []Value
 	lastIndex := 0
 	found := 0

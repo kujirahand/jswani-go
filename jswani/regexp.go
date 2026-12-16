@@ -155,7 +155,11 @@ func (c *matchPairCollector) add(mstart, mend int) bool {
 		if c.cur != nil {
 			c.chunks = append(c.chunks, c.cur)
 		}
-		n := 256
+		// Most find-all scans find only a handful of matches (a
+		// global match over one line of text), so start with a
+		// small chunk and double; the large scans (a whole document)
+		// still reach the cap in a few steps (Issue #168).
+		n := 32
 		if s := cap(c.cur); s > 0 {
 			n = min(s*2, 16384)
 		}
@@ -292,20 +296,66 @@ func (r *regexp2Wrapper) findSubmatchIndex(s String, start int, fullUnicode, doC
 	return r.findSubmatchIndexUTF16(s, start, doCache)
 }
 
+// fillRunes converts s to UTF-16 code units in buf, growing buf if
+// needed, and returns the filled slice. It is the conversion
+// borrowRunes performs, but into a caller-owned buffer so the
+// single-match path can recycle one buffer across calls instead of
+// converting into a fresh allocation every time (Issue #168).
+// devirtualizeString flattens every representation, so the result
+// is identical to s.utf16Runes().
+func fillRunes(buf []rune, s String) []rune {
+	a, u := devirtualizeString(s)
+	var n int
+	if u != nil {
+		n = len(u) - 1
+	} else {
+		n = len(a)
+	}
+	if cap(buf) < n {
+		buf = make([]rune, n)
+	} else {
+		buf = buf[:n]
+	}
+	if u == nil {
+		for i := range a {
+			buf[i] = rune(a[i])
+		}
+	} else {
+		for i, ch := range u[1:] {
+			buf[i] = rune(ch)
+		}
+	}
+	return buf
+}
+
 func (r *regexp2Wrapper) findSubmatchIndexUTF16(s String, start int, doCache bool) regexpResult {
 	var runes []rune
+	var stale *regexp2MatchCache
 	if cache := r.cache; cache != nil && cache.posMap == nil && cache.target.SameAs(valStr(s)) {
 		runes = cache.runes
 	} else {
-		runes = s.utf16Runes()
+		// Recycle the previous cache entry's conversion buffer
+		// instead of converting into a fresh allocation: the
+		// entry is replaced by this call in every outcome. The
+		// entry is detached (kept in stale) before the refill so
+		// a panic during matching cannot leave a live entry
+		// pointing at runes that no longer belong to its target;
+		// it is reinstalled, with its struct reused, when the
+		// new conversion is stored below (Issue #168).
+		if r.cache != nil {
+			stale = r.cache
+			r.cache = nil
+			runes = fillRunes(stale.runes, s)
+		} else {
+			runes = fillRunes(nil, s)
+		}
 	}
 	var result regexpResult
-	matched := false
 	// Using FindRunesMatches with a one-shot callback instead of
 	// FindRunesMatchStartingAt keeps the match state inside regexp2's runner
 	// pool, avoiding the per-call Match and match text allocations.
+	// A match is observable as a non-empty result.indexes.
 	err := r.rx.FindRunesMatches(runes, start, func(match regexp2.MatchView) bool {
-		matched = true
 		groupCount := match.GroupCount()
 		result = regexpResult{
 			indexes: make([]int, 0, groupCount<<1),
@@ -326,8 +376,16 @@ func (r *regexp2Wrapper) findSubmatchIndexUTF16(s String, start int, doCache boo
 	if err != nil {
 		panic(rangeError(err.Error()))
 	}
-	if doCache && matched {
-		if r.cache == nil {
+	if doCache {
+		// The conversion is a pure function of the target, so it
+		// is cached whether or not the string matched; the next
+		// call on a different string recycles the buffer above.
+		// (Previously a non-match cleared the cache, which made
+		// exec/test/search loops over distinct strings convert —
+		// and allocate — on every call.)
+		if stale != nil {
+			r.cache = stale
+		} else if r.cache == nil {
 			r.cache = new(regexp2MatchCache)
 		}
 		*r.cache = regexp2MatchCache{
