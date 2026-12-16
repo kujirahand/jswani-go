@@ -23,6 +23,15 @@ const (
 	maxBigIntBits = 1 << 30
 
 	tryPanicMarker = -2
+
+	// tryGenMarker marks the bottom try frame of a generator (and
+	// therefore async function) activation. It behaves like
+	// tryPanicMarker for uncatchable exceptions, but a catchable
+	// (soft) interrupt returns its exception to the generator
+	// machinery there instead of panicking, so an async function
+	// rejects its promise and a generator throws into its caller,
+	// exactly as for an ordinary exception.
+	tryGenMarker = -3
 )
 
 type valueStack []Value
@@ -500,6 +509,30 @@ type vm struct {
 	interruptVal  interface{}
 	interruptLock sync.Mutex
 
+	// interruptUnwind is the InterruptedError currently unwinding
+	// through 'finally' blocks, or nil. While it is set, the interrupt
+	// flag is cleared so the finally blocks can execute; a second
+	// Interrupt during the unwinding abandons the finally blocks and
+	// panics immediately, so a finally block cannot keep a job alive
+	// forever against a persistent host watchdog.
+	interruptUnwind *InterruptedError
+
+	// interruptSoft is the soft (catchable) interrupt currently in flight.
+	interruptSoft *InterruptedError
+	// interruptCatchableUsed is set once a soft interrupt has been
+	// delivered since the last stage reset.
+	interruptCatchableUsed bool
+	// interruptRequest is the pending request kind recorded by the
+	// Interrupt* entry points: 0 none, 1 catchable, 2 hard. Guarded by
+	// interruptLock.
+	interruptRequest int
+	// interruptCatchableCount is the number of InterruptCatchable calls
+	// since the last stage reset, including ones not yet delivered (a
+	// job stuck in a native call can accumulate several stage requests
+	// before the next safepoint; they must not collapse into a single
+	// soft delivery). Guarded by interruptLock.
+	interruptCatchableCount int
+
 	curAsyncRunner *asyncRunner
 
 	profTracker *profTracker
@@ -863,14 +896,67 @@ func (vm *vm) run() {
 	}
 
 	if interrupted {
-		vm.interruptLock.Lock()
-		v := &InterruptedError{
-			iface: vm.interruptVal,
-		}
-		v.stack = vm.captureStack(nil, 0)
-		vm.interruptLock.Unlock()
-		panic(v)
+		panic(vm.makeInterruptError())
 	}
+}
+
+// makeInterruptError builds the InterruptedError for a detected
+// interrupt and selects its stage:
+//   - fatal: an interrupt is detected while a hard interrupt is already
+//     unwinding; the state is cleared and the panic abandons the
+//     finally blocks still running.
+//   - soft: the first InterruptCatchable of a job; the error carries a
+//     catchable JS Error in jsValue and is tracked in vm.interruptSoft.
+//   - hard: anything else; the error is recorded in vm.interruptUnwind
+//     so handleThrow propagates it through 'finally' blocks only.
+//
+// A catchable request is only delivered soft when it is the job's
+// first: if several InterruptCatchable calls accumulated before this
+// safepoint (a job stuck in a native call while the host's staged
+// timers kept firing), the delivery is hard directly, so accumulated
+// stages are not lost. The interrupt flag is cleared while holding
+// interruptLock so a concurrent Interrupt* call cannot have its flag
+// wiped by this delivery.
+func (vm *vm) makeInterruptError() *InterruptedError {
+	vm.interruptLock.Lock()
+	req := vm.interruptRequest
+	vm.interruptRequest = 0
+	count := vm.interruptCatchableCount
+	vm.interruptCatchableCount = 0
+	val := vm.interruptVal
+	v := &InterruptedError{
+		iface: val,
+	}
+	v.stack = vm.captureStack(nil, 0)
+	if vm.interruptUnwind == nil {
+		// Fatal deliveries keep the flag set so the abort continues
+		// to be detected if a Go boundary recovers it and an outer
+		// segment resumes; leaveAbrupt/ClearInterrupt clear it.
+		atomic.StoreUint32(&vm.interrupted, 0)
+	}
+	vm.interruptLock.Unlock()
+	if vm.interruptUnwind != nil {
+		vm.interruptUnwind = nil
+		vm.interruptSoft = nil
+		return v
+	}
+	if req == 1 && !vm.interruptCatchableUsed && count <= 1 {
+		vm.interruptCatchableUsed = true
+		vm.interruptSoft = v
+		v.jsValue = vm.r.newError(vm.r.getError(), fmt.Sprint(val))
+		if o, ok := asObject(v.jsValue); ok {
+			if eo, ok := o.self.(*errorObject); ok {
+				// Define the name as an own data property directly:
+				// [[Set]] could run a page-installed setter while the
+				// interrupt is being constructed.
+				eo._putProp("name", vm.r.ToValue("InterruptError"), true, false, true)
+			}
+		}
+		return v
+	}
+	vm.interruptSoft = nil
+	vm.interruptUnwind = v
+	return v
 }
 
 func (vm *vm) runWithProfiler() bool {
@@ -915,12 +1001,50 @@ func (vm *vm) runWithProfiler() bool {
 func (vm *vm) Interrupt(v interface{}) {
 	vm.interruptLock.Lock()
 	vm.interruptVal = v
+	vm.interruptRequest = 2
+	atomic.StoreUint32(&vm.interrupted, 1)
+	vm.interruptLock.Unlock()
+}
+
+func (vm *vm) InterruptCatchable(v interface{}) {
+	vm.interruptLock.Lock()
+	vm.interruptCatchableCount++
+	if vm.interruptRequest != 2 {
+		vm.interruptVal = v
+		vm.interruptRequest = 1
+	}
 	atomic.StoreUint32(&vm.interrupted, 1)
 	vm.interruptLock.Unlock()
 }
 
 func (vm *vm) ClearInterrupt() {
+	vm.interruptLock.Lock()
 	atomic.StoreUint32(&vm.interrupted, 0)
+	vm.resetInterruptStagesLocked()
+	vm.interruptLock.Unlock()
+}
+
+// resetInterruptStages clears the staged-escalation state (not the
+// interrupt flag). If an interrupt request is still pending (the flag
+// is set), it belongs to the next run and keeps its kind and count, so
+// the reset is skipped.
+func (vm *vm) resetInterruptStages() {
+	if atomic.LoadUint32(&vm.interrupted) != 0 {
+		return
+	}
+	vm.interruptLock.Lock()
+	vm.resetInterruptStagesLocked()
+	vm.interruptLock.Unlock()
+}
+
+// resetInterruptStagesLocked clears the staged-escalation state; the
+// caller must hold interruptLock.
+func (vm *vm) resetInterruptStagesLocked() {
+	vm.interruptRequest = 0
+	vm.interruptCatchableCount = 0
+	vm.interruptSoft = nil
+	vm.interruptUnwind = nil
+	vm.interruptCatchableUsed = false
 }
 
 func getFuncName(stack []Value, sb int) unistring.String {
@@ -1029,9 +1153,36 @@ func (vm *vm) restoreStacks(iterLen, refLen uint32) (ex *Exception) {
 
 func (vm *vm) handleThrow(arg interface{}) *Exception {
 	ex := vm.exceptionFromValue(arg)
+	// An interrupt panic (fatal stage) also arrives here with
+	// ex == nil; it must not be mistaken for an exception thrown
+	// from a 'finally' block by the supersede checks below.
+	_, incomingIsInterrupt := arg.(*InterruptedError)
 	for len(vm.tryStack) > 0 {
 		tf := &vm.tryStack[len(vm.tryStack)-1]
-		if tf.catchPos == -1 && tf.finallyPos == -1 || ex == nil && tf.catchPos != tryPanicMarker {
+		if tf.exception != nil && tf.exception.interrupt != nil && !incomingIsInterrupt && (ex == nil || ex != tf.exception) {
+			// A new exception (or another uncatchable error) thrown
+			// from inside a 'finally' block must not cancel a hard
+			// interrupt: a host abort is not a JS exception, so the
+			// new exception is discarded and the interrupt keeps
+			// unwinding. (For ordinary exceptions, and for soft
+			// interrupts, a finally-thrown exception supersedes as
+			// usual.) interruptUnwind stays set.
+			ex = tf.exception
+			tf.exception = nil
+		}
+		if tf.exception != nil && tf.exception.soft != nil && (ex == nil || ex.soft != tf.exception.soft) {
+			// The soft unwinding is over (superseded); the
+			// "already delivered" fact stays in interruptCatchableUsed.
+			vm.interruptSoft = nil
+		}
+		if tf.catchPos == -1 && tf.finallyPos == -1 || ex == nil && tf.catchPos != tryPanicMarker && tf.catchPos != tryGenMarker {
+			tf.exception = nil
+			vm.popTryFrame()
+			continue
+		}
+		if ex != nil && ex.interrupt != nil && tf.catchPos != tryPanicMarker && tf.catchPos != tryGenMarker && tf.finallyPos < 0 {
+			// A catch-only frame: an interrupt is never caught, so
+			// skip the frame without entering the catch block.
 			tf.exception = nil
 			vm.popTryFrame()
 			continue
@@ -1051,11 +1202,52 @@ func (vm *vm) handleThrow(arg interface{}) *Exception {
 		vm.privEnv = tf.privEnv
 		_ = vm.restoreStacks(tf.iterLen, tf.refLen)
 
-		if tf.catchPos == tryPanicMarker {
+		if tf.catchPos == tryPanicMarker || tf.catchPos == tryGenMarker {
+			if ex != nil && ex.soft != nil && tf.catchPos == tryGenMarker {
+				// A generator/async activation boundary: return the
+				// exception to the generator machinery instead of
+				// panicking, so it is converted like an ordinary
+				// exception (an async function rejects its promise; a
+				// generator throws into its caller, whose own
+				// handleThrow continues the unwinding from there).
+				// The soft interrupt is no longer in flight on this
+				// side of the boundary; escalation stays armed via
+				// interruptCatchableUsed. Return (not break) so the
+				// post-loop tail, which surfaces a soft exception
+				// that ran out of frames as an InterruptedError,
+				// does not fire for this boundary.
+				vm.interruptSoft = nil
+				return ex
+			}
+			if ex != nil && ex.interrupt != nil {
+				// The unwinding reached a Go boundary. Re-raise the
+				// InterruptedError itself so it crosses the boundary
+				// as a panic, exactly like an uncatchable exception
+				// did before; an outer JS segment's handleThrow will
+				// resume the finally unwinding from there. At the
+				// bottom marker there is no outer segment, so the
+				// unwinding state is cleared.
+				if len(vm.tryStack) <= 1 {
+					vm.interruptUnwind = nil
+				}
+				panic(ex.interrupt)
+			}
+			if ex != nil && ex.soft != nil {
+				if len(vm.tryStack) <= 1 {
+					vm.interruptSoft = nil
+				}
+				panic(ex.soft)
+			}
 			break
 		}
 
-		if tf.catchPos >= 0 {
+		if tf.catchPos >= 0 && ex.interrupt == nil {
+			if ex.soft != nil {
+				// Delivered to a catch block: the soft interrupt is no
+				// longer in flight (grace period tracked by
+				// interruptCatchableUsed).
+				vm.interruptSoft = nil
+			}
 			// exception is caught
 			// The numeric expression that armed any pending capture
 			// was aborted by this exception; drop it.
@@ -1069,11 +1261,26 @@ func (vm *vm) handleThrow(arg interface{}) *Exception {
 			// no 'catch' block, but there is a 'finally' block
 			vm.numCapture = 0
 			tf.exception = ex
+			// For an interrupt entering the finally of a
+			// catch+finally statement, the catch block must not
+			// become reachable again for exceptions thrown from
+			// inside the finally block itself.
+			tf.catchPos = -1
 			vm.pc = int(tf.finallyPos)
 			tf.finallyPos = -1
 			tf.finallyRet = -1
 			return nil
 		}
+	}
+	if ex != nil && ex.interrupt != nil {
+		// The unwinding ran out of try frames: the interrupt
+		// surfaces to the Go caller as the InterruptedError itself.
+		vm.interruptUnwind = nil
+		panic(ex.interrupt)
+	}
+	if ex != nil && ex.soft != nil {
+		vm.interruptSoft = nil
+		panic(ex.soft)
 	}
 	if ex == nil {
 		panic(arg)
@@ -5449,6 +5656,29 @@ type _ret struct{}
 var ret _ret
 
 func (_ret) exec(vm *vm) {
+	if vm.interruptUnwind != nil {
+		// A return must not discard a hard interrupt that is
+		// unwinding through a 'finally' block of this function
+		// (ordinary JS would let the return swallow the pending
+		// exception, but a host abort is not a JS exception):
+		// rethrow the interrupt instead of returning. Only frames
+		// owned by this activation (callStackLen equal to the
+		// current call stack length) can hold it; a helper called
+		// from inside a finally block owns no such frame and
+		// returns normally.
+		for i := len(vm.tryStack) - 1; i >= 0; i-- {
+			tf := &vm.tryStack[i]
+			if int(tf.callStackLen) != len(vm.callStack) {
+				continue
+			}
+			if tf.exception != nil && tf.exception.interrupt != nil {
+				ex := tf.exception
+				tf.exception = nil
+				vm.throw(ex)
+				return
+			}
+		}
+	}
 	// callee -3
 	// this -2 <- sb
 	// retval -1
@@ -6429,7 +6659,15 @@ func (leaveTry) exec(vm *vm) {
 		tf.catchPos = -1
 		vm.sp, vm.stash = int(tf.sp), tf.stash
 	} else {
+		ex := tf.exception
 		vm.popTryFrame()
+		if ex != nil && ex.interrupt != nil {
+			// Leaving the try from inside its 'finally' block (break
+			// or continue) must not discard a hard interrupt that is
+			// unwinding through it: rethrow it instead.
+			vm.throw(ex)
+			return
+		}
 		vm.pc++
 	}
 }
@@ -7749,6 +7987,23 @@ func (vm *vm) exceptionFromValue(x interface{}) *Exception {
 		// marker symbol this way).
 		ex = &Exception{
 			val: valSym(x1),
+		}
+	case *InterruptedError:
+		// While an interrupt is unwinding through 'finally' blocks,
+		// present it to handleThrow as an exception carrying the
+		// interrupt so it can enter finally blocks without ever being
+		// caught. Outside an unwinding (no state armed, or a different
+		// error) it stays uncatchable and finally-less, as before.
+		if vm.interruptSoft == x1 {
+			return &Exception{val: x1.jsValue, stack: x1.stack, soft: x1}
+		} else if vm.interruptUnwind == x1 {
+			ex = &Exception{
+				val:       _undefined,
+				stack:     x1.stack,
+				interrupt: x1,
+			}
+		} else {
+			return nil
 		}
 	case *Exception:
 		ex = x1

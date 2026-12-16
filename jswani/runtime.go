@@ -363,8 +363,11 @@ func (f *StackFrame) Write(b *bytes.Buffer) {
 	}
 }
 
-// An un-catchable exception is not catchable by try/catch statements (finally is not executed either),
+// An un-catchable exception is not catchable by try/catch statements,
 // but it is returned as an error to a Go caller rather than causing a panic.
+// As a special case, an InterruptedError is not catchable either, but
+// 'finally' blocks ARE executed while it unwinds (see Issue #814 in
+// asagao-browser): aborting a job must not strand a library's cleanup.
 type uncatchableException interface {
 	error
 	_uncatchableException()
@@ -373,6 +376,19 @@ type uncatchableException interface {
 type Exception struct {
 	val   Value
 	stack []StackFrame
+
+	// interrupt is set while an InterruptedError unwinds through
+	// 'finally' blocks. Such an exception is never delivered to a
+	// 'catch' block; when the unwinding reaches a Go boundary or the
+	// bottom of the stack it is re-raised as the InterruptedError
+	// itself, so Go callers observe the same error as before.
+	interrupt *InterruptedError
+
+	// soft is set while a catchable (soft) interrupt is in flight. Such
+	// an exception behaves like an ordinary JS exception (catch and
+	// finally both run); if it surfaces to a Go boundary it is
+	// re-raised as the InterruptedError itself.
+	soft *InterruptedError
 }
 
 type baseUncatchableException struct {
@@ -384,6 +400,10 @@ func (e *baseUncatchableException) _uncatchableException() {}
 type InterruptedError struct {
 	baseUncatchableException
 	iface interface{}
+
+	// jsValue is the catchable JS value when the error is delivered as
+	// a soft interrupt; nil otherwise.
+	jsValue Value
 }
 
 func (e *InterruptedError) Unwrap() error {
@@ -1688,6 +1708,9 @@ func (r *Runtime) CaptureCallStack(depth int, stack []StackFrame) []StackFrame {
 }
 
 // Interrupt a running JavaScript. The corresponding Go call will return an *InterruptedError containing v.
+// The interrupt is not catchable by try/catch, but 'finally' blocks are executed while it unwinds,
+// so libraries can restore their internal state; a finally block that itself runs forever can be
+// stopped by calling Interrupt again, which abandons the unwinding immediately.
 // If the interrupt propagates until the stack is empty the currently queued promise resolve/reject jobs will be cleared
 // without being executed. This is the same time they would be executed otherwise.
 // Note, it only works while in JavaScript code, it does not interrupt native Go functions (which includes all built-ins).
@@ -1695,6 +1718,17 @@ func (r *Runtime) CaptureCallStack(depth int, stack []StackFrame) []StackFrame {
 // To avoid that use ClearInterrupt()
 func (r *Runtime) Interrupt(v interface{}) {
 	r.vm.Interrupt(v)
+}
+
+// InterruptCatchable interrupts a running JavaScript in up to three stages.
+// The first call delivers a catchable JS Error (name "InterruptError", message = v rendered as a string),
+// so try/catch and finally blocks run with ordinary exception semantics. A second call while the first is
+// in flight or was caught escalates to the uncatchable, finally-propagating form (see Interrupt), and a
+// further call while that unwinds abandons the finally blocks. If the interrupt is not caught, the Go
+// caller receives an *InterruptedError containing v.
+// The stage state is reset by ClearInterrupt() and when control returns to the outermost Go caller.
+func (r *Runtime) InterruptCatchable(v interface{}) {
+	r.vm.InterruptCatchable(v)
 }
 
 // ClearInterrupt resets the interrupt flag. Typically this needs to be called before the runtime
@@ -3379,6 +3413,7 @@ func (r *Runtime) leave() {
 	}
 	r.jobQueue = nil
 	r.vm.stack = nil
+	r.vm.resetInterruptStages()
 }
 
 // called when the top level function returns (i.e. control is passed outside the Runtime) but it was due to an interrupt
