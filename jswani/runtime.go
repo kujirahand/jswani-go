@@ -238,6 +238,17 @@ type Runtime struct {
 	jsonStringifyBuf   *bytes.Buffer
 	jsonStringifyDepth int
 
+	// sortSnapshotBuf caches the element snapshot of the outermost
+	// Array.prototype.sort snapshot fast path (Issue #171), and
+	// sortEntryBuf the decorated entries of a default comparison.
+	// The depth counters track re-entrant sorts (a comparator or a
+	// toSorted call sorting again), which must not touch the cached
+	// buffers.
+	sortSnapshotBuf   []Value
+	sortSnapshotDepth int
+	sortEntryBuf      []sortEntry
+	sortEntryDepth    int
+
 	fieldsInfoCache  map[reflect.Type]*reflectFieldsInfo
 	methodsInfoCache map[reflect.Type]*reflectMethodsInfo
 

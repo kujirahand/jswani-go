@@ -2,6 +2,7 @@ package jswani
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"sync"
 )
@@ -586,16 +587,45 @@ func (r *Runtime) arrayproto_sort(call FunctionCall) Value {
 		}
 	}
 
-	var s sortable
-	if r.checkStdArrayObj(o) != nil {
-		s = o.self
-	} else if _, ok := o.self.(reflectValueWrapper); ok {
-		s = o.self
-	}
+	if arr := r.checkStdArrayObj(o); arr != nil {
+		// Snapshot fast path (Issue #171): a standard array is fully
+		// dense, so its elements can be copied to a snapshot, sorted
+		// there and written back. This follows the spec's
+		// SortIndexedProperties semantics: the comparator works on the
+		// snapshot values only, so mutations it makes to the array do
+		// not affect the sort, and if it throws, the array is left
+		// completely unmodified. (The previous in-place sort.Stable
+		// path could also crash the process when the comparator shrank
+		// the array.) Sorting the snapshot with slices.SortStableFunc
+		// avoids the interface dispatch and per-element sortGet/swap
+		// calls of sort.Stable.
+		items, pooled := r.takeSortSnapshotBuf(len(arr.values))
+		r.sortSnapshotDepth++
+		defer func() { r.sortSnapshotDepth-- }()
+		defer r.putSortSnapshotBuf(items, pooled)
+		copy(items, arr.values)
+		countSortSnapshot()
 
-	if s != nil {
 		ctx := arraySortCtx{
-			obj:     s,
+			compare: compareFn,
+		}
+		r.sortValuesStable(items, &ctx)
+
+		if r.checkStdArrayObj(o) == arr && len(arr.values) == len(items) {
+			// The array was not structurally modified during the
+			// sort: write the result straight back.
+			copy(arr.values, items)
+		} else {
+			// The comparator changed the array (or its shape): write
+			// back through the generic path. The item count equals
+			// the original length, so no deletions are needed.
+			for i, item := range items {
+				o.self.setOwnIdx(valueInt(i), item, true)
+			}
+		}
+	} else if _, ok := o.self.(reflectValueWrapper); ok {
+		ctx := arraySortCtx{
+			obj:     o.self,
 			compare: compareFn,
 		}
 
@@ -1758,14 +1788,13 @@ func (r *Runtime) arrayproto_toSorted(call FunctionCall) Value {
 		}
 	}
 
-	ar := r.newArrayValues(a)
+	// The slice a is already a private snapshot of the source, so it
+	// can be sorted directly (Issue #171).
 	ctx := arraySortCtx{
-		obj:     ar.self,
 		compare: compareFn,
 	}
-
-	sort.Stable(&ctx)
-	return valObj(ar)
+	r.sortValuesStable(a, &ctx)
+	return valObj(r.newArrayValues(a))
 }
 
 func (r *Runtime) arrayproto_toSpliced(call FunctionCall) Value {
@@ -2573,6 +2602,156 @@ func (a *arraySortCtx) sortCompare(x, y Value) int {
 		return 0
 	}
 	return x.toString().CompareTo(y.toString())
+}
+
+// sortEntry pairs a value with its precomputed default-comparison
+// string key (Issue #171). hasKey is false only for undefined values,
+// which the default comparison orders after all defined values without
+// ever converting them.
+type sortEntry struct {
+	value  Value
+	key    String
+	hasKey bool
+}
+
+func (e sortEntry) compare(other sortEntry) int {
+	if !e.hasKey {
+		if !other.hasKey {
+			return 0
+		}
+		return 1
+	}
+	if !other.hasKey {
+		return -1
+	}
+	return e.key.CompareTo(other.key)
+}
+
+// sortSnapshotBufMaxCache bounds the capacity of the cached sort
+// snapshot buffer (in elements); larger sorts do not pin their memory
+// in the Runtime.
+const sortSnapshotBufMaxCache = 1 << 20
+
+// takeSortSnapshotBuf returns an element buffer of length n for a sort
+// fast path. The outermost call (depth 0) gets the Runtime's cached
+// buffer, or a fresh one that becomes the cache when returned; nested
+// calls (a comparator sorting again) always get a fresh buffer.
+func (r *Runtime) takeSortSnapshotBuf(n int) ([]Value, bool) {
+	if r.sortSnapshotDepth != 0 {
+		return make([]Value, n), false
+	}
+	if cap(r.sortSnapshotBuf) >= n {
+		buf := r.sortSnapshotBuf
+		r.sortSnapshotBuf = nil
+		return buf[:n], true
+	}
+	return make([]Value, n), true
+}
+
+// putSortSnapshotBuf returns a buffer obtained from takeSortSnapshotBuf
+// to the Runtime cache, provided it did not grow unboundedly. The
+// buffer is cleared first so the cache does not keep values alive.
+func (r *Runtime) putSortSnapshotBuf(buf []Value, pooled bool) {
+	if !pooled {
+		return
+	}
+	clear(buf)
+	if cap(buf) <= sortSnapshotBufMaxCache {
+		r.sortSnapshotBuf = buf[:0]
+	}
+}
+
+// sortEntryBufMaxCache bounds the capacity of the cached decorated
+// entry buffer (in elements).
+const sortEntryBufMaxCache = 1 << 18
+
+// takeSortEntries fills a decorated-entry buffer for the default
+// comparison of values: undefined values need no key, and values whose
+// string conversion is pure and deterministic (numbers, strings,
+// booleans, null, bigints) get their key computed once. It reports
+// false if any value's conversion could run user code or is otherwise
+// not deterministic (objects, symbols, property cells, ...): such
+// values must go through the generic per-comparison conversion in
+// sortCompare instead. It also reports false when every defined value
+// is a string: converting a string is free, so decoration would only
+// add entry traffic. The buffer follows the same take/put discipline
+// as takeSortSnapshotBuf; on a false return it has already been put
+// back.
+func (r *Runtime) takeSortEntries(values []Value) (buf []sortEntry, pooled bool, ok bool) {
+	if r.sortEntryDepth != 0 {
+		buf = make([]sortEntry, len(values))
+	} else if cap(r.sortEntryBuf) >= len(values) {
+		buf = r.sortEntryBuf[:len(values)]
+		r.sortEntryBuf = nil
+		pooled = true
+	} else {
+		buf = make([]sortEntry, len(values))
+		pooled = true
+	}
+
+	needsKeys := false
+	for i, value := range values {
+		buf[i].value = value
+		if isUndefinedValue(value) {
+			continue
+		}
+
+		switch value.kind() {
+		case kindInt, kindFloat, kindBool, kindNull, kindBigInt:
+			needsKeys = true
+			buf[i].key = value.toString()
+			buf[i].hasKey = true
+		case kindASCII, kindUnicode, kindConcat, kindImported:
+			buf[i].key = value.toString()
+			buf[i].hasKey = true
+		default:
+			r.putSortEntries(buf, pooled)
+			return nil, false, false
+		}
+	}
+	if !needsKeys {
+		r.putSortEntries(buf, pooled)
+		return nil, false, false
+	}
+	return buf, pooled, true
+}
+
+// putSortEntries returns a buffer obtained from takeSortEntries to the
+// Runtime cache, provided it did not grow unboundedly. The buffer is
+// cleared first so the cache does not keep values alive.
+func (r *Runtime) putSortEntries(buf []sortEntry, pooled bool) {
+	if !pooled {
+		return
+	}
+	clear(buf)
+	if cap(buf) <= sortEntryBufMaxCache {
+		r.sortEntryBuf = buf[:0]
+	}
+}
+
+// sortValuesStable sorts values in place with a stable sort, using
+// ctx.sortCompare for the ordering. When no comparator is given and
+// the elements benefit from it, the string keys are computed once up
+// front (decorate-sort-undecorate) instead of on every comparison;
+// see takeSortEntries for the exact conditions.
+func (r *Runtime) sortValuesStable(values []Value, ctx *arraySortCtx) {
+	if ctx.compare == nil {
+		if entries, pooled, ok := r.takeSortEntries(values); ok {
+			r.sortEntryDepth++
+			defer func() { r.sortEntryDepth-- }()
+			defer r.putSortEntries(entries, pooled)
+
+			slices.SortStableFunc(entries, func(x, y sortEntry) int {
+				return x.compare(y)
+			})
+			for i, entry := range entries {
+				values[i] = entry.value
+			}
+			return
+		}
+	}
+
+	slices.SortStableFunc(values, ctx.sortCompare)
 }
 
 // sort.Interface

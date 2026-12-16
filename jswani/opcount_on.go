@@ -60,6 +60,7 @@ func ResetOpCounts() {
 	atomic.StoreUint64(&ctxSlimCount, 0)
 	atomic.StoreUint64(&callDirectCount, 0)
 	atomic.StoreUint64(&splitStreamCount, 0)
+	atomic.StoreUint64(&sortSnapshotCount, 0)
 }
 
 // Call-path counters for Issue #35: how many `new` expressions took the
@@ -84,6 +85,18 @@ var splitStreamCount uint64
 
 func countSplitStream() {
 	atomic.AddUint64(&splitStreamCount, 1)
+}
+
+var sortSnapshotCount uint64
+
+func countSortSnapshot() {
+	atomic.AddUint64(&sortSnapshotCount, 1)
+}
+
+// SortSnapshotCount returns how many Array.prototype.sort calls took
+// the Issue #171 snapshot fast path for standard dense arrays.
+func SortSnapshotCount() uint64 {
+	return atomic.LoadUint64(&sortSnapshotCount)
 }
 
 // SplitStreamCount returns how many RegExp.prototype[Symbol.split]

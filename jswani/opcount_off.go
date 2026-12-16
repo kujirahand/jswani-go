@@ -18,6 +18,14 @@ func countNewMicro() {}
 
 func countSplitStream() {}
 
+func countSortSnapshot() {}
+
+// SortSnapshotCount returns the Issue #171 snapshot-sort counter;
+// without the jswani_opcount build tag it is always zero.
+func SortSnapshotCount() uint64 {
+	return 0
+}
+
 // SplitStreamCount returns the Issue #168 streaming-split counter;
 // without the jswani_opcount build tag it is always zero.
 func SplitStreamCount() uint64 {
