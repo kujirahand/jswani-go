@@ -378,14 +378,14 @@ func (s asciiString) Concat(other String) String {
 	switch other.kind() {
 	case kindASCII:
 		o := asASCIIPayload(other.Value)
-		totalLen := len(s) + len(o)
+		totalLen := concatLength(len(s), len(o))
 		if totalLen > concatThreshold {
 			return strConcat(&concatString{left: strASCII(s), right: strASCII(o), length: totalLen})
 		}
 		return strASCII(s + o)
 	case kindUnicode:
 		o := asUnicodePayload(other.Value)
-		totalLen := len(s) + o.Length()
+		totalLen := concatLength(len(s), o.Length())
 		if totalLen > concatThreshold {
 			return strConcat(&concatString{left: strASCII(s), right: strUnicode(o), length: totalLen})
 		}
@@ -400,7 +400,7 @@ func (s asciiString) Concat(other String) String {
 		o := asImportedPtr(other.Value)
 		o.ensureScanned()
 		if o.u != nil {
-			totalLen := len(s) + o.u.Length()
+			totalLen := concatLength(len(s), o.u.Length())
 			if totalLen > concatThreshold {
 				return strConcat(&concatString{left: strASCII(s), right: strUnicode(o.u), length: totalLen})
 			}
@@ -412,14 +412,14 @@ func (s asciiString) Concat(other String) String {
 			copy(b[len(s)+1:], o.u[1:])
 			return strUnicode(unicodeString(b))
 		}
-		totalLen := len(s) + len(o.s)
+		totalLen := concatLength(len(s), len(o.s))
 		if totalLen > concatThreshold {
 			return strConcat(&concatString{left: strASCII(s), right: strASCII(asciiString(o.s)), length: totalLen})
 		}
 		return strASCII(s + asciiString(o.s))
 	case kindConcat:
 		o := asConcatPtr(other.Value)
-		return strConcat(&concatString{left: strASCII(s), right: strConcat(o), length: len(s) + o.length})
+		return strConcat(&concatString{left: strASCII(s), right: strConcat(o), length: concatLength(len(s), o.length)})
 	default:
 		panic(unknownStringTypeErr(valStr(other)))
 	}

@@ -179,8 +179,23 @@ func (s *concatString) Length() int {
 	return s.length
 }
 
+// concatLength returns the sum of two non-negative string lengths.
+// Because both operands are non-negative, a negative result can only be
+// caused by signed integer overflow. A rope records its length without
+// materialising the content, so without this check repeated
+// concatenation could wrap the recorded length past math.MaxInt and
+// produce a string with a negative length; as in other engines, that is
+// reported as a RangeError instead.
+func concatLength(left, right int) int {
+	length := left + right
+	if length < 0 {
+		panic(rangeError("Invalid string length"))
+	}
+	return length
+}
+
 func (s *concatString) Concat(other String) String {
-	totalLen := s.length + other.Length()
+	totalLen := concatLength(s.length, other.Length())
 	if totalLen <= concatThreshold {
 		return s.flatten().Concat(other)
 	}
