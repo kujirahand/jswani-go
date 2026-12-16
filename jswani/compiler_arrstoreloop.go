@@ -28,7 +28,9 @@ import "os"
 //     rLt/rLte, -1 for rGt/rGte), or a numStackBin '+' whose
 //     destination is the induction slot and whose other operand is a
 //     distinct plain stack slot (the stride) that the loop body
-//     cannot write;
+//     cannot write, or the _nOp3 form of the same update (Issue
+//     #164) that the compiler produces when the stride binding
+//     lives in a numeric slot instead of on the frame stack;
 //   - the threaded regLoopJump after the update jumps back to the
 //     head test with identical operands, and the head's exit is the
 //     instruction right after it.
@@ -50,6 +52,23 @@ func (p *Program) fuseArrayStoreLoops() {
 			i = exit - 1 // resume scanning at the loop exit
 		}
 	}
+}
+
+// nOp3Of unwraps a fused three-address numeric instruction in
+// either of the forms it can take by the time fuseArrayStoreLoops
+// runs: the plain _nOp3 (numeric specialisation off) or the
+// specialised tmp/slot form specialiseNumeric substitutes for it.
+// Any other specialised form reports false; the caller validates
+// the operand kinds on the unwrapped value, so a form this matcher
+// does not understand simply does not match.
+func nOp3Of(ins instruction) (_nOp3, bool) {
+	if o, ok := ins.(_nOp3); ok {
+		return o, true
+	}
+	if o, ok := ins.(*_nOp3AddTST); ok {
+		return o.gen, true
+	}
+	return _nOp3{}, false
 }
 
 // matchArrayStoreLoop returns the fused instruction for a loop whose
@@ -199,6 +218,54 @@ func matchArrayStoreLoop(code []instruction, h int) (*arrayStoreLoop, int) {
 		lj, ljPc = t, upd+4
 		l.formB = true
 		l.strideIdx = int32(stride.idx)
+	} else if ln, ok := code[upd].(loadNumStack); ok {
+		// Form C (Issue #164): k += stride, where the stride
+		// binding lives in a numeric slot (a function-scope var
+		// whose accesses are predominantly numeric — see
+		// finaliseVarAlloc), so the update is the _nOp3 sequence
+		//
+		//	loadNumStack{tmp, k}; _nOp3{'+', tmp(k) + slot(stride)};
+		//	_nAdd{tmp}; storeNumStack{tmp, k}
+		//
+		// instead of a numStackBin. The induction variable itself
+		// always stays on the frame stack (it is used as an
+		// element index, which excludes it from slot allocation),
+		// so the head, the write-back and the hand-over rules of
+		// form B carry over unchanged; only the stride's storage
+		// differs. The stride slot cannot alias the induction,
+		// bound or receiver slots (a slotted binding is never an
+		// element-access or head-test operand), and the loop body
+		// writes no slot, so the stride read at entry stays valid
+		// for the whole fused run.
+		// The loadNumStack/storeNumStack types are the sb+args
+		// forms; the sb-relative *1 variants (args in the stash)
+		// are different types and do not match, as in form B.
+		if ln.idx != int(cmp.a.idx) {
+			return nil, 0
+		}
+		if upd+4 >= len(code) {
+			return nil, 0
+		}
+		op3, ok := nOp3Of(code[upd+1])
+		if !ok || op3.op != '+' || op3.store >= 0 || op3.push || op3.skip != 1 ||
+			op3.aKind != nSrcTmp || op3.aIdx != ln.tmp || op3.dst != ln.tmp ||
+			op3.bKind != nSrcSlot || op3.bIdx == ln.tmp {
+			return nil, 0
+		}
+		if a, ok := code[upd+2].(_nAdd); !ok || a.idx != ln.tmp {
+			return nil, 0
+		}
+		st, ok := code[upd+3].(storeNumStack)
+		if !ok || st.tmp != ln.tmp || st.idx != ln.idx || !st.pop {
+			return nil, 0
+		}
+		t, ok := code[upd+4].(*regLoopJump)
+		if !ok {
+			return nil, 0
+		}
+		lj, ljPc = t, upd+4
+		l.formC = true
+		l.strideAbs = op3.bIdx
 	} else {
 		return nil, 0
 	}
