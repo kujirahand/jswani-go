@@ -136,6 +136,36 @@ compare-harness runs in this session gave a jswani/quickjs
 ratio of ~3.40x before and ~2.01x after the change (single
 passes under load; treat as indicative only).
 
+## Review follow-up
+
+A strict review of this PR found that the preallocation total
+was not overflow-safe; the fixes are included in the PR:
+
+- A rope's recorded length can wrap: repeated doubling
+  (`s = s + s`) grows `concatString.length` without allocating,
+  past 2^63 and into negative values. Two negative lengths can
+  sum back into the range the original `0 <= total <= 1<<31`
+  check accepted, so `[neg, neg].join(sep)` grew the builder by
+  up to 2 GiB before the write loop failed the join with
+  `RangeError` — an allocation the base engine never made. The
+  pass now accumulates with per-step checks against
+  `maxJoinPreallocLen` (1<<30, a cap that also stays
+  representable in an `int` on 32-bit platforms, where the
+  `1<<31` constant did not compile): a negative or over-cap
+  element or separator length skips preallocation.
+- When an element or the separator is a unicode string, the
+  first write switches the builder to its unicode side and
+  discards the ASCII-side grow, so the pass now calls
+  `LikelyUnicode` instead of `Grow` in that case.
+- Tests added from the review: integer-cache boundary values
+  (-1025..1025), a separator whose `toString` splices the array
+  shorter (exercises the stored-values bounds guard), a dense
+  null/undefined join result, String-object and unicode opcount
+  cases, and a wrapped-length case proving preallocation is
+  skipped for untrustworthy lengths. Mutations that previously
+  survived (removing the bounds guard; `<=` on the cache bound)
+  are now detected.
+
 ## Verification
 
 - `go vet ./...` clean; `go test -short ./...` all pass; full
