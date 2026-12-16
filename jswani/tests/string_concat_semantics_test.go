@@ -7,8 +7,8 @@ import (
 )
 
 // TestStringConcatSemantics pins the string-building semantics that the
-// Issue #173 optimisations (join preallocation, bounded flatten-append,
-// small-integer string cache) must preserve: join conversion and mutation
+// Issue #173 optimisations (join preallocation and the small-integer
+// string cache) must preserve: join conversion and mutation
 // rules, string immutability, UTF-16 code-unit behaviour across rope
 // boundaries, conversion order and side effects of `+` / concat / template
 // literals, and exact integer-to-string output.
@@ -30,6 +30,11 @@ func TestStringConcatSemantics(t *testing.T) {
 		{"joinNullUndefinedHoles", `
 var a = ['a', null, undefined, , 'b'];
 a.join('-');`, "a----b"},
+		{"joinDenseNullUndefined", `
+['a', null, undefined, 'b'].join('-');`, "a---b"},
+		{"joinSepSpliceShrinksArray", `
+var a = ['x', 'y', 'z'];
+a.join({ toString: function () { a.splice(1, 2); return ','; } });`, "x,,"},
 		{"joinNumbersBooleans", `
 [1, true, 2.5, 'x'].join('|');`, "1|true|2.5|x"},
 		{"joinNestedArray", `
@@ -169,6 +174,10 @@ out;`, "0;37;74;111;148;185;222;259;296;"},
 String(9007199254740991) + '|' + String(1e21) + '|' + String(0.5) + '|' + String(-0);`, "9007199254740991|1e+21|0.5|0"},
 		{"stringFunctionOnInts", `
 String(5) + String(-5) + String(100) + String(200);`, "5-5100200"},
+		{"intToStringCacheBoundaries", `
+[-1025, -1024, -1023, 1023, 1024, 1025].map(String).join(',');`, "-1025,-1024,-1023,1023,1024,1025"},
+		{"intToStringCacheBoundariesTemplate", `
+` + "`${-1025}|${-1024}|${1023}|${1024}`" + `;`, "-1025|-1024|1023|1024"},
 
 		// --- repeat ---
 		{"repeatBasics", `
