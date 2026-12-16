@@ -1,0 +1,61 @@
+package tests
+
+import (
+	"testing"
+)
+
+// TestStringRopeLengthOverflow pins the behaviour of string concatenation
+// when the combined length of a rope (concatString) would exceed the
+// maximum representable string length (Issue #177). The recorded length
+// used to wrap around to a negative value, producing strings whose
+// .length was negative and which were falsy despite being huge. As in
+// other engines, the overflowing concatenation itself must throw a
+// RangeError ("Invalid string length").
+//
+// The prelude builds, without allocating the content:
+//   - cur: a rope of length 2^62
+//   - R:   a rope of length 2^63 - 2 (the largest length reachable here)
+const ropeOverflowPrelude = `
+var cur = "ab";
+var R = "ab";
+for (var i = 0; i < 61; i++) { cur += cur; R += cur; }
+`
+
+func TestStringRopeLengthOverflow(t *testing.T) {
+	tests := []struct{ name, src, want string }{
+		// Lengths just below the limit keep working: no eager cap.
+		{"nearLimitLengthsStayPositive", ropeOverflowPrelude + `
+[R.length > 0, cur.length > 0, !!R, (R + "x").length > 0, ("x" + R).length > 0].join(",");`,
+			"true,true,true,true,true"},
+		// asciiString.Concat with a rope operand used to record
+		// length 2 + (2^63 - 2), wrapping to math.MinInt.
+		{"asciiReceiverOverflow", ropeOverflowPrelude + `
+try { "xy" + R; "no-throw"; } catch (e) { e.name + ": " + e.message; }`,
+			"RangeError: Invalid string length"},
+		// unicodeString.Concat with a rope operand, same wrap.
+		{"unicodeReceiverOverflow", ropeOverflowPrelude + `
+try { "éy" + R; "no-throw"; } catch (e) { e.name + ": " + e.message; }`,
+			"RangeError: Invalid string length"},
+		// concatString.Concat: 2^62 + 2^62 wraps to math.MinInt. The
+		// wrapped total used to take the flatten path (totalLen <=
+		// concatThreshold) and attempt to materialise the string.
+		{"ropeReceiverOverflow", ropeOverflowPrelude + `
+try { cur + cur; "no-throw"; } catch (e) { e.name + ": " + e.message; }`,
+			"RangeError: Invalid string length"},
+		// The error must be a genuine RangeError instance, and the
+		// operands must be unaffected by the failed concatenation.
+		{"overflowIsRangeErrorAndOperandsIntact", ropeOverflowPrelude + `
+var name = "";
+try { cur + cur; } catch (e) { name = (e instanceof RangeError) ? "RangeError" : "other"; }
+[name, cur.length > 0, !!cur].join(",");`,
+			"RangeError,true,true"},
+		// Ordinary concatenation is unaffected.
+		{"ordinaryConcatUnaffected", `
+"foo" + "bar" + "baz";`, "foobarbaz"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			runTPKScript(t, tc.src, tc.want)
+		})
+	}
+}
