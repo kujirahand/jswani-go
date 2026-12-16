@@ -24,7 +24,7 @@ func ropeOverflowDoublings() int {
 //
 // The prelude builds, without allocating the content:
 //   - cur: a rope of length 2^(W-2)
-//   - R:   a rope of length 2^W - 2 (the largest length reachable here)
+//   - R:   a rope of length 2^(W-1) - 2 (the largest length reachable here)
 //
 // W is the word size (bits.UintSize). On 64-bit platforms these lengths
 // are 2^62 and 2^63 - 2; on 32-bit platforms 2^30 and 2^31 - 2.
@@ -41,7 +41,7 @@ func TestStringRopeLengthOverflow(t *testing.T) {
 [R.length > 0, cur.length > 0, !!R, (R + "x").length > 0, ("x" + R).length > 0].join(",");`,
 			"true,true,true,true,true"},
 		// asciiString.Concat with a rope operand used to record
-		// length 2 + (2^W - 2), wrapping to math.MinInt.
+		// length 2 + (2^(W-1) - 2), wrapping to math.MinInt.
 		{"asciiReceiverOverflow", ropeOverflowPrelude + `
 try { "xy" + R; "no-throw"; } catch (e) { e.name + ": " + e.message; }`,
 			"RangeError: Invalid string length"},
@@ -62,13 +62,38 @@ var name = "";
 try { cur + cur; } catch (e) { name = (e instanceof RangeError) ? "RangeError" : "other"; }
 [name, cur.length > 0, !!cur].join(",");`,
 			"RangeError,true,true"},
-		// Ordinary concatenation is unaffected.
+		// Ordinary concatenation is unaffected. Variables keep the
+		// expression off the compiler's constant-folding path, so the
+		// runtime concatenation is what is exercised.
 		{"ordinaryConcatUnaffected", `
-"foo" + "bar" + "baz";`, "foobarbaz"},
+var a = "foo", b = "bar"; a + b + "baz";`, "foobarbaz"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			runTPKScript(t, tc.src, tc.want)
 		})
 	}
+}
+
+// TestStringProtoConcatLengthOverflow32Bit pins the 32-bit behaviour of
+// String.prototype.concat when the same materialised string is passed
+// many times: the argument lengths are summed without allocating new
+// content per argument, so on a 32-bit platform the unchecked sum could
+// wrap past a full turn and come back as a small positive number. The
+// unicode path then allocated a tiny buffer and indexed past it,
+// crashing the host with an unrecovered index-out-of-range panic
+// instead of throwing. The accumulation now goes through concatLength,
+// so the call throws a RangeError like any other over-long
+// concatenation. On 64-bit platforms the same script legitimately
+// attempts a huge allocation, so the case only runs on 32-bit.
+func TestStringProtoConcatLengthOverflow32Bit(t *testing.T) {
+	if bits.UintSize != 32 {
+		t.Skip("the accumulated length only overflows int on 32-bit platforms")
+	}
+	runTPKScript(t, `
+var s = "a".repeat(1 << 24);
+var args = [];
+for (var i = 0; i < 256; i++) { args.push(s); }
+try { "é".concat.apply("é", args); "no-throw"; } catch (e) { e.name + ": " + e.message; }`,
+		"RangeError: Invalid string length")
 }

@@ -90,8 +90,12 @@ unrepresentable sum is rejected.
 
 ## Tests
 
-`jswani/tests/string_rope_length_overflow_test.go` builds ropes of
-length 2^62 and 2^63 - 2 without materialising content and pins:
+`jswani/tests/string_rope_length_overflow_test.go` builds ropes just
+below the int boundary without materialising content — lengths
+2^(W-2) and 2^(W-1) - 2 for word size W (2^62 and 2^63 - 2 on 64-bit,
+2^30 and 2^31 - 2 on 32-bit; the doubling count is derived from
+`bits.UintSize` so the same cases pin the boundary on both) — and
+pins:
 
 - lengths just below the limit stay positive and usable;
 - each of the three overflow sites (ascii receiver, unicode receiver,
@@ -106,6 +110,29 @@ receiver). Mutation checks (restored from backup copies): removing the
 negative check from `concatLength` makes all three overflow cases fail;
 reverting just the ascii kindConcat site to the raw sum makes only the
 ascii case fail.
+
+## Follow-up from the strict review
+
+The strict review of this PR checked the earlier working assumption
+that `String.prototype.concat` could be left out because its
+`totalLen` only sums materialised strings. That assumption is wrong:
+the same materialised string can be passed repeatedly, so the sum is
+not bounded by memory. On a 32-bit platform, `"é".concat` with 256
+aliases of one 16 MiB string sums to 1 + 2^32, which wraps past a full
+turn back to 1; the unicode path then allocated `make([]uint16, 2)`
+and indexed past it, crashing the host with an unrecovered
+index-out-of-range panic instead of throwing. The two accumulation
+sites in `stringproto_concat` now also go through `concatLength`, and
+`TestStringProtoConcatLengthOverflow32Bit` pins the behaviour (it runs
+only on 32-bit platforms; in the development environment 386 binaries
+cannot execute, so there it is compile-verified only).
+
+The VM's `concatStrings` instruction was analysed as well: it flattens
+ropes first and feeds the summed length only to `strings.Builder` /
+`unicodeStringBuilder`, which are append-based — `Grow` is a capacity
+hint, and a negative sum already panics via `toStringLen` / `Grow`. A
+wrapped sum there can neither produce a wrong result nor crash, so it
+was left unchanged.
 
 ## Performance
 

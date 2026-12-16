@@ -251,14 +251,17 @@ func (r *Runtime) stringproto_concat(call FunctionCall) Value {
 		totalLen = u.Length()
 		allAscii = false
 	}
+	// The accumulated length goes through concatLength: the same
+	// materialised string can be passed repeatedly, so the sum is not
+	// bounded by memory and can overflow int on 32-bit platforms.
 	for i, arg := range call.Arguments {
 		a, u := devirtualizeString(arg.toString())
 		if u != nil {
 			allAscii = false
-			totalLen += u.Length()
+			totalLen = concatLength(totalLen, u.Length())
 			strs[i+1] = strUnicode(u)
 		} else {
-			totalLen += a.Length()
+			totalLen = concatLength(totalLen, a.Length())
 			strs[i+1] = strASCII(a)
 		}
 	}
