@@ -49,7 +49,6 @@ var (
 		"test/language/expressions/compound-assignment/S11.13.2_A7.2_T4.js":  true,
 
 		// floating point date calculations
-		"test/built-ins/Date/UTC/fp-evaluation-order.js": true,
 
 		// async iterator
 		// "test/language/expressions/dynamic-import/for-await-resolution-and-error.js": true,
@@ -57,10 +56,8 @@ var (
 		// FIXME bugs
 
 		// quantifier integer limit in regexp
-		"test/built-ins/RegExp/quantifier-integer-limit.js": true,
 
 		// 'new' with import
-		"test/language/expressions/dynamic-import/syntax/valid/new-covered-expression-is-valid.js": true,
 
 		// unpaired surrogates pairs in import/exports
 		"test/language/module-code/export-expname-import-unpaired-surrogate.js":  true,
