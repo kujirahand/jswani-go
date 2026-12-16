@@ -60,11 +60,6 @@ var (
 		// 'new' with import
 
 		// unpaired surrogates pairs in import/exports
-		"test/language/module-code/export-expname-import-unpaired-surrogate.js":  true,
-		"test/language/module-code/export-expname-from-unpaired-surrogate.js":    true,
-		"test/language/module-code/export-expname-from-as-unpaired-surrogate.js": true,
-		"test/language/module-code/export-expname-unpaired-surrogate.js":         true,
-		"test/language/module-code/export-expname-string-binding.js":             true,
 
 		// top level duip names
 		"test/language/module-code/early-dup-top-function.js": true,
@@ -75,12 +70,6 @@ var (
 		// This is mitigated by escaping them as \uXXXX, however because of this the RegExp source becomes
 		// `\uXXXX` instead of `<the actual UTF-16 code unit of XXXX>`.
 		// The resulting RegExp will work exactly the same, but it causes these tests to fail.
-		"test/annexB/built-ins/RegExp/RegExp-leading-escape-BMP.js":  true,
-		"test/annexB/built-ins/RegExp/RegExp-trailing-escape-BMP.js": true,
-		"test/language/literals/regexp/S7.8.5_A1.4_T2.js":            true,
-		"test/language/literals/regexp/S7.8.5_A1.1_T2.js":            true,
-		"test/language/literals/regexp/S7.8.5_A2.1_T2.js":            true,
-		"test/language/literals/regexp/S7.8.5_A2.4_T2.js":            true,
 
 		// RegExp CharacterClassEscapes
 

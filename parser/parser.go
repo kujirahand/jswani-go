@@ -55,6 +55,19 @@ type options struct {
 	module            bool
 	disableSourceMaps bool
 	sourceMapLoader   func(path string) ([]byte, error)
+	// rawSurrogateEscapes holds the \uXXXX escapes the caller inserted in place of raw lone surrogates.
+	rawSurrogateEscapes []RawSurrogateEscape
+}
+
+// RawSurrogateEscape describes one \uXXXX escape in the parser input that
+// was inserted in place of a raw lone surrogate code unit. Offset is the
+// byte offset of the escape's backslash in the input. Backslash is true
+// when the escape also replaced a backslash that immediately preceded the
+// surrogate (an escape introducer), so the original text had a backslash
+// at that position.
+type RawSurrogateEscape struct {
+	Offset    int
+	Backslash bool
 }
 
 // Option represents one of the options for the parser to use in the Parse methods. Currently supported are:
@@ -65,6 +78,15 @@ type Option func(*options)
 // are not in use.
 func WithDisableSourceMaps(opts *options) {
 	opts.disableSourceMaps = true
+}
+
+// WithRawSurrogateEscapes tells the parser which \uXXXX escapes in the
+// input were inserted in place of raw lone surrogates, so regexp literal
+// sources can restore the raw characters.
+func WithRawSurrogateEscapes(escapes []RawSurrogateEscape) Option {
+	return func(opts *options) {
+		opts.rawSurrogateEscapes = escapes
+	}
 }
 
 func IsModule(opts *options) {

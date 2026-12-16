@@ -275,7 +275,9 @@ type (
 		Idx     file.Idx
 		Literal string
 		Pattern string
-		Flags   string
+		// Source is the pattern with raw lone surrogates restored; empty means the same as Pattern.
+		Source string
+		Flags  string
 	}
 
 	SequenceExpression struct {
@@ -569,6 +571,7 @@ type (
 	ExportSpecifier struct {
 		IdentifierName unistring.String
 		Alias          unistring.String
+		IsStringName   bool // the first name was written as a string literal
 	}
 
 	HoistableDeclaration struct {

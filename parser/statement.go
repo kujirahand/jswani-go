@@ -1138,6 +1138,7 @@ func (self *_parser) parseExportDeclaration() *ast.ExportDeclaration {
 	case token.LEFT_BRACE:
 		namedExports := self.parseNamedExports()
 		fromClause := self.parseFromClause()
+		self.checkNoStringLocalExports(idx, namedExports, fromClause)
 		self.semicolon()
 		return &ast.ExportDeclaration{
 			Idx:          idx,
@@ -1240,6 +1241,7 @@ func (self *_parser) parseExportDeclaration() *ast.ExportDeclaration {
 		return exp
 	default:
 		namedExports := self.parseNamedExports()
+		self.checkNoStringLocalExports(idx, namedExports, nil)
 		self.semicolon()
 		return &ast.ExportDeclaration{
 			Idx:          idx,
@@ -1317,7 +1319,10 @@ func (self *_parser) parseExportFromClause() *ast.ExportFromClause {
 
 		if self.literal == "as" {
 			self.next()
+			aliasTok := self.token
+			aliasIdx := self.idx
 			alias := self.parseIdentifier()
+			self.checkModuleExportName(aliasIdx, aliasTok, alias.Name)
 			return &ast.ExportFromClause{
 				IsWildcard: true,
 				Alias:      alias.Name,
@@ -1365,10 +1370,14 @@ func (self *_parser) parseExportsList() (exportsList []*ast.ExportSpecifier) {
 }
 
 func (self *_parser) parseExportSpecifier() *ast.ExportSpecifier {
+	nameTok := self.token
+	nameIdx := self.idx
 	identifier := self.parseIdentifier()
+	self.checkModuleExportName(nameIdx, nameTok, identifier.Name)
+	isString := nameTok == token.STRING
 
 	if self.token != token.IDENTIFIER {
-		return &ast.ExportSpecifier{IdentifierName: identifier.Name}
+		return &ast.ExportSpecifier{IdentifierName: identifier.Name, IsStringName: isString}
 	}
 
 	if self.literal != "as" {
@@ -1376,11 +1385,58 @@ func (self *_parser) parseExportSpecifier() *ast.ExportSpecifier {
 	}
 	self.next()
 
+	aliasTok := self.token
+	aliasIdx := self.idx
 	alias := self.parseIdentifier()
+	self.checkModuleExportName(aliasIdx, aliasTok, alias.Name)
 
 	return &ast.ExportSpecifier{
 		IdentifierName: identifier.Name,
 		Alias:          alias.Name,
+		IsStringName:   isString,
+	}
+}
+
+// checkModuleExportName reports an error if a string literal used as a module export name is not
+// well-formed Unicode (i.e. contains an unpaired surrogate).
+func (self *_parser) checkModuleExportName(idx file.Idx, tok token.Token, value unistring.String) {
+	if tok != token.STRING {
+		return
+	}
+	units := value.AsUtf16()
+	if units == nil {
+		return
+	}
+	if len(units) > 0 && units[0] == unistring.BOM {
+		units = units[1:]
+	}
+	for i := 0; i < len(units); i++ {
+		u := units[i]
+		switch {
+		case u >= 0xD800 && u <= 0xDBFF:
+			if i+1 < len(units) && units[i+1] >= 0xDC00 && units[i+1] <= 0xDFFF {
+				i++
+				continue
+			}
+			self.error(idx, "module export name must be well-formed Unicode")
+			return
+		case u >= 0xDC00 && u <= 0xDFFF:
+			self.error(idx, "module export name must be well-formed Unicode")
+			return
+		}
+	}
+}
+
+// checkNoStringLocalExports reports an error for `export { "name" }` without a from clause.
+func (self *_parser) checkNoStringLocalExports(idx file.Idx, namedExports *ast.NamedExports, fromClause *ast.FromClause) {
+	if fromClause != nil || namedExports == nil {
+		return
+	}
+	for _, spec := range namedExports.ExportsList {
+		if spec.IsStringName {
+			self.error(idx, "export specifier name cannot be a string literal without a 'from' clause")
+			return
+		}
 	}
 }
 
@@ -1470,9 +1526,12 @@ func (self *_parser) parseImportsList() (importsList []*ast.ImportSpecifier) {
 }
 
 func (self *_parser) parseImportSpecifier() *ast.ImportSpecifier {
+	nameTok := self.token
+	nameIdx := self.idx
 	importSpecifier := &ast.ImportSpecifier{
 		IdentifierName: self.parseImportedBinding().Name,
 	}
+	self.checkModuleExportName(nameIdx, nameTok, importSpecifier.IdentifierName)
 
 	if self.token == token.IDENTIFIER && self.literal == "as" {
 		self.next() // skip "as"
