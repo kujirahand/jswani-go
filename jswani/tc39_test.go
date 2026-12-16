@@ -73,11 +73,6 @@ var (
 		"test/language/module-code/early-dup-top-function.js": true,
 
 		// restricted Unicode regexp syntax
-		"test/built-ins/RegExp/unicode_restricted_incomplete_quantifier.js":          true,
-		"test/built-ins/RegExp/unicode_restricted_identity_escape_alpha.js":          true,
-		"test/built-ins/RegExp/unicode_restricted_identity_escape.js":                true,
-		"test/built-ins/RegExp/unicode_restricted_brackets.js":                       true,
-		"test/annexB/built-ins/RegExp/prototype/compile/pattern-string-invalid-u.js": true,
 
 		// Because regexp2 compiler works in UTF-8 it is not possible to pass strings containing lone surrogates.
 		// This is mitigated by escaping them as \uXXXX, however because of this the RegExp source becomes
@@ -103,8 +98,6 @@ var (
 		"test/built-ins/RegExp/CharacterClassEscapes/character-class-digit-class-escape-positive-cases.js":          true,
 		"test/built-ins/RegExp/CharacterClassEscapes/character-class-digit-class-escape-negative-cases.js":          true,
 		"test/built-ins/RegExp/CharacterClassEscapes/character-class-non-whitespace-class-escape-positive-cases.js": true,
-
-		"test/language/literals/regexp/named-groups/invalid-identity-escape-in-capture-u.js": true,
 
 		// Language tests (module)
 		"test/language/module-code/ambiguous-export-bindings/namespace-unambiguous-if-export-star-as-from-and-import-star-as-and-export.js": true,
@@ -187,11 +180,8 @@ func init() {
 	}
 
 	skip(
-		"test/language/statements/for-await-of/let-block-with-newline.js",
-		"test/language/statements/for-await-of/let-identifier-with-newline.js",
 
-		// restricted unicode regexp syntax
-		"test/language/literals/regexp/u-",
+	// restricted unicode regexp syntax
 	)
 }
 
