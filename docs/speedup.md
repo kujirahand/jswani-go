@@ -957,3 +957,43 @@ remains faster.
   equivalent by construction (the split `mstart == 0` skip is
   subsumed by `mstart == lastIndex`). Full record:
   [string-regexp-168.md](string-regexp-168.md).
+
+### 2026-12-16 — Sorting: snapshot sort for dense arrays (Issue #171)
+
+- Profiling split the gap into path waste and engine wall.
+  Only two of the benchmark's six sections call the built-in
+  sort; the rest is hand-written sorts running as JavaScript.
+  The waste: the built-in sort ran through `sort.Stable` over
+  an interface, so every element access paid generic
+  `sortGet`/`swap` property machinery (~8.5 ms per
+  10000-element sort, ~31% of the section), and the default
+  comparison re-ran `toString()` — allocating for numbers —
+  on every comparison. The wall: the comparator's JavaScript
+  execution (~18.5 ms of a ~26 ms sort) and the hand-written
+  sections (~550 ms).
+- Fixes: fully dense standard arrays are sorted on a pooled
+  snapshot with `slices.SortStableFunc` and written back
+  (directly when provably untouched, generically otherwise);
+  the default comparison decorates string keys once when a
+  non-string primitive is present (skipped for all-string
+  arrays, where conversion is free); `toSorted` shares the
+  same machinery. The snapshot also gives sort the spec's
+  semantics — a throwing comparator now leaves the array
+  unmodified — and fixes a crash: a comparator that shrank
+  the array previously panicked the process with an
+  index-out-of-range in the swap path.
+- Measured (interleaved A/B, 7 rounds, medians): the whole
+  benchmark 1,053 → 984 ms (−6.6%), sections built-in
+  numeric −11% / built-in string −10%; micro-benchmarks:
+  comparator sort −11…−21%, default numeric sort −58%
+  (B/op −94%), toSorted −8%, default string sort neutral.
+  B/op +4.1% is the one-time pooled buffers per Runtime;
+  allocs unchanged. Same-session ratio to the go-quickjs
+  interpreter moved ~2.9x → ~2.8x — an improvement, not a
+  win; the remaining gap is the wall above. Semantics are
+  pinned by jswani/tests/sorting_fastpath_semantics_test.go
+  (written before optimising; the shrink case crashes the
+  old code) and activation by an opcount test; four guard
+  mutations are detected and one is defensive by
+  construction (the buffer depth guard — `take` detaches
+  the cache). Full record: [sorting-171.md](sorting-171.md).
