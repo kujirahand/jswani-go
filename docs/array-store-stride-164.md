@@ -110,12 +110,13 @@ that tmp; the skipped `_nAdd` on the same tmp; a popping
 stash-relative `*1` variants do not match, as in form B.
 
 `arrayStoreLoop` gains `formC` and `strideAbs`. `exec` shares
-everything with form B — stride validation (numeric, non-zero,
-integral, monotone with the test), the remaining-iteration
-estimate gate, the receiver guards, the direct backing-slice
-stores, the sparse-density hand-over, the 1024-iteration chunking
-and the `floatToValue` write-back — and differs only in where the
-stride is read.
+everything with form B — stride validation (numeric, finite,
+non-zero, integral, monotone with the test; factored into
+`storeLoopStrideOK`), the remaining-iteration estimate gate, the
+receiver guards, the direct backing-slice stores, the
+sparse-density hand-over, the 1024-iteration chunking and the
+`floatToValue` write-back — and differs only in where the stride
+is read.
 
 ## Occurrence
 
@@ -161,16 +162,18 @@ wins are unaffected (neither program contains a store loop).
 ## Verification
 
 - Semantics first: `jswani/array_store_stride_internal_test.go`
-  pins emission (5 positive shapes including the marking kernel
+  pins emission (6 positive shapes including the marking kernel
   and a specialisation-off variant that exercises the plain
   `_nOp3` carrier, 8 negative shapes), deopt emission (proto
   setter, frozen, fractional and string strides, object
-  receiver), 19 differential cases (strides 1–7 and negative,
+  receiver), 22 differential cases (strides 1–7 and negative,
   chunk crossing and post-loop write-back, fractional / string /
   undefined / infinite strides, proto setter, frozen, mid-loop
   sparse hand-over, stride rewritten between entries, recursion
-  across activations, float-kind induction start) and internal
-  state (objCount parity, sparse conversion).
+  across activations, the parent's stride slot reused after a
+  recursive call, an unwritten stride slot read through the
+  epoch check, a non-array receiver, float-kind induction start)
+  and internal state (objCount parity, sparse conversion).
 - The #163 lesson was applied and still bit once: differential
   cases must clear the 32-iteration estimate gate to exercise a
   guard, because the stride guards run before the gate but the
@@ -196,11 +199,18 @@ wins are unaffected (neither program contains a store loop).
     it skips as a matched pair, so a `'-'` `_nOp3` always pairs
     with `_nSub` and the `_nAdd` identity check at the next slot
     rejects it first. The `op` check stays as defence in depth;
-  - stride direction check flipped (exec): **survived, analysed
-    as backstopped** — a wrong-direction step makes the estimate
-    negative, so the gate deopts before the body runs, and the
-    [0, length) hand-over would catch any residual case. The
-    check stays as one layer of the defence.
+  - stride direction check flipped (exec): **survived the
+    original suite; killed after the review fix below**. The
+    original analysis called the check backstopped — a
+    wrong-direction step makes the estimate negative, so the
+    gate deopts before the body runs, and the [0, length)
+    hand-over would catch any residual case — and semantically
+    it is. But that explains why flipping the check is harmless,
+    not why the mutant survived: no test verified that the fused
+    body actually ran. Emission counts are compile-time, and a
+    differential compares results, which an entry deopt leaves
+    identical. The strict review found this by applying the
+    flip and watching the whole suite stay green.
   Not mutated, with reasons: the `skip == 1` check (an `_nOp3`
   with a different skip cannot occur at the update position —
   `finish` absorbs only a `storeNumSlot`), estimate arithmetic
@@ -208,6 +218,29 @@ wins are unaffected (neither program contains a store loop).
   position taken in #162), and the write-back rule (the
   alternative rule is indistinguishable from JS for the float
   start case, the equivalence form B already accepts).
+- Review follow-up (the fixes the strict review required before
+  merge): emission now asserts the form C count per case, not
+  only the total; a fused-iteration counter on the instruction
+  (`fusedIters`) pins that the fused body itself ran —
+  `TestArrayStoreStrideFusedExecution` requires exact fused
+  iteration counts for the form-C-only shapes and a zero count
+  for every deopt shape — and with it the flipped-direction
+  mutant above is killed. The five emission negatives that used
+  a parameter receiver (countdown subtract, swapped operands,
+  captured stride, parameter stride, let induction) now use a
+  local receiver, so they reach the update-shape checks they
+  name; the matcher store/load target mutants are still killed
+  by them. The stride validation is factored into
+  `storeLoopStrideOK` with an explicit `math.IsInf` rejection —
+  an infinite stride previously passed the integrality check
+  (`Trunc(+Inf)` is `+Inf`) and was rejected only as a side
+  effect of the estimate gate — and unit tests pin the helper,
+  which also kills the IsInf-removal and integrality-removal
+  mutants directly. Coverage added: the parent's stride slot
+  reused after a recursive call, an unwritten stride slot (the
+  epoch-miss read), and a non-array receiver differential; the
+  deopt-emission fractional-stride bound now matches the
+  differential case (200, not 50).
 - `go vet ./...`, `go test -short ./...`, the full
   `go test ./jswani` including the Test262 suite (run with the
   main tree's test262 checkout temporarily linked in, as in

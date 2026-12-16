@@ -42,39 +42,45 @@ const strideSieveBody = `
 	return count;`
 
 func TestArrayStoreStrideEmission(t *testing.T) {
+	// wantC pins how many of the fused loops use the form C
+	// update specifically: a total count alone is not enough,
+	// because a case with a form A loop alongside (sieve marking)
+	// would still pass if the form C match silently stopped
+	// working (the review of this issue).
 	cases := map[string]struct {
-		src  string
-		want int
+		src   string
+		want  int
+		wantC int
 	}{
 		// A plain local stride: s is slot-allocated because its
 		// only access is the numeric update read.
 		"plain local stride": {
-			`function f(){ var a = new Array(200); var s = 3; for (var k = 0; k < 200; k += s) { a[k] = 1; } return a.length } f()`, 1,
+			`function f(){ var a = new Array(200); var s = 3; for (var k = 0; k < 200; k += s) { a[k] = 1; } return a.length } f()`, 1, 1,
 		},
 		// The marking kernel: the fill loop fuses as form A and
 		// the marking loop as form C (its stride is the slotted
 		// outer variable).
 		"sieve marking": {
-			`function f(m){` + strideSieveBody + `} f(100)`, 2,
+			`function f(m){` + strideSieveBody + `} f(100)`, 2, 1,
 		},
 		// Marking only, no fill: the one fused loop is form C.
 		"marking only": {
-			`function f(n){ var flags = new Array(n); for (var i = 2; i < n; i++) { for (var k = i + i; k <= n; k += i) { flags[k] = false; } } return flags.length } f(10)`, 1,
+			`function f(n){ var flags = new Array(n); for (var i = 2; i < n; i++) { for (var k = i + i; k <= n; k += i) { flags[k] = false; } } return flags.length } f(10)`, 1, 1,
 		},
 		// A stride var initialised from a parameter. (The
 		// receiver is a local array: a parameter receiver is
 		// outside the matcher's scope for every form, as the
 		// store's receiver must be a plain stack local.)
 		"param copied to var": {
-			`function f(n, s0){ var a = new Array(n); var s = s0; var x = s * 2; for (var k = 0; k < n; k += s) { a[k] = 0; } return a.length + x } f(100, 3)`, 1,
+			`function f(n, s0){ var a = new Array(n); var s = s0; var x = s * 2; for (var k = 0; k < n; k += s) { a[k] = 0; } return a.length + x } f(100, 3)`, 1, 1,
 		},
 		// The plain-assignment spelling of the same update.
 		"assign form": {
-			`function f(n){ var a = new Array(n); var s = 3; var x = s * 2; for (var k = 0; k < n; k = k + s) { a[k] = 0; } return a.length + x } f(100)`, 1,
+			`function f(n){ var a = new Array(n); var s = 3; var x = s * 2; for (var k = 0; k < n; k = k + s) { a[k] = 0; } return a.length + x } f(100)`, 1, 1,
 		},
 		// Inclusive bound.
 		"inclusive bound": {
-			`function f(){ var a = new Array(200); var s = 3; for (var k = 0; k <= 200; k += s) { a[k] = 1; } return a.length } f()`, 1,
+			`function f(){ var a = new Array(200); var s = 3; for (var k = 0; k <= 200; k += s) { a[k] = 1; } return a.length } f()`, 1, 1,
 		},
 	}
 	for name, c := range cases {
@@ -82,8 +88,12 @@ func TestArrayStoreStrideEmission(t *testing.T) {
 			if n := storeLoopCount(compileStoreLoopTest(t, c.src, false)); n != 0 {
 				t.Fatalf("fusion off: %d loops", n)
 			}
-			if n := storeLoopCount(compileStoreLoopTest(t, c.src, true)); n != c.want {
+			p := compileStoreLoopTest(t, c.src, true)
+			if n := storeLoopCount(p); n != c.want {
 				t.Fatalf("fusion on: %d loops, want %d", n, c.want)
+			}
+			if n := storeLoopFormCCount(p); n != c.wantC {
+				t.Fatalf("fusion on: %d form C loops, want %d", n, c.wantC)
 			}
 		})
 	}
@@ -91,17 +101,25 @@ func TestArrayStoreStrideEmission(t *testing.T) {
 
 func TestArrayStoreStrideEmissionNegative(t *testing.T) {
 	cases := map[string]string{
+		// The receiver is a local array in every case below, so
+		// each case reaches the update-shape checks it is named
+		// for: with a parameter receiver the matcher declines at
+		// its receiver check and the update is never examined.
+		// (The first five cases originally used a parameter
+		// receiver, which left the update rejection itself
+		// unverified — the review of this issue.)
+		//
 		// A subtraction update is a different _nOp3 (form B does
 		// not accept '-' either).
-		"countdown subtract": `function f(a, n){ var s = 3; var x = s * 2; for (var k = n; k > 0; k -= s) { a[k] = 0; } return a.length + x } f(new Array(100), 100)`,
+		"countdown subtract": `function f(n){ var a = new Array(n); var s = 3; var x = s * 2; for (var k = n; k > 0; k -= s) { a[k] = 0; } return a.length + x } f(100)`,
 		// Swapped operands never become an _nOp3 at all.
-		"swapped operands": `function f(a, n){ var s = 3; var x = s * 2; for (var k = 0; k < n; k = s + k) { a[k] = 0; } return a.length + x } f(new Array(100), 100)`,
+		"swapped operands": `function f(n){ var a = new Array(n); var s = 3; var x = s * 2; for (var k = 0; k < n; k = s + k) { a[k] = 0; } return a.length + x } f(100)`,
 		// A captured stride lives in the stash, not a numeric
 		// slot: the update reads it with loadNumStash.
-		"captured stride": `function f(a, n){ var s = 3; var g = function() { return s; }; for (var k = 0; k < n; k += s) { a[k] = 0; } return g() } f(new Array(100), 100)`,
+		"captured stride": `function f(n){ var a = new Array(n); var s = 3; var g = function() { return s; }; for (var k = 0; k < n; k += s) { a[k] = 0; } return g() } f(100)`,
 		// A parameter stride is read through captureBinary, a
 		// different instruction family (Issue #164 docs).
-		"param stride": `function f(a, n, s){ for (var k = s; k < n; k += s) { a[k] = 0; } return a.length } f(new Array(100), 100, 3)`,
+		"param stride": `function f(n, s){ var a = new Array(n); for (var k = s; k < n; k += s) { a[k] = 0; } return a.length } f(100, 3)`,
 		// The update stores into a different variable than the
 		// induction variable. (j is read generically twice after
 		// the loop so it stays on the frame stack and the update
@@ -115,7 +133,7 @@ func TestArrayStoreStrideEmissionNegative(t *testing.T) {
 		"update loads elsewhere": `function f(n){ var a = new Array(n); var s = 3; var j = 0; for (var k = 0; k < n; j = j + s) { a[k] = 1; } return [j, j, j].join(",") } f(10)`,
 		// A let induction variable updates through a regBin
 		// block, not an _nOp3.
-		"let induction": `function f(a, n, s){ for (let k = s; k < n; k += s) { a[k] = 0; } return a.length } f(new Array(100), 100, 3)`,
+		"let induction": `function f(n, s){ var a = new Array(n); for (let k = s; k < n; k += s) { a[k] = 0; } return a.length } f(100, 3)`,
 		// The stride operand is the induction variable itself
 		// (never slotted, so this is the numStackBin family and
 		// form B already rejects it).
@@ -142,6 +160,9 @@ func TestArrayStoreStrideEmissionNoSpecialise(t *testing.T) {
 	if n := storeLoopCount(compileStoreLoopTest(t, pos, true)); n != 1 {
 		t.Fatalf("plain _nOp3: %d loops fused, want 1", n)
 	}
+	if n := storeLoopFormCCount(compileStoreLoopTest(t, pos, true)); n != 1 {
+		t.Fatalf("plain _nOp3: %d form C loops fused, want 1", n)
+	}
 	neg := `function f(n){ var a = new Array(n); var s = 3; var x = s * 2; for (var k = n; k > 0; k -= s) { a[k] = 0; } return a.length + x } f(100)`
 	if n := storeLoopCount(compileStoreLoopTest(t, neg, true)); n != 0 {
 		t.Fatalf("plain _nOp3 '-': %d loops fused, want 0", n)
@@ -153,8 +174,10 @@ func TestArrayStoreStrideEmissionNoSpecialise(t *testing.T) {
 // meant to exercise the fused body or a guard must run at least
 // arrayStoreLoopMinIters iterations (the estimate gate deopts
 // shorter loops before any guard is consulted — see the warning in
-// TestArrayStoreLoopDifferential), and must actually fuse, which
-// the runner asserts.
+// TestArrayStoreLoopDifferential), and must actually fuse as
+// form C, which the runner asserts: a total count alone would
+// also pass on a form A loop fused alongside (the sieve's fill),
+// leaving the form C path itself unexercised.
 func TestArrayStoreStrideDifferential(t *testing.T) {
 	cases := []string{
 		// Basic strided fills, several strides and remainders.
@@ -209,6 +232,20 @@ func TestArrayStoreStrideDifferential(t *testing.T) {
 		// (epoch isolation). Both loops run at least the gate's
 		// 32 iterations (400/3 and 300/7), so both actually fuse.
 		`function g(n, s0){ var a = new Array(n); var st = s0; var x = st * 2; for (var k = 0; k < n; k += st) { a[k] = 1; } var inner = 0; if (n > 350) { inner = g(300, 7); } var c = 0; for (var i = 0; i < n; i++) { if (a[i] === 1) { c++; } } return c + inner + x } g(400, 3)`,
+		// Recursion with the parent's stride slot reused after
+		// the child activation returns: the second entry must
+		// re-read the parent's own slot value (the child's
+		// activation ran on its own fusedTmp/slotGen slices in
+		// between).
+		`function g(n, s0){ var a = new Array(n); var st = s0; var x = st * 2; for (var k = 0; k < n; k += st) { a[k] = 1; } var inner = 0; if (n > 350) { inner = g(300, 7); for (var k = 0; k < n; k += st) { a[k] = 2; } } var c1 = 0, c2 = 0; for (var i = 0; i < n; i++) { if (a[i] === 1) { c1++; } if (a[i] === 2) { c2++; } } return c1 + c2 * 1000 + inner + x } g(400, 3)`,
+		// A stride slot this activation never wrote: the second
+		// call's slot reads as undefined through the epoch check
+		// (the first call wrote its own activation's slot), so
+		// the fused entry deopts and the generic update produces
+		// NaN, exactly as with a plain undefined stride.
+		`function g(c){ var a = new Array(200); var s; if (c) { s = 3; } for (var k = 0; k < 200; k += s) { a[k] = 1; } return [a[0], String(k), a.length].join(",") } function f(){ return g(true) + "|" + g(false) } f()`,
+		// Receiver is not an array: the fused entry deopts.
+		`function f(){ var a = {}; var s = 3; for (var k = 0; k < 200; k += s) { a[k] = true; } return Object.keys(a).length } f()`,
 		// Integral float induction start (float write-back).
 		`function f(){ var a = new Array(200); var s = 3; for (var k = Math.sqrt(4); k < 200; k += s) { a[k] = 1; } return [k, a[2], a[197]].join(",") } f()`,
 	}
@@ -219,6 +256,9 @@ func TestArrayStoreStrideDifferential(t *testing.T) {
 				p := compileStoreLoopTest(t, src, on)
 				if on && storeLoopCount(p) == 0 {
 					t.Fatal("no loop fused; the differential would be vacuous")
+				}
+				if on && storeLoopFormCCount(p) == 0 {
+					t.Fatal("no form C loop fused; the differential would not exercise form C")
 				}
 				v, err := r.RunProgram(p)
 				if err != nil {
@@ -247,14 +287,18 @@ func TestArrayStoreStrideDeoptEmitted(t *testing.T) {
 	cases := map[string]string{
 		"proto setter":      `function f(){ Object.defineProperty(Array.prototype, "6", { set: function(v) {}, configurable: true }); var a = new Array(200); var s = 3; for (var k = 0; k < 200; k += s) { a[k] = true; } delete Array.prototype[6]; return 0 } f()`,
 		"frozen":            `function f(){ var a = Object.freeze(new Array(200)); var s = 3; for (var k = 0; k < 200; k += s) { a[k] = true; } return 0 } f()`,
-		"fractional stride": `function f(){ var a = new Array(50); var s = 2.5; for (var k = 0; k < 50; k += s) { a[k] = 1; } return 0 } f()`,
+		"fractional stride": `function f(){ var a = new Array(200); var s = 2.5; for (var k = 0; k < 200; k += s) { a[k] = 1; } return 0 } f()`,
 		"string stride":     `function f(){ var a = new Array(50); var s = "2"; for (var k = 0; k < 50; k += s) { a[k] = 1; } return 0 } f()`,
 		"object receiver":   `function f(){ var a = {}; var s = 3; for (var k = 0; k < 200; k += s) { a[k] = true; } return Object.keys(a).length } f()`,
 	}
 	for name, src := range cases {
 		t.Run(name, func(t *testing.T) {
-			if n := storeLoopCount(compileStoreLoopTest(t, src, true)); n != 1 {
+			p := compileStoreLoopTest(t, src, true)
+			if n := storeLoopCount(p); n != 1 {
 				t.Fatalf("%d loops fused, want 1 (deopt coverage lost)", n)
+			}
+			if n := storeLoopFormCCount(p); n != 1 {
+				t.Fatalf("%d form C loops fused, want 1 (deopt coverage lost)", n)
 			}
 		})
 	}
@@ -265,24 +309,8 @@ func TestArrayStoreStrideDeoptEmitted(t *testing.T) {
 // objCount the generic path leaves, and the sparse hand-over must
 // leave the array in sparse storage.
 func TestArrayStoreStrideInternalState(t *testing.T) {
-	run := func(src string, on bool) Value {
+	run := func(p *Program) Value {
 		r := New()
-		p := compileStoreLoopTest(t, src, on)
-		if on && storeLoopCount(p) == 0 {
-			t.Fatal("no loop fused; the state assertions would be vacuous")
-		}
-		v, err := r.RunProgram(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return v
-	}
-	runCount := func(src string, want int) Value {
-		r := New()
-		p := compileStoreLoopTest(t, src, true)
-		if n := storeLoopCount(p); n != want {
-			t.Fatalf("%d loops fused, want %d; the state assertions would be vacuous", n, want)
-		}
 		v, err := r.RunProgram(p)
 		if err != nil {
 			t.Fatal(err)
@@ -301,7 +329,11 @@ func TestArrayStoreStrideInternalState(t *testing.T) {
 		return arr
 	}
 	fill := `function f(){ var a = new Array(2000); var s = 2; for (var k = 0; k < 2000; k += s) { a[k] = 1; } return a } f()`
-	off, on := arrOf(run(fill, false)), arrOf(run(fill, true))
+	fillOn := compileStoreLoopTest(t, fill, true)
+	if n := storeLoopFormCCount(fillOn); n != 1 {
+		t.Fatalf("%d form C loops fused, want 1; the state assertions would be vacuous", n)
+	}
+	off, on := arrOf(run(compileStoreLoopTest(t, fill, false))), arrOf(run(fillOn))
 	if off.objCount != on.objCount || len(off.values) != len(on.values) || off.length != on.length {
 		t.Fatalf("fill state differs: off objCount=%d values=%d length=%d, on objCount=%d values=%d length=%d",
 			off.objCount, len(off.values), off.length, on.objCount, len(on.values), on.length)
@@ -309,14 +341,133 @@ func TestArrayStoreStrideInternalState(t *testing.T) {
 	if on.objCount != 1000 {
 		t.Fatalf("objCount = %d, want 1000", on.objCount)
 	}
+	// The state above is identical on the generic path, so it
+	// cannot show the fused body ran; the iteration counter can.
+	if n := storeLoopFusedIters(fillOn); n != 1000 {
+		t.Fatalf("fused iterations = %d, want 1000 (the fused body must have run)", n)
+	}
 
 	sparse := `function f(){ var a = new Array(20000); for (var j = 0; j < 350; j++) { a[j] = 1; } var s = 100; for (var k = 4000; k < 20000; k += s) { a[k] = 1; } return a } f()`
 	// The prefill fuses as form A and the strided loop as form C;
 	// pin both so the sparse assertion exercises the form C
 	// hand-over, not only the generic path.
-	obj, _ := asObject(runCount(sparse, 2))
+	sparseOn := compileStoreLoopTest(t, sparse, true)
+	if n := storeLoopCount(sparseOn); n != 2 {
+		t.Fatalf("%d loops fused, want 2; the state assertions would be vacuous", n)
+	}
+	if n := storeLoopFormCCount(sparseOn); n != 1 {
+		t.Fatalf("%d form C loops fused, want 1; the sparse assertion would not exercise form C", n)
+	}
+	obj, _ := asObject(run(sparseOn))
 	if _, ok := obj.self.(*sparseArrayObject); !ok {
 		t.Fatalf("sparse hand-over: self is %T, want *sparseArrayObject", obj.self)
+	}
+}
+
+// TestArrayStoreStrideFusedExecution pins that the fused form C
+// body itself runs — not merely that a loop fused at compile time
+// and the program produced the right answer. The fused and
+// generic paths are semantically identical, so a guard mutation
+// that deopts every entry (the review of this issue flipped the
+// stride direction check and watched every result-based test
+// stay green) is visible only in the fused instruction's
+// iteration counter. Cases that must run assert the counter,
+// with exact counts where the shape is form-C-only and fully
+// fused; cases that must deopt assert it stays at 0, which also
+// keeps the deopt coverage honest: the instruction must exist
+// (form C emission is asserted) yet never run its body. Every
+// case also runs with fusion off and requires the same result.
+func TestArrayStoreStrideFusedExecution(t *testing.T) {
+	// want is the exact number of fused iterations, or -1 for
+	// "some, count not pinned" (the program also fuses a form A
+	// loop, or hands over mid-loop, so the form C share is not
+	// fixed by the source alone).
+	runs := map[string]struct {
+		src  string
+		want int64
+	}{
+		// Form-C-only shapes with fully fused runs: these are
+		// the cases that detect a direction-check flip, in both
+		// directions.
+		"plain fill": {
+			`function f(){ var a = new Array(200); var s = 3; for (var k = 0; k < 200; k += s) { a[k] = 1; } return a.length } f()`, 67,
+		},
+		"chunk crossing": {
+			`function f(){ var a = new Array(5000); var s = 2; for (var k = 0; k < 5000; k += s) { a[k] = 1; } return a.length } f()`, 2500,
+		},
+		"countdown": {
+			`function f(){ var a = new Array(201); var s = -3; for (var k = 200; k > 0; k += s) { a[k] = 1; } return a.length } f()`, 67,
+		},
+		// Shapes whose fused share is not fixed: the sieve also
+		// fuses its form A fill, and the sparse case hands over
+		// to the generic path part-way through.
+		"sieve marking": {
+			`function f(m){` + strideSieveBody + `} f(1000)`, -1,
+		},
+		"sparse hand-over": {
+			`function f(){ var a = new Array(20000); for (var j = 0; j < 350; j++) { a[j] = 1; } var s = 100; for (var k = 4000; k < 20000; k += s) { a[k] = 1; } return a.length } f()`, -1,
+		},
+		"stride rewritten between entries": {
+			`function f(){ var a1 = new Array(300); var a2 = new Array(300); var a3 = new Array(300); var arrs = [a1, a2, a3]; var s = 1; for (var r = 0; r < 3; r++) { var a = arrs[r]; for (var k = 0; k < 300; k += s) { a[k] = 1; } s += 1; } return a3.length } f()`, -1,
+		},
+		"recursion": {
+			`function g(n, s0){ var a = new Array(n); var st = s0; var x = st * 2; for (var k = 0; k < n; k += st) { a[k] = 1; } var inner = 0; if (n > 350) { inner = g(300, 7); } return inner + x } g(400, 3)`, -1,
+		},
+	}
+	for name, c := range runs {
+		t.Run("runs/"+name, func(t *testing.T) {
+			p := compileStoreLoopTest(t, c.src, true)
+			if n := storeLoopFormCCount(p); n == 0 {
+				t.Fatal("no form C loop fused; the execution assertion would be vacuous")
+			}
+			if _, err := New().RunProgram(p); err != nil {
+				t.Fatal(err)
+			}
+			got := storeLoopFusedIters(p)
+			if c.want >= 0 && got != c.want {
+				t.Fatalf("fused iterations = %d, want %d (the fused body must have run)", got, c.want)
+			}
+			if c.want < 0 && got == 0 {
+				t.Fatal("fused iterations = 0; the fused body never ran")
+			}
+		})
+	}
+	deopts := map[string]string{
+		// The stride guards reject these at entry.
+		"fractional stride": `function f(){ var a = new Array(200); var s = 2.5; for (var k = 0; k < 200; k += s) { a[k] = 1; } return a.length } f()`,
+		"string stride":     `function f(){ var a = new Array(50); var s = "2"; for (var k = 0; k < 50; k += s) { a[k] = 1; } return a.length } f()`,
+		"undefined stride":  `function f(){ var a = new Array(50); var s; for (var k = 0; k < 50; k += s) { a[k] = 1; } return a.length } f()`,
+		"infinite stride":   `function f(){ var a = new Array(40); var s = 1/0; for (var k = 0; k < 40; k += s) { a[k] = 1; } return a.length } f()`,
+		// Too few estimated iterations: the entry gate deopts
+		// before any guard is consulted.
+		"estimate gate": `function f(){ var a = new Array(40); var s = 1000; for (var k = 0; k < 40; k += s) { a[k] = 1; } return a.length } f()`,
+		// The receiver / chain guards reject these after the
+		// estimate gate.
+		"proto setter":    `function f(){ Object.defineProperty(Array.prototype, "6", { set: function(v) {}, configurable: true }); var a = new Array(200); var s = 3; for (var k = 0; k < 200; k += s) { a[k] = true; } delete Array.prototype[6]; return 0 } f()`,
+		"frozen":          `function f(){ var a = Object.freeze(new Array(200)); var s = 3; for (var k = 0; k < 200; k += s) { a[k] = true; } return 0 } f()`,
+		"object receiver": `function f(){ var a = {}; var s = 3; for (var k = 0; k < 200; k += s) { a[k] = true; } return Object.keys(a).length } f()`,
+	}
+	for name, src := range deopts {
+		t.Run("deopts/"+name, func(t *testing.T) {
+			p := compileStoreLoopTest(t, src, true)
+			if n := storeLoopFormCCount(p); n != 1 {
+				t.Fatalf("%d form C loops fused, want 1; the deopt assertion would be vacuous", n)
+			}
+			v, err := New().RunProgram(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := storeLoopFusedIters(p); n != 0 {
+				t.Fatalf("fused iterations = %d, want 0 (the entry must have deopted)", n)
+			}
+			off, err := New().RunProgram(compileStoreLoopTest(t, src, false))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v.String() != off.String() {
+				t.Fatalf("on=%q off=%q", v, off)
+			}
+		})
 	}
 }
 

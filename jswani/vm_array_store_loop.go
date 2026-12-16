@@ -1,6 +1,9 @@
 package jswani
 
-import "math"
+import (
+	"math"
+	"sync/atomic"
+)
 
 // arrayStoreLoopChunk bounds the iterations one arrayStoreLoop
 // execution runs before it writes the induction variable back and
@@ -55,6 +58,18 @@ type arrayStoreLoop struct {
 	strideAbs uint32       // form C: the stride operand's numeric slot
 	delta     int8         // form A update step (+1 or -1)
 	exitOff   int32        // exit pc relative to the loop head pc
+
+	// fusedIters counts the iterations the fused body itself has
+	// executed across all entries, as opposed to entries that
+	// deopted to the original instructions. The fused and generic
+	// paths are semantically identical, so no result-based test
+	// can tell whether the body ran; this counter exists so tests
+	// can pin that it did (a guard mutation that deopts every
+	// entry is otherwise invisible — the review of Issue #164
+	// found exactly that). It is atomic because a Program, and
+	// with it this instruction, is shared between concurrent
+	// Runtimes.
+	fusedIters atomic.Int64
 }
 
 // storeLoopEstimate estimates how many iterations the loop will
@@ -82,6 +97,27 @@ func storeLoopEstimate(op uint8, ind, bound, step float64) float64 {
 		return math.Ceil(n)
 	}
 	return math.Floor(n) + 1
+}
+
+// storeLoopStrideOK reports whether a stride read at fused entry
+// is a monotone index step for a loop tested with op: a finite,
+// non-zero integer whose sign agrees with the comparison
+// direction. Anything else — zero, a fraction, an infinity, or a
+// step against the test — makes the generic update do something
+// the fused model does not (coercion, named-property stores, a
+// non-monotone walk), so exec deopts. The finiteness check is
+// explicit: an infinite stride would otherwise pass the
+// integrality check (math.Trunc(+Inf) is +Inf), and its rejection
+// would rest on the estimate gate returning 0 for the undefined
+// quotient alone.
+func storeLoopStrideOK(op uint8, sf float64) bool {
+	if sf == 0 || math.IsInf(sf, 0) || sf != math.Trunc(sf) {
+		return false
+	}
+	if op == rLt || op == rLte {
+		return sf > 0
+	}
+	return sf < 0
 }
 
 func storeLoopTest(op uint8, ind, bound float64) bool {
@@ -167,9 +203,7 @@ func (l *arrayStoreLoop) exec(vm *vm) {
 			sv = vm.stack[vm.sb+vm.args+int(l.strideIdx)]
 		}
 		sf, ok := numericFloat(sv)
-		if !ok || sf == 0 || sf != math.Trunc(sf) ||
-			((l.op == rLt || l.op == rLte) && sf < 0) ||
-			((l.op == rGt || l.op == rGte) && sf > 0) {
+		if !ok || !storeLoopStrideOK(l.op, sf) {
 			// The generic update coerces or moves against the test;
 			// either way it is not a monotone index walk.
 			deopt()
@@ -206,6 +240,15 @@ func (l *arrayStoreLoop) exec(vm *vm) {
 	_, indInt := asInt(indVal)
 	values := arr.values
 	iter := 0
+	// Every exit past this point — normal completion, chunk
+	// re-entry and the mid-loop hand-overs — has run the fused
+	// body for iter iterations; record them so tests can tell a
+	// fused run from an entry deopt (see the fusedIters field).
+	defer func() {
+		if iter > 0 {
+			l.fusedIters.Add(int64(iter))
+		}
+	}()
 	for storeLoopTest(l.op, ind, bound) {
 		if ind < 0 || ind >= float64(arr.length) {
 			// The generic loop would extend the array or write a

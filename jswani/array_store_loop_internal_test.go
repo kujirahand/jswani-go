@@ -30,6 +30,36 @@ func storeLoopCount(p *Program) int {
 	return n
 }
 
+// storeLoopFormCCount returns how many of p's fused store loops
+// use the form C (numeric-slot stride) update of Issue #164.
+func storeLoopFormCCount(p *Program) int {
+	n := 0
+	p.walkPrograms(func(q *Program) {
+		for _, ins := range q.code {
+			if l, ok := ins.(*arrayStoreLoop); ok && l.formC {
+				n++
+			}
+		}
+	})
+	return n
+}
+
+// storeLoopFusedIters returns the total number of iterations the
+// fused bodies of p's store loops have themselves executed. A
+// program whose loops all deopted at entry reports 0, however
+// many loops it fused at compile time.
+func storeLoopFusedIters(p *Program) int64 {
+	var n int64
+	p.walkPrograms(func(q *Program) {
+		for _, ins := range q.code {
+			if l, ok := ins.(*arrayStoreLoop); ok {
+				n += l.fusedIters.Load()
+			}
+		}
+	})
+	return n
+}
+
 // fillBody is the canonical eligible loop: a constant element store
 // driven by a regIncDec update (the nsieve fill loop shape).
 const fillBody = `
@@ -305,9 +335,9 @@ func TestArrayStoreLoopInternalState(t *testing.T) {
 // the bound need not be integral.
 func TestArrayStoreLoopEstimate(t *testing.T) {
 	cases := []struct {
-		op          uint8
-		ind, bound  float64
-		step, want  float64
+		op         uint8
+		ind, bound float64
+		step, want float64
 	}{
 		{rLt, 0, 10, 1, 10},
 		{rLte, 2, 50, 1, 49},
@@ -335,6 +365,40 @@ func TestArrayStoreLoopEstimate(t *testing.T) {
 		if got := storeLoopEstimate(c.op, c.ind, c.bound, c.step); got != c.want {
 			t.Fatalf("case %d: storeLoopEstimate(%d, %v, %v, %v) = %v, want %v",
 				i, c.op, c.ind, c.bound, c.step, got, c.want)
+		}
+	}
+}
+
+// TestArrayStoreLoopStrideOK pins the fused entry's stride
+// validation: only a finite, non-zero integer stepping in the
+// comparison's direction may enter the fused body.
+func TestArrayStoreLoopStrideOK(t *testing.T) {
+	cases := []struct {
+		op   uint8
+		sf   float64
+		want bool
+	}{
+		{rLt, 1, true},
+		{rLt, 3, true},
+		{rLte, 2, true},
+		{rGt, -1, true},
+		{rGte, -3, true},
+		{rLt, -1, false},  // against the test
+		{rGt, 1, false},   // against the test
+		{rLt, 0, false},   // no progress
+		{rLt, 2.5, false}, // fractional: named-property stores
+		{rGt, -0.5, false},
+		// Trunc(+Inf) is +Inf, so an infinite stride would pass
+		// the integrality check; the explicit finiteness check is
+		// what rejects it (the review of Issue #164).
+		{rLt, math.Inf(1), false},
+		{rGte, math.Inf(-1), false},
+		{rLt, math.NaN(), false},
+	}
+	for i, c := range cases {
+		if got := storeLoopStrideOK(c.op, c.sf); got != c.want {
+			t.Fatalf("case %d: storeLoopStrideOK(%d, %v) = %v, want %v",
+				i, c.op, c.sf, got, c.want)
 		}
 	}
 }

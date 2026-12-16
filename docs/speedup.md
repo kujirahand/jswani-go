@@ -876,9 +876,18 @@ remains faster.
   produces the `captureBinary` form, not `_nOp3` (still
   unfused), and the #162 differential case commented as form B
   with a plain stride was in fact the form C shape.
-- Mutation testing killed 3 of 5 mutants; the two survivors are
-  analysed as redundant defences (the `op == '+'` check is
+- Mutation testing killed 3 of 5 mutants; the two survivors
+  were analysed as redundant defences (the `op == '+'` check is
   subsumed by the paired `_nAdd` identity check; the direction
   check is backstopped by the estimate gate and the hand-over).
-  Full record:
+  A strict review then corrected the direction check's analysis:
+  the flip is indeed harmless, but it survived because no test
+  verified the fused body actually ran — emission counts are
+  compile-time and differentials compare results, which an entry
+  deopt leaves identical. The follow-up fix (per-case form C
+  emission asserts, a fused-iteration counter on the
+  instruction, local receivers for the five matcher negatives,
+  and an explicit `IsInf` rejection in the stride guard) kills
+  the flipped mutant; only the `op == '+'` survivor stands, as
+  a redundant pair. Full record:
   [array-store-stride-164.md](array-store-stride-164.md).
