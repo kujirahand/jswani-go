@@ -63,3 +63,13 @@ CharacterClassEscapes の12件は、クラスエスケープの意味論では�
 - ミューテーションテスト: 変異2件（unicodeMode が unicodeSets を無視、`u`+`v` 併用を許可）はどちらも検出できた。1件目は最初検出できず、それが astral 文字のドットのテスト追加につながった。
 
 レビュー所見（Opus の厳格レビュー）: 汎用パスの2箇所（matchAll イテレータと Symbol.replace）がフラグ文字列の `u` だけで fullUnicode を決めていたので、どちらも `v` を見るよう直し、カスタム `exec` と astral 文字列での回帰テストを付けた。もう1点、`v` のパターンは検証を丸ごと素通りしていて `[a&&b]` が従来の意味で黙ってマッチしていた。検証器を `v` でも回すようにし、未実装の集合構文（入れ子のクラス、`&&`、`--`、v がクラス内で予約する構文文字）は SyntaxError で弾くようにした。ベンチマーク確認: main と交互に回した StringRegexp と StringOps の A/B では悪化なし（allocs は完全一致、中央値は計測ノイズの範囲内）。
+
+## 第4弾: 単独テスト3件の修正
+
+- **RegExp 量指定子の整数上限**: regexp2 は 2147483647 を超えるカウントを「capture group number out of range」で弾くが、ECMAScript では任意のカウントが許される。`clampRegexpQuantifiers`（`jswani/regexp_clamp.go`）が、クラス外の完全な `{n}` / `{n,}` / `{n,m}` 量指定子を書き換え、各カウントを 2147483647 に切り詰める（それでもマッチ可能な反復回数を遥かに超える）。
+- **Date.UTC の評価順**: `Date.UTC` は仕様どおりの順序で float64 計算するようになった（`jswani/builtin_date.go` の `makeDateUTCSpec`）。MakeTime は `h*3600000 + m*60000 + s*1000 + ms` で、各積の丸めが巨大な引数では観測できる。ローカル時刻の経路は不変。
+- **括弧付き `import()` への `new`**: パーサーは裸の `new import('')` だけを弾く。`new (import(''))` は構文として通り、Promise がコンストラクタでないため実行時に TypeError になる。
+
+ミューテーションテスト: 変異3件（クランプ無効化、DayFromYear のうるう項の除去、括弧付き import の許可の除去）はすべて検出できた。
+
+レビュー対応: `{2147483648,2147483647}` のような大小逆転した巨大レンジはクランプせず構文エラーのままにした。極端な月の `Date.UTC` が範囲外インデックスで落ちないよう、float64 の剰余のずれは無効な日付として扱う。MakeTime の積が arm64 で FMA に融合されないよう、明示的な float64 変換を入れた。

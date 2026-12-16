@@ -146,3 +146,30 @@ runs for `v` too, and the unimplemented set syntax (nested classes,
 rejected with a SyntaxError instead. Benchmark check: interleaved A/B
 runs of StringRegexp and StringOps against main showed no slowdown
 (allocations identical; medians within the noise of a busy machine).
+
+## Batch 4: three single-test fixes
+
+- **RegExp quantifier integer limit**: regexp2 rejects counts above
+  2147483647 ("capture group number out of range"), but ECMAScript
+  allows any count. `clampRegexpQuantifiers`
+  (`jswani/regexp_clamp.go`) rewrites complete `{n}` / `{n,}` /
+  `{n,m}` quantifiers outside classes, clamping each count to
+  2147483647 — still far beyond any matchable repetition.
+- **Date.UTC evaluation order**: `Date.UTC` now computes with float64
+  in the spec's exact order (`makeDateUTCSpec` in
+  `jswani/builtin_date.go`): MakeTime is `h*3600000 + m*60000 +
+  s*1000 + ms` with the products rounded individually, which is
+  observable for huge arguments. The local-time path is unchanged.
+- **`new` with a parenthesised `import()`**: the parser only rejects
+  the bare `new import('')`; `new (import(''))` parses and throws a
+  TypeError at runtime because a Promise is not a constructor.
+
+Mutation testing: 3 mutants (clamp disabled, DayFromYear leap term
+dropped, parenthesised-import allowance removed) were all detected.
+
+Review fixes: an out-of-order huge range such as
+`{2147483648,2147483647}` is left unclamped so it stays a syntax
+error, `Date.UTC` with an extreme month can no longer index out of
+range (float64 modulo drift is treated as an invalid date), and
+explicit float64 conversions keep the compiler from fusing the
+MakeTime products into an FMA on arm64.

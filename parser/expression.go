@@ -751,13 +751,15 @@ func (self *_parser) parseNewExpression() ast.Expression {
 		}
 		self.errorUnexpectedToken(token.IDENTIFIER)
 	}
+	// A parenthesised callee such as `new (import(''))` is valid syntax.
+	parenthesized := self.token == token.LEFT_PARENTHESIS
 	callee := self.parseLeftHandSideExpression()
 	if bad, ok := callee.(*ast.BadExpression); ok {
 		bad.From = idx
 		return bad
 	}
 
-	if call, ok := callee.(*ast.CallExpression); ok {
+	if call, ok := callee.(*ast.CallExpression); ok && !parenthesized {
 		if _, ok := call.Callee.(*ast.DynamicImportExpression); ok {
 			self.error(idx, "You can't use new with import()")
 			return &ast.BadExpression{From: idx, To: self.idx}

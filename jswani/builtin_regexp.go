@@ -254,9 +254,14 @@ func compileRegexp(patternStr, flags string) (p *regexpPattern, err error) {
 		}
 	}
 
+	origPatternStr := patternStr
+	if strings.IndexByte(patternStr, '{') >= 0 {
+		patternStr = clampRegexpQuantifiers(patternStr)
+	}
+
 	if unicode || unicodeSets {
 		if verr := validateUnicodeRegexpMode(patternStr, unicodeSets); verr != nil {
-			err = fmt.Errorf("Invalid regular expression: /%s/: %v", patternStr, verr)
+			err = fmt.Errorf("Invalid regular expression: /%s/: %v", origPatternStr, verr)
 			return
 		}
 		patternStr = convertRegexpToUnicode(patternStr)
@@ -266,7 +271,7 @@ func compileRegexp(patternStr, flags string) (p *regexpPattern, err error) {
 
 	wrapper2, err = compileRegexp2(patternStr, multiline, dotAll, ignoreCase, unicode || unicodeSets)
 	if err != nil {
-		err = fmt.Errorf("Invalid regular expression (regexp2): %s (%v)", patternStr, err)
+		err = fmt.Errorf("Invalid regular expression (regexp2): %s (%v)", origPatternStr, err)
 		return
 	}
 

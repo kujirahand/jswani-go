@@ -9,6 +9,8 @@ import (
 
 func (r *Runtime) makeDate(args []Value, utc bool) (t time.Time, valid bool) {
 	switch {
+	case len(args) >= 2 && utc:
+		return makeDateUTCSpec(args)
 	case len(args) >= 2:
 		t = time.Date(1970, time.January, 1, 0, 0, 0, 0, time.Local)
 		t, valid = _dateSetYear(t, FunctionCall{This: _undefined, Arguments: args}, 0, utc)
@@ -50,6 +52,57 @@ func (r *Runtime) makeDate(args []Value, utc bool) (t time.Time, valid bool) {
 		_, valid = timeToMsecClip(t)
 	}
 	return
+}
+
+// makeDateUTCSpec computes Date.UTC entirely in float64 following ECMA-262
+// (MakeTime, MakeDay, MakeDate, TimeClip) to avoid precision loss.
+func makeDateUTCSpec(args []Value) (time.Time, bool) {
+	vals := [7]float64{0, 0, 1, 0, 0, 0, 0}
+	ok := true
+	// Convert every argument first: ToNumber side effects must all happen.
+	for i := 0; i < len(args) && i < 7; i++ {
+		f := args[i].ToFloat()
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			ok = false
+			continue
+		}
+		vals[i] = math.Trunc(f)
+	}
+	if !ok {
+		return time.Time{}, false
+	}
+	year, month, date := vals[0], vals[1], vals[2]
+	hours, minutes, seconds, ms := vals[3], vals[4], vals[5], vals[6]
+	if year >= 0 && year <= 99 {
+		year += 1900
+	}
+	ym := year + math.Floor(month/12)
+	mn := month - 12*math.Floor(month/12)
+	if mn < 0 || mn > 11 {
+		// Only reachable when float64 rounding at extreme magnitudes
+		// breaks the modulo identity; the result is far outside the
+		// TimeClip range anyway.
+		return time.Time{}, false
+	}
+	// The explicit conversions keep the compiler from fusing a
+	// multiply-add into an FMA, which would skip the rounding of the
+	// product that the spec prescribes (see MakeTime below).
+	dayFromYear := float64(365*(ym-1970)) + math.Floor((ym-1969)/4) - math.Floor((ym-1901)/100) + math.Floor((ym-1601)/400)
+	cumulative := [12]float64{0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334}
+	before := cumulative[int(mn)]
+	if mn >= 2 && math.Mod(ym, 4) == 0 && (math.Mod(ym, 100) != 0 || math.Mod(ym, 400) == 0) {
+		before++
+	}
+	day := dayFromYear + before + (date - 1)
+	// MakeTime is h*3600000 + m*60000 + s*1000 + ms, evaluated left to
+	// right; the rounding of each product is observable for huge inputs.
+	// The explicit conversions prevent FMA fusion (see above).
+	tm := float64(hours*3600000) + float64(minutes*60000) + float64(seconds*1000) + ms
+	result := float64(day*86400000) + tm
+	if math.IsNaN(result) || math.Abs(result) > 8.64e15 {
+		return time.Time{}, false
+	}
+	return timeFromMsec(int64(result)), true
 }
 
 func (r *Runtime) newDateTime(args []Value, proto *Object) *Object {
