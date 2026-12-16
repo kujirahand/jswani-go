@@ -163,7 +163,27 @@ func (i valueInt) ToString() Value {
 	return valIntRaw(int64(i))
 }
 
+// Cached decimal strings for small valueInt values. Converting small
+// integers to strings is frequent (template substitutions, String(n),
+// string concatenation), and the results are immutable, so one shared
+// table built at package initialisation is safe.
+const (
+	smallIntStringMin = -1024
+	smallIntStringMax = 1024
+)
+
+var smallIntStrings = func() [smallIntStringMax - smallIntStringMin]string {
+	var table [smallIntStringMax - smallIntStringMin]string
+	for i := smallIntStringMin; i < smallIntStringMax; i++ {
+		table[i-smallIntStringMin] = strconv.FormatInt(int64(i), 10)
+	}
+	return table
+}()
+
 func (i valueInt) String() string {
+	if i >= smallIntStringMin && i < smallIntStringMax {
+		return smallIntStrings[int(i)-smallIntStringMin]
+	}
 	return strconv.FormatInt(int64(i), 10)
 }
 

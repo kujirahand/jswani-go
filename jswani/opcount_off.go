@@ -20,6 +20,14 @@ func countSplitStream() {}
 
 func countSortSnapshot() {}
 
+func countJoinPrealloc() {}
+
+// JoinPreallocCount returns the Issue #173 join-preallocation counter;
+// without the jswani_opcount build tag it is always zero.
+func JoinPreallocCount() uint64 {
+	return 0
+}
+
 // SortSnapshotCount returns the Issue #171 snapshot-sort counter;
 // without the jswani_opcount build tag it is always zero.
 func SortSnapshotCount() uint64 {

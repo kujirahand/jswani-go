@@ -348,6 +348,42 @@ func (r *Runtime) arrayproto_join(call FunctionCall) Value {
 	// the receiver is still the same dense array and the slot is still
 	// a plain, present value, and falls back to [[Get]] otherwise.
 	if arr := r.checkStdArrayObj(o); arr != nil && r.protoChainNoIdxProps(arr) {
+		// Preallocation pass: when every slot the write loop below will
+		// read directly is a plain string (or null/undefined/empty, which
+		// contribute nothing), the exact result length is known up front,
+		// so the builder can be grown once instead of doubling through
+		// the writes. The pass runs no user code and only sizes the
+		// builder: the write loop still revalidates every slot, and any
+		// slot that does not qualify (a property wrapper, a non-string,
+		// or an index past the stored values) skips preallocation.
+		preallocLen := 0
+		canPrealloc := true
+		for i := 0; i < l; i++ {
+			if i >= len(arr.values) {
+				canPrealloc = false
+				break
+			}
+			element := arr.values[i]
+			if _, isProp := asProp(element); isProp {
+				canPrealloc = false
+				break
+			}
+			if isEmptyValue(element) || isUndefinedValue(element) || isNullValue(element) {
+				continue
+			}
+			s, ok := asString(element)
+			if !ok {
+				canPrealloc = false
+				break
+			}
+			preallocLen += s.Length()
+		}
+		if canPrealloc {
+			if total := preallocLen + sep.Length()*int(l-1); total >= 0 && total <= 1<<31 {
+				buf.Grow(total)
+				countJoinPrealloc()
+			}
+		}
 		for i := 0; i < l; i++ {
 			if i > 0 {
 				buf.WriteString(sep)
