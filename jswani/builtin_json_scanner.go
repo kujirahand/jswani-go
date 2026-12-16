@@ -40,20 +40,45 @@ type jsonScanner struct {
 	// cheaper than re-folding every transition through the shape table.
 	shapeKeys   []unistring.String
 	shapeCached *shape
+
+	// Source tracking for the reviver context argument. When track is set,
+	// every value() call leaves its node in last, and nodes is a scratch
+	// stack of child nodes parallel to vals.
+	track bool
+	last  *jsonSrcNode
+	nodes []*jsonSrcNode
+}
+
+// jsonSrcNode records where a parsed value came from, for the "source"
+// property of the JSON.parse reviver context. Primitive nodes keep their raw
+// text; container nodes keep their children.
+type jsonSrcNode struct {
+	val       Value
+	src       string
+	primitive bool
+	elems     []*jsonSrcNode          // array elements
+	props     map[string]*jsonSrcNode // object members (last duplicate wins)
 }
 
 func (r *Runtime) builtinJSON_scan(text string) (Value, error) {
-	sc := jsonScanner{r: r, s: text}
+	v, _, err := r.builtinJSON_scanSource(text, false)
+	return v, err
+}
+
+// builtinJSON_scanSource is builtinJSON_scan that additionally builds the
+// source tree when track is set.
+func (r *Runtime) builtinJSON_scanSource(text string, track bool) (Value, *jsonSrcNode, error) {
+	sc := jsonScanner{r: r, s: text, track: track}
 	sc.skipWS()
 	v, err := sc.value()
 	if err != nil {
-		return Value{}, err
+		return Value{}, nil, err
 	}
 	sc.skipWS()
 	if sc.pos != len(sc.s) {
-		return Value{}, errJSONScan
+		return Value{}, nil, errJSONScan
 	}
-	return v, nil
+	return v, sc.last, nil
 }
 
 func (sc *jsonScanner) skipWS() {
@@ -76,6 +101,15 @@ func (sc *jsonScanner) literal(word string, v Value) (Value, error) {
 }
 
 func (sc *jsonScanner) value() (Value, error) {
+	start := sc.pos
+	v, err := sc.valueInner()
+	if err == nil && sc.track && sc.s[start] != '{' && sc.s[start] != '[' {
+		sc.last = &jsonSrcNode{val: v, src: sc.s[start:sc.pos], primitive: true}
+	}
+	return v, err
+}
+
+func (sc *jsonScanner) valueInner() (Value, error) {
 	if sc.pos >= len(sc.s) {
 		return Value{}, errJSONScan
 	}
@@ -110,11 +144,16 @@ func (sc *jsonScanner) object() (Value, error) {
 	sc.pos++ // '{'
 	keyMark := len(sc.keys)
 	valMark := len(sc.vals)
+	nodeMark := len(sc.nodes)
 	sc.skipWS()
 	if sc.pos < len(sc.s) && sc.s[sc.pos] == '}' {
 		sc.pos++
 		sc.depth--
-		return valObj(sc.r.NewObject()), nil
+		v := valObj(sc.r.NewObject())
+		if sc.track {
+			sc.last = &jsonSrcNode{val: v}
+		}
+		return v, nil
 	}
 	for {
 		sc.skipWS()
@@ -137,6 +176,9 @@ func (sc *jsonScanner) object() (Value, error) {
 		}
 		sc.keys = append(sc.keys, unistring.NewFromString(key))
 		sc.vals = append(sc.vals, v)
+		if sc.track {
+			sc.nodes = append(sc.nodes, sc.last)
+		}
 		sc.skipWS()
 		if sc.pos >= len(sc.s) {
 			return Value{}, errJSONScan
@@ -148,6 +190,14 @@ func (sc *jsonScanner) object() (Value, error) {
 			sc.pos++
 			sc.depth--
 			object := sc.buildObject(sc.keys[keyMark:], sc.vals[valMark:])
+			if sc.track {
+				node := &jsonSrcNode{val: valObj(object), props: make(map[string]*jsonSrcNode, len(sc.nodes)-nodeMark)}
+				for i, n := range sc.nodes[nodeMark:] {
+					node.props[sc.keys[keyMark+i].String()] = n
+				}
+				sc.nodes = sc.nodes[:nodeMark]
+				sc.last = node
+			}
 			sc.keys = sc.keys[:keyMark]
 			sc.vals = sc.vals[:valMark]
 			return valObj(object), nil
@@ -239,11 +289,16 @@ func (sc *jsonScanner) array() (Value, error) {
 	}
 	sc.pos++ // '['
 	mark := len(sc.vals)
+	nodeMark := len(sc.nodes)
 	sc.skipWS()
 	if sc.pos < len(sc.s) && sc.s[sc.pos] == ']' {
 		sc.pos++
 		sc.depth--
-		return valObj(sc.r.newArrayValues(make([]Value, 0))), nil
+		v := valObj(sc.r.newArrayValues(make([]Value, 0)))
+		if sc.track {
+			sc.last = &jsonSrcNode{val: v}
+		}
+		return v, nil
 	}
 	for {
 		sc.skipWS()
@@ -252,6 +307,9 @@ func (sc *jsonScanner) array() (Value, error) {
 			return Value{}, err
 		}
 		sc.vals = append(sc.vals, v)
+		if sc.track {
+			sc.nodes = append(sc.nodes, sc.last)
+		}
 		sc.skipWS()
 		if sc.pos >= len(sc.s) {
 			return Value{}, errJSONScan
@@ -265,7 +323,14 @@ func (sc *jsonScanner) array() (Value, error) {
 			values := make([]Value, len(sc.vals)-mark)
 			copy(values, sc.vals[mark:])
 			sc.vals = sc.vals[:mark]
-			return valObj(sc.r.newArrayValues(values)), nil
+			arr := valObj(sc.r.newArrayValues(values))
+			if sc.track {
+				elems := make([]*jsonSrcNode, len(sc.nodes)-nodeMark)
+				copy(elems, sc.nodes[nodeMark:])
+				sc.nodes = sc.nodes[:nodeMark]
+				sc.last = &jsonSrcNode{val: arr, elems: elems}
+			}
+			return arr, nil
 		default:
 			return Value{}, errJSONScan
 		}

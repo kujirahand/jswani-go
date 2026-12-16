@@ -20,27 +20,34 @@ const hex = "0123456789abcdef"
 func (r *Runtime) builtinJSON_parse(call FunctionCall) Value {
 	text := call.Argument(0).toString().String()
 
+	var reviver func(FunctionCall) Value
+
+	// A reviver that is not a callable object is ignored (the spec only
+	// internalizes when IsCallable(reviver)); in particular null must not
+	// throw here, and a syntax error in the text takes precedence anyway.
+	if arg1 := call.Argument(1); !isUndefinedValue(arg1) {
+		if o, ok := asObject(arg1); ok {
+			reviver, _ = o.self.assertCallable()
+		}
+	}
+
 	// Fast path: hand-written scanner. Anything it does not accept cleanly is
 	// re-run through the legacy decoder so error messages stay identical.
-	value, err := r.builtinJSON_scan(text)
+	// The legacy path builds no source tree, so contexts then have no source.
+	value, node, err := r.builtinJSON_scanSource(text, reviver != nil)
 	if err != nil {
 		var msg string
+		node = nil
 		value, msg = r.builtinJSON_parseLegacy(text)
 		if msg != "" {
 			panic(r.newError(r.getSyntaxError(), msg))
 		}
 	}
 
-	var reviver func(FunctionCall) Value
-
-	if arg1 := call.Argument(1); !isUndefinedValue(arg1) {
-		reviver, _ = arg1.ToObject(r).self.assertCallable()
-	}
-
 	if reviver != nil {
 		root := r.NewObject()
 		createDataPropertyOrThrow(root, valStr(stringEmpty), value)
-		return r.builtinJSON_reviveWalk(reviver, root, valStr(stringEmpty))
+		return r.builtinJSON_reviveWalk(reviver, root, valStr(stringEmpty), node)
 	}
 
 	return value
@@ -157,15 +164,33 @@ func (r *Runtime) builtinJSON_decodeArray(d *json.Decoder) (*Object, error) {
 	return r.newArrayValues(arrayValue), nil
 }
 
-func (r *Runtime) builtinJSON_reviveWalk(reviver func(FunctionCall) Value, holder *Object, name Value) Value {
+func (r *Runtime) builtinJSON_reviveWalk(reviver func(FunctionCall) Value, holder *Object, name Value, node *jsonSrcNode) Value {
 	value := nilSafe(holder.get(name, Value{}))
+
+	// The source node only applies while the value is still the one parsed
+	// from the text; a replaced value has no source.
+	if node != nil {
+		o, isObj := asObject(value)
+		po, _ := asObject(node.val)
+		if isObj {
+			if po != o {
+				node = nil
+			}
+		} else if !node.primitive || !value.SameAs(node.val) {
+			node = nil
+		}
+	}
 
 	if object, ok := asObject(value); ok {
 		if isArray(object) {
 			length := toLength(object.self.getStr("length", Value{}))
 			for index := int64(0); index < length; index++ {
 				name := asciiString(strconv.FormatInt(index, 10))
-				value := r.builtinJSON_reviveWalk(reviver, object, valStr(strASCII(name)))
+				var child *jsonSrcNode
+				if node != nil && index < int64(len(node.elems)) {
+					child = node.elems[index]
+				}
+				value := r.builtinJSON_reviveWalk(reviver, object, valStr(strASCII(name)), child)
 				if isUndefinedValue(value) {
 					object.delete(valStr(strASCII(name)), false)
 				} else {
@@ -174,7 +199,11 @@ func (r *Runtime) builtinJSON_reviveWalk(reviver func(FunctionCall) Value, holde
 			}
 		} else {
 			for _, name := range object.self.stringKeys(false, nil) {
-				value := r.builtinJSON_reviveWalk(reviver, object, name)
+				var child *jsonSrcNode
+				if node != nil {
+					child = node.props[name.String()]
+				}
+				value := r.builtinJSON_reviveWalk(reviver, object, name, child)
 				if isUndefinedValue(value) {
 					object.self.deleteStr(name.string(), false)
 				} else {
@@ -183,9 +212,13 @@ func (r *Runtime) builtinJSON_reviveWalk(reviver func(FunctionCall) Value, holde
 			}
 		}
 	}
+	context := r.NewObject()
+	if node != nil && node.primitive {
+		createDataPropertyOrThrow(context, valStr(strASCII("source")), valStr(newStringValue(node.src)))
+	}
 	return reviver(FunctionCall{
 		This:      valObj(holder),
-		Arguments: []Value{name, value},
+		Arguments: []Value{name, value, valObj(context)},
 	})
 }
 

@@ -48,20 +48,9 @@ var (
 		"test/language/expressions/compound-assignment/S11.13.2_A7.3_T4.js":  true,
 		"test/language/expressions/compound-assignment/S11.13.2_A7.2_T4.js":  true,
 
-		// timezone
-		"test/built-ins/Date/prototype/toISOString/15.9.5.43-0-8.js":  true,
-		"test/built-ins/Date/prototype/toISOString/15.9.5.43-0-9.js":  true,
-		"test/built-ins/Date/prototype/toISOString/15.9.5.43-0-10.js": true,
-
 		// floating point date calculations
 		"test/built-ins/Date/UTC/fp-evaluation-order.js": true,
 
-		// async generator
-		"test/language/expressions/optional-chaining/member-expression.js":                                        true,
-		"test/language/destructuring/binding/syntax/destructuring-object-parameters-function-arguments-length.js": true,
-		"test/language/destructuring/binding/syntax/destructuring-array-parameters-function-arguments-length.js":  true,
-		"test/language/comments/hashbang/function-constructor.js":                                                 true,
-		"test/built-ins/Object/seal/seal-asyncgeneratorfunction.js":                                               true,
 		// async iterator
 		// "test/language/expressions/dynamic-import/for-await-resolution-and-error.js": true,
 
@@ -84,7 +73,6 @@ var (
 		"test/language/module-code/early-dup-top-function.js": true,
 
 		// restricted Unicode regexp syntax
-		"test/built-ins/RegExp/unicode_restricted_octal_escape.js":                   true, // fixed in regexp2 master
 		"test/built-ins/RegExp/unicode_restricted_incomplete_quantifier.js":          true,
 		"test/built-ins/RegExp/unicode_restricted_identity_escape_alpha.js":          true,
 		"test/built-ins/RegExp/unicode_restricted_identity_escape.js":                true,
@@ -117,14 +105,6 @@ var (
 		"test/built-ins/RegExp/CharacterClassEscapes/character-class-non-whitespace-class-escape-positive-cases.js": true,
 
 		"test/language/literals/regexp/named-groups/invalid-identity-escape-in-capture-u.js": true,
-
-		// JSON (reviver)
-		"test/built-ins/JSON/rawJSON/bigint-raw-json-can-be-stringified.js":         true,
-		"test/built-ins/JSON/parse/reviver-forward-modifies-object.js":              true,
-		"test/built-ins/JSON/parse/reviver-context-source-primitive-literal.js":     true,
-		"test/built-ins/JSON/parse/reviver-context-source-object-literal.js":        true,
-		"test/built-ins/JSON/parse/reviver-context-source-array-literal.js":         true,
-		"test/built-ins/JSON/parse/reviver-call-args-after-forward-modification.js": true,
 
 		// Language tests (module)
 		"test/language/module-code/ambiguous-export-bindings/namespace-unambiguous-if-export-star-as-from-and-import-star-as-and-export.js": true,
