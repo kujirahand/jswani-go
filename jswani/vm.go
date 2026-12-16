@@ -6546,7 +6546,15 @@ func (n _newCall) exec(vm *vm) {
 
 	countNewFast()
 
-	if f.prg.noNumSlots {
+	// A noNumSlots constructor may take the micro context under the
+	// same conditions as a direct call (callDirect): the slim
+	// invariant guarantees the callee never swaps the fused/slot
+	// state, and canPushCtxMicro guarantees no live try frame of
+	// this activation would restore from the new frame.
+	if f.prg.noNumSlots && vm.canPushCtxMicro() {
+		vm.pushCtxMicro()
+		countNewMicro()
+	} else if f.prg.noNumSlots {
 		vm.pushCtxSlim()
 		countCtxSlim()
 	} else {
@@ -7904,3 +7912,4 @@ func (y *yieldMarker) String() string {
 		return "unknown"
 	}
 }
+

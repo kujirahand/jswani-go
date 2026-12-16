@@ -14,6 +14,8 @@ func countCtxSlim() {}
 
 func countCallDirect() {}
 
+func countNewMicro() {}
+
 // CallPathCounts returns the Issue #35 call-path counters; without the
 // jswani_opcount build tag they are always zero.
 func CallPathCounts() (newFast, ctxSlim uint64) {
@@ -23,5 +25,11 @@ func CallPathCounts() (newFast, ctxSlim uint64) {
 // CallDirectCount returns the Issue #78 callDirect counter; without the
 // jswani_opcount build tag it is always zero.
 func CallDirectCount() uint64 {
+	return 0
+}
+
+// NewMicroCount returns the _newCall micro-context counter; without
+// the jswani_opcount build tag it is always zero.
+func NewMicroCount() uint64 {
 	return 0
 }
