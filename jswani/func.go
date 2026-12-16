@@ -1205,7 +1205,7 @@ func (g *generator) storeLengths() {
 
 func (g *generator) enter() {
 	g.vm.pushCtx()
-	g.vm.pushTryFrame(tryPanicMarker, -1)
+	g.vm.pushTryFrame(tryGenMarker, -1)
 	g.vm.prg, g.vm.sb, g.vm.pc = nil, -1, -2 // so that vm.run() halts after ret
 	g.storeLengths()
 }
@@ -1326,7 +1326,7 @@ type genEnterNextCtx struct {
 func (g *generator) enterNext() (ctx genEnterNextCtx) {
 	g.vm.pushCtx()
 	ctx.callStackLen, ctx.tryStackLen = len(g.vm.callStack), len(g.vm.tryStack)
-	g.vm.pushTryFrame(tryPanicMarker, -1)
+	g.vm.pushTryFrame(tryGenMarker, -1)
 	g.vm.callStack = append(g.vm.callStack, context{pc: -2}) // extra frame so that vm.run() halts after ret
 	g.storeLengths()
 	g.vm.resume(&g.ctx)
