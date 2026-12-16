@@ -184,6 +184,10 @@ func (s elemInit) exec(vm *vm) {
 func (p *Program) fuseStackConsumers() {
 	code := p.code
 	for i := 0; i+1 < len(code); i++ {
+		if ec, ok := code[i].(*elemCopy); ok {
+			i += ec.totalSlots - 1 // The span's slots stay untouched.
+			continue
+		}
 		if _, paired := code[i].(loadStackPair); paired {
 			i++ // Preserve the second load for jumps into the pair.
 			continue
@@ -276,7 +280,6 @@ type elemCopy struct {
 	ra, rb     regSrc    // destination operands, single form
 	srcLocal   *getElemLocal
 	srcReg     *regGetElem
-	strict     bool
 	orig       instruction
 	totalSlots int
 }
@@ -302,10 +305,18 @@ func (c *elemCopy) exec(vm *vm) {
 		return
 	}
 	var val Value
+	pcAdj := 0
 	if s := c.srcLocal; s != nil {
+		// Move to the source slot before any lexical read that may
+		// throw, so a TDZ ReferenceError is attributed to src[s] as in
+		// the generic sequence (mirrors setElemLocal.storeValue). A
+		// failed load returns with pc left there, as getElemLocal.exec
+		// does; a deopt first moves pc back to the sequence head.
+		vm.pc += 2
+		pcAdj = 2
 		sr, ok := loadLocalSlot(vm, s.recv)
 		if !ok {
-			return // exception pending (TDZ); pc stays as in getElemLocal.exec
+			return // exception pending (TDZ)
 		}
 		sk, ok := loadLocalSlot(vm, s.idx)
 		if !ok {
@@ -313,6 +324,7 @@ func (c *elemCopy) exec(vm *vm) {
 		}
 		arr, i, ok := plainArrayElem(sr, sk)
 		if !ok {
+			vm.pc -= 2
 			c.orig.exec(vm)
 			return
 		}
@@ -337,7 +349,7 @@ func (c *elemCopy) exec(vm *vm) {
 		val = arr.values[i]
 	}
 	dst.values[di] = val
-	vm.pc += c.totalSlots
+	vm.pc += c.totalSlots - pcAdj
 }
 
 func fuseElemCopyAt(code []instruction, i int) int {
@@ -376,11 +388,10 @@ func fuseElemCopyAt(code []instruction, i int) int {
 	if j >= len(code) {
 		return 0
 	}
-	switch code[j] {
-	case instruction(setElemP):
-	case instruction(setElemStrictP):
-		c.strict = true
-	default:
+	// Both statement terminators match: on the fast path (an existing
+	// plain data element) setElemP and setElemStrictP behave alike, and
+	// every strict-only failure deoptimises to the original terminator.
+	if code[j] != instruction(setElemP) && code[j] != instruction(setElemStrictP) {
 		return 0
 	}
 	c.totalSlots = j + 1 - i
@@ -396,6 +407,15 @@ func (p *Program) fuseElemCopy() {
 	}
 	code := p.code
 	for i := 0; i < len(code); {
-		i += 1 + fuseElemCopyAt(code, i)
+		n := fuseElemCopyAt(code, i)
+		if n == 0 {
+			if _, paired := code[i].(loadStackPair); paired {
+				// The pair's second slot is a shadow loadStack; it
+				// must not be treated as a sequence head.
+				i += 2
+				continue
+			}
+		}
+		i += 1 + n
 	}
 }

@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/kujirahand/jswani-go/jswani"
@@ -74,5 +75,25 @@ func TestElemCopyFusion(t *testing.T) {
 				t.Fatalf("got %q, want %q", v.String(), tc.want)
 			}
 		})
+	}
+}
+
+// TestElemCopyFusionTDZStackPosition pins the source position of a TDZ
+// ReferenceError thrown while reading the source of a fused copy: the
+// fused instruction advances to the source slot before the lexical read,
+// so the stack must point at the `s[j]` line (line 4), not at the
+// destination line (line 3), exactly as the generic sequence does.
+func TestElemCopyFusionTDZStackPosition(t *testing.T) {
+	r := jswani.New()
+	v, err := r.RunString("(function(){\n" +
+		"var d=[0], j=0;\n" +
+		"try { d[j] =\n" +
+		"s[j]; let s=[1]; } catch (e) { return e.stack; }\n" +
+		"})()")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(v.String(), ":4:") {
+		t.Fatalf("stack does not point at the source line 4: %q", v.String())
 	}
 }
