@@ -13,14 +13,26 @@
 
 ## goja との速度比較
 
-Apple M4・Go 1.27.3 で[19本のベンチマーク](benchmarks/README-ja.md)を2回実行したところ、jswani の実行速度はどちらも **goja の約2.14倍** でした。倍率は、各ベンチマークの実行時間（ms/op）をエンジンごとに合計し、goja の合計を jswani の合計で割った値です。
+[19本のベンチマーク](benchmarks/README-ja.md)の最新計測では、jswani は **幾何平均（geomean）で goja の 2.64 倍** の速さでした。特に **Mandelbrot では goja の 20.67 倍** です。
 
-| 計測 | jswani 合計 | goja 合計 | 速度比 |
-|---|---:|---:|---:|
-| 1回目 | 6,746.70 ms | 14,469.00 ms | 2.1446倍 |
-| 2回目 | 6,717.20 ms | 14,383.96 ms | 2.1414倍 |
+| 指標 | goja 比 |
+|---|---:|
+| 幾何平均（19本のベンチマーク） | **2.64倍** |
+| Mandelbrot | **20.67倍** |
 
 実行環境やプログラムによって速度比は変わります。[計測の再現手順と高速化の詳細](docs/stack-fuse-ja.md)を参照してください。
+
+## v0.0.4 の目立ったポイント
+
+4番目のリリース [v0.0.4](https://github.com/kujirahand/jswani-go/releases/tag/v0.0.4) は、性能改善の継続に加えて、catch 可能な割り込みを追加しました。
+
+- **幾何平均で goja の 2.64 倍、Mandelbrot では goja の 20.67 倍**（19本のベンチマーク、上記の比較節を参照）
+- **catch 可能な段階的割り込み** — 新しい `InterruptCatchable` 経路（PR #170、asagao-browser #814 向け）により、タイムアウトしたスクリプトをまず JavaScript 側で catch でき（soft）、次に `finally` を伝播させる割り込み（hard）、最後に致命的な中断（fatal）へと段階的にエスカレーションします。React のようなフレームワークが内部状態を復元でき、壊れたまま残らなくなります
+- **数値ループ融合の拡張** — 定数要素ストアのループを融合する `arrayStoreLoop`（#162、PR #163。NSieve −68%）と、その数値スロット stride 形式（#164、PR #165）
+- **確保の大幅削減** — ObjectAccess の allocs −91.9%（#160、PR #161）、ArrayOps の allocs −78.9%・時間 −25.6%（#156、PR #157）、Map/Set の allocs −59.3%（#152、PR #153）、StringRegexp の確保バイト数 −41.8%（#168、PR #169）
+- **中核パスの高速化** — JSON の時間 −27%（#154、PR #155）、StringOps −33% と文字列メソッド専用ボディ（#150/#158、PR #151/#159）、Closure とコンストラクタ入場の改善（#147/#166、PR #148/#149/#167）、密配列向け `Array.prototype.sort` のスナップショット高速経路（#171、PR #172）
+
+v0.0.3 以降の変更点の全リストは [リリースノート](https://github.com/kujirahand/jswani-go/releases/tag/v0.0.4) を参照してください。
 
 ## v0.0.3 の目立ったポイント
 
