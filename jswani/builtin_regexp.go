@@ -234,6 +234,7 @@ func compileRegexp(patternStr, flags string) (p *regexpPattern, err error) {
 			case 'u':
 				if unicode {
 					invalidFlags()
+					return
 				}
 				unicode = true
 			default:
@@ -244,6 +245,10 @@ func compileRegexp(patternStr, flags string) (p *regexpPattern, err error) {
 	}
 
 	if unicode {
+		if verr := validateUnicodeRegexp(patternStr); verr != nil {
+			err = fmt.Errorf("Invalid regular expression: /%s/: %v", patternStr, verr)
+			return
+		}
 		patternStr = convertRegexpToUnicode(patternStr)
 	} else {
 		patternStr = convertRegexpToUtf16(patternStr)

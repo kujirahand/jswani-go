@@ -75,3 +75,40 @@ Issue #181.
 The other groups from the audit (RegExp `v` flag, modules, RegExp
 unicode restrictions, lone-surrogate `source` text, `new`+`import()`,
 quantifier limit, Date floating point) are tracked in Issue #181.
+
+## Batch 2: skipPrefixes removal + RegExp unicode-mode validation
+
+`skipPrefixes` skipped 31 more tests without listing them individually:
+RegExp literal `u-*` (29) and for-await-of `let` newline (2). An audit
+run with the prefixes cleared showed 29 already passed; the two
+failures were both unicode-mode syntax validation cases.
+
+This batch implements unicode-mode pattern validation
+(`validateUnicodeRegexp` in `jswani/regexp_unicode_validate.go`),
+invoked from `compileRegexp` when the `u` flag is set, on the original
+pattern before the regexp2 conversion. It checks the restrictions the
+regexp2 engine is lenient about: identity escapes (only syntax
+characters, `/`, and `-` in classes), the valid escape letters and
+their operand shapes (`\c`, `\x`, `\u`, `\k`, `\p`), decimal escapes
+bounded by the capture-group count, complete `{n,m}` quantifiers with
+a quantifiable preceding token, and unbalanced `]`, `}` or groups.
+
+With it, all 31 prefix-skipped tests and 6 more skipList entries pass
+(37 in total), so the three prefix entries and those skipList entries
+are removed.
+
+- Regression tests: `jswani/tests/regexp_unicode_validate_test.go`.
+- Mutation testing: 3 mutants (dropping the backreference bound,
+  allowing `\B` in classes, dropping the quantifier completeness
+  check) were all detected.
+
+Review notes (strict review, Claude Opus): the review found one real
+false positive — group names written with `\u` escapes
+(`(?<\u0041>.)\k<A>`) were compared raw and rejected, although they
+compile on main. Names are now decoded on both sides
+(`decodeRegexpGroupName`). It also spotted a pre-existing bug in the
+same function: a duplicate `u` flag was silently accepted because the
+error was overwritten; `compileRegexp` now returns there, with a
+regression test. Remaining leniency (quantified assertions such as
+`\b{2}`, class-escape ranges such as `[a-\d]`) is currently caught by
+regexp2 itself and left as-is.

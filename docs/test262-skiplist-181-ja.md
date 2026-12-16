@@ -39,3 +39,16 @@ skipList の67件を、スキップを全て外して実走した結果:
 ## 残りの弾
 
 棚卸しの他の塊（RegExp `v` フラグ、モジュール系、RegExp unicode 制限、lone surrogate の `source` 表記、`new`+`import()`、量指定子の上限、Date の浮動小数点）は Issue #181 で追跡する。
+
+## 第2弾: skipPrefixes の撤廃＋RegExp unicode モード構文検証
+
+`skipPrefixes` は個別に数えずに31件を丸ごと外していた（RegExp リテラル `u-*` 29件、for-await-of の let 改行2件）。prefix を外して実走した監査では29件が既に合格し、失敗した2件はいずれも unicode モードの構文検証のケースだった。
+
+この弾では unicode モードのパターン検証（`jswani/regexp_unicode_validate.go` の `validateUnicodeRegexp`）を実装し、`u` フラグ時に `compileRegexp` から、regexp2 への変換前の元のパターンに対して呼ぶ。regexp2 が緩く通してしまう制限を検証する: identity escape（構文文字と `/`、クラス内では `-` のみ）、有効なエスケープ文字とそのオペランドの形（`\c`、`\x`、`\u`、`\k`、`\p`）、キャプチャグループ数で上限を付けた10進エスケープ、直前に量指定可能な要素がある完全な `{n,m}` 量指定子、対応の取れない `]`、`}`、グループ。
+
+これで prefix で外していた31件と skipList の6件、計37件が合格するようになり、prefix の3エントリと該当する skipList エントリを削除した。
+
+- 回帰テスト: `jswani/tests/regexp_unicode_validate_test.go`。
+- ミューテーションテスト: 変異3件（後方参照の上限チェック除去、クラス内の `\B` 許可、量指定子の完全性チェック除去）はすべて検出できた。
+
+レビュー所見（Opus の厳格レビュー）: 本物の false positive が1件あった。`\u` エスケープで書いたグループ名（`(?<\u0041>.)\k<A>`）が生のまま比較されて弾かれていたが、これは main ではコンパイルできる。名前は両側でデコードして比較するよう直した（`decodeRegexpGroupName`）。同じ関数内の既存バグも見つかった: `u` フラグの重複が、エラーが上書きされて黙って通っていた。`compileRegexp` で return するよう直し、回帰テストを付けた。残る緩さ（`\b{2}` のような assertion への量指定、`[a-\d]` のようなクラスエスケープの範囲）は現在 regexp2 側で弾かれているため、そのままにしている。
