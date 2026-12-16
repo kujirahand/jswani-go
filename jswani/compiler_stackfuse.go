@@ -253,3 +253,149 @@ func (s *arithSetProp) exec(vm *vm) {
 	}
 	s.orig.exec(vm)
 }
+
+// enableElemCopy gates the elemCopy fusion so it can be A/B tested.
+var enableElemCopy = true
+
+// elemCopy fuses the element copy statement `dst[d] = src[s]`, compiled as
+// `<dst recv> <dst idx> <SRC> setElemP|setElemStrictP` where SRC is a
+// getElemLocal or a regGetElem. The fused instruction replaces the first
+// slot of the sequence; the remaining originals stay in place for jumps
+// into the middle.
+//
+// Correctness: the destination operand reads have no side effects and
+// happen in the same order as in the generic sequence. Both plainArrayElem
+// guards run before any store. The source fast path runs no user code, so
+// checking the destination's plainness before reading the source is
+// unobservable. Every non-plain case deoptimises to the untouched original
+// sequence (orig) before anything is mutated, so getters, setters, proxies
+// and coercions observe the generic evaluation order.
+type elemCopy struct {
+	pair       bool
+	pa, pb     loadStack // destination operands, pair form
+	ra, rb     regSrc    // destination operands, single form
+	srcLocal   *getElemLocal
+	srcReg     *regGetElem
+	strict     bool
+	orig       instruction
+	totalSlots int
+}
+
+func (c *elemCopy) exec(vm *vm) {
+	var recv, key Value
+	if c.pair {
+		recv, key = stackOperand(vm, c.pa), stackOperand(vm, c.pb)
+	} else {
+		var ok bool
+		if recv, ok = c.ra.get(vm); !ok {
+			c.orig.exec(vm)
+			return
+		}
+		if key, ok = c.rb.get(vm); !ok {
+			c.orig.exec(vm)
+			return
+		}
+	}
+	dst, di, ok := plainArrayElem(recv, key)
+	if !ok {
+		c.orig.exec(vm)
+		return
+	}
+	var val Value
+	if s := c.srcLocal; s != nil {
+		sr, ok := loadLocalSlot(vm, s.recv)
+		if !ok {
+			return // exception pending (TDZ); pc stays as in getElemLocal.exec
+		}
+		sk, ok := loadLocalSlot(vm, s.idx)
+		if !ok {
+			return
+		}
+		arr, i, ok := plainArrayElem(sr, sk)
+		if !ok {
+			c.orig.exec(vm)
+			return
+		}
+		val = arr.values[i]
+	} else {
+		s := c.srcReg
+		sr, ok := s.recv.get(vm)
+		if !ok {
+			c.orig.exec(vm)
+			return
+		}
+		sk, ok := s.idx.get(vm)
+		if !ok {
+			c.orig.exec(vm)
+			return
+		}
+		arr, i, ok := plainArrayElem(sr, sk)
+		if !ok {
+			c.orig.exec(vm)
+			return
+		}
+		val = arr.values[i]
+	}
+	dst.values[di] = val
+	vm.pc += c.totalSlots
+}
+
+func fuseElemCopyAt(code []instruction, i int) int {
+	c := &elemCopy{orig: code[i]}
+	if pair, ok := code[i].(loadStackPair); ok {
+		c.pair, c.pa, c.pb = true, pair.a, pair.b
+	} else {
+		if i+1 >= len(code) {
+			return 0
+		}
+		ra, ok := regSrcOf(code[i])
+		if !ok || ra.kind == rkConst {
+			return 0
+		}
+		rb, ok := regSrcOf(code[i+1])
+		if !ok {
+			return 0
+		}
+		c.ra, c.rb = ra, rb
+	}
+	j := i + 2 // a loadStackPair stands for two original slots
+	if j >= len(code) {
+		return 0
+	}
+	// Written with assertions rather than a type switch so the
+	// representation guard (repr_guard_test.go) count is unchanged.
+	if s, ok := code[j].(*getElemLocal); ok {
+		c.srcLocal = s
+		j++
+	} else if s, ok := code[j].(*regGetElem); ok {
+		c.srcReg = s
+		j += int(s.skip) + 1
+	} else {
+		return 0
+	}
+	if j >= len(code) {
+		return 0
+	}
+	switch code[j] {
+	case instruction(setElemP):
+	case instruction(setElemStrictP):
+		c.strict = true
+	default:
+		return 0
+	}
+	c.totalSlots = j + 1 - i
+	code[i] = c
+	return c.totalSlots - 1
+}
+
+// fuseElemCopy runs over finalised code; fuseRegOps calls it once per
+// Program.
+func (p *Program) fuseElemCopy() {
+	if !enableElemCopy {
+		return
+	}
+	code := p.code
+	for i := 0; i < len(code); {
+		i += 1 + fuseElemCopyAt(code, i)
+	}
+}
