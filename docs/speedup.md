@@ -997,3 +997,42 @@ remains faster.
   mutations are detected and one is defensive by
   construction (the buffer depth guard — `take` detaches
   the cache). Full record: [sorting-171.md](sorting-171.md).
+
+### 2026-12-16 — StringConcat: exact-size join and integer strings (Issue #173)
+
+- Profiling split the gap into path waste and intrinsic cost.
+  The waste: the dense fast path of `Array.prototype.join`
+  never grew its builder, so joining 20000 pieces copied the
+  accumulated prefix on every doubling (~43 MB per run for
+  ~7 MB of result), and `valueInt.String()` allocated through
+  `strconv.FormatInt` on every conversion (160000 small
+  integers per run in the `String(c & 255)` section alone).
+  Intrinsic, left alone: the array growth behind `push`
+  (~94 MB per run — geometric growth allocates ~3x the final
+  array at any growth factor, and the 1.5x policy is a
+  deliberate Issue #36 decision), and the `+=` rope nodes
+  (~37 MB — a rope already exists; the nodes are byte-cheap
+  and their cost is GC scanning, which only timing can judge).
+- Fixes: join's fast path precomputes the exact result length
+  when every element is a plain string (or null/undefined/
+  empty) in a pre-pass that runs no user code, and grows the
+  builder once (`JoinPreallocCount` opcount proves
+  activation); `valueInt.String()` shares a precomputed table
+  for [-1024, 1024).
+- Spike rejected: raising `concatThreshold` 32 → 512 (more
+  flat concats, fewer rope nodes) regressed section (a) B/op
+  36 → 88 MB and the whole benchmark 131 → 183 MB with no
+  time evidence in its favour. Not adopted; the record is in
+  the issue doc instead of re-proposing without new evidence.
+- Measured (deterministic): BenchmarkStringConcat B/op
+  155.32 → 131.05 MB (−15.6%), allocs −6.6%; join section
+  B/op 108.3 → 84.8 MB; the repeat/concat section allocs
+  −37%. Spillover from the integer cache: StringOps B/op
+  −15.0%, StringLarge B/op −4.9%, StringRegexp allocs
+  −2.9%; all other benchmarks unchanged within ±0.1%.
+  Interleaved A/B time median 0.880 (−12%) under extreme
+  load (wide spread; directional only). Semantics pinned
+  before optimising in
+  jswani/tests/string_concat_semantics_test.go; three guard
+  mutations detected. Full record:
+  [string-concat-173.md](string-concat-173.md).
