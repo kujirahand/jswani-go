@@ -160,7 +160,7 @@ func (r *Runtime) CyclicModuleRecordEvaluate(c CyclicModuleRecord, resolve HostR
 	defer func() {
 		if x := recover(); x != nil {
 			if ex := asUncatchableException(x); ex != nil {
-				r.evaluationState.topLevelCapability[c].reject(r.ToValue(ex))
+				r.evaluationState.topLevelCapability[c].reject(r.evaluationErrorReason(ex))
 			} else {
 				panic(x)
 			}
@@ -198,7 +198,7 @@ func (r *Runtime) CyclicModuleRecordEvaluate(c CyclicModuleRecord, resolve HostR
 			state.evaluationError[m] = err
 		}
 
-		capability.reject(r.ToValue(err))
+		capability.reject(r.evaluationErrorReason(err))
 	} else {
 		if state.asyncEvaluation[r.modules[c].(CyclicModuleInstance)] == 0 {
 			state.topLevelCapability[c].resolve(_undefined)
@@ -224,7 +224,7 @@ func (r *Runtime) innerModuleEvaluation(
 	if cr, ok = m.(CyclicModuleRecord); !ok {
 		p := m.Evaluate(r)
 		if p.state == PromiseStateRejected {
-			return index, p.Result().Export().(error)
+			return index, storedEvaluationError(p.Result())
 		}
 		r.modules[m] = p.Result().Export().(ModuleInstance) // TODO fix this cast ... somehow
 		return index, nil
@@ -349,7 +349,12 @@ func (r *Runtime) executeAsyncModule(state *evaluationState, c CyclicModuleInsta
 		r.asyncModuleExecutionRejected(state, c, err)
 		return Value{}
 	}), nil)
-	_, _ = c.ExecuteModule(r, res, rej)
+	// ExecuteModule may reject with an *Exception; unwrap it so the promise
+	// is not rejected with a reflect wrapper object.
+	unwrapRej := func(reason interface{}) error {
+		return rej(r.evaluationErrorReason(reason))
+	}
+	_, _ = c.ExecuteModule(r, res, unwrapRej)
 }
 
 func (r *Runtime) asyncModuleExecutionFulfilled(state *evaluationState, c CyclicModuleInstance) {
@@ -429,11 +434,26 @@ func (r *Runtime) asyncModuleExecutionRejected(state *evaluationState, c CyclicM
 	state.asyncEvaluation[c] = 0
 	// TODO handle top level capabiltiy better
 	if cap := state.topLevelCapability[r.findModuleRecord(c).(CyclicModuleRecord)]; cap != nil {
-		cap.reject(r.ToValue(ex))
+		cap.reject(r.evaluationErrorReason(ex))
 	}
 	for _, m := range state.asyncParentModules[c] {
 		r.asyncModuleExecutionRejected(state, m, ex)
 	}
+}
+
+// evaluationErrorReason converts a stored or propagated evaluation error back
+// to the JS value it must be reported with. Runtime.ToValue has no *Exception
+// case and would wrap the Go struct in a new object, so the rejection reason
+// would no longer be the exact value that was thrown (issue #193). Other
+// errors, such as plain Go errors from host resolvers, go through ToValue.
+func (r *Runtime) evaluationErrorReason(ex interface{}) Value {
+	// Runtime.ToValue already returns a Value or *Object unchanged;
+	// only *Exception needs unwrapping, because ToValue would wrap
+	// it in a reflect object and break identity.
+	if e, ok := ex.(*Exception); ok && e != nil {
+		return e.val
+	}
+	return r.ToValue(ex)
 }
 
 // storedEvaluationError converts a stored [[EvaluationError]] (an error, an
@@ -443,9 +463,10 @@ func storedEvaluationError(stored interface{}) error {
 		return err
 	}
 	if v, ok := stored.(Value); ok {
-		if e, ok := v.Export().(error); ok {
-			return e
-		}
+		// Keep the value itself: Export() would unwrap a reflect
+		// wrapper to a raw Go error, and converting that back with
+		// ToValue would create a different wrapper, breaking the
+		// identity required by issue #193.
 		return &Exception{val: v}
 	}
 	return fmt.Errorf("module evaluation failed: %v", stored)
@@ -548,7 +569,7 @@ func (r *Runtime) continueDynamicImport(promiseCapability *promiseCapability, re
 				val: valObj(r.builtin_new(r.getSyntaxError(), []Value{valStr(newStringValue(x1.Error()))})),
 			}
 		}
-		promiseCapability.reject(r.ToValue(err))
+		promiseCapability.reject(r.evaluationErrorReason(err))
 		return
 	}
 	// 2. 2. Let module be moduleCompletion.[[Value]].
@@ -579,7 +600,7 @@ func (r *Runtime) continueDynamicImport(promiseCapability *promiseCapability, re
 					} // TODO proper message
 				}
 			}
-			promiseCapability.reject(r.ToValue(err))
+			promiseCapability.reject(r.evaluationErrorReason(err))
 			return Value{}
 		}
 		evaluationPromise := module.Evaluate(r)

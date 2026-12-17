@@ -604,10 +604,10 @@ func (ctx *tc39TestCtx) runTC39Module(name, src string, includes []string, vm *R
 
 	asyncError = make(chan error, 1)
 	if promise.state == PromiseStateRejected {
-		ex := vm.ExportTo(promise.Result(), &err)
-		if ex != nil {
-			panic(ex)
-		}
+		// Since issue #193 the rejection reason is the thrown value
+		// itself, which ExportTo cannot convert to an error; recover
+		// the *Exception from the value, as the pending branch does.
+		err = vm.vm.exceptionFromValue(promise.Result())
 	} else if promise.state == PromiseStatePending {
 		vm.performPromiseThen(promise, vm.ToValue(func(_ FunctionCall) Value {
 			close(asyncError)

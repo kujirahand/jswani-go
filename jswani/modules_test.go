@@ -437,11 +437,15 @@ func TestAmbiguousImport(t *testing.T) {
 			export let b = 6
 		`,
 	})
-	promise := fn(New())
+	rt := New()
+	promise := fn(rt)
 	if promise.state != PromiseStateRejected {
 		t.Fatalf("expected promise to be rejected %v", promise.state)
 	}
-	exc := promise.Result().Export().(*Exception)
+	// Since issue #193 the rejection reason is the thrown value
+	// itself, not a reflect wrapper, so recover the *Exception from
+	// the value instead of Export().
+	exc := rt.vm.exceptionFromValue(promise.Result())
 	expValue := `SyntaxError: The requested module "a.js" contains conflicting star exports for name "x"
 	at dep.js:3:5(2)
 	at dep.js:1:1(2)
@@ -463,11 +467,15 @@ func TestImportingUnexported(t *testing.T) {
 			import { x } from "a.js"
 		`,
 	})
-	promise := fn(New())
+	rt := New()
+	promise := fn(rt)
 	if promise.state != PromiseStateRejected {
 		t.Fatalf("expected promise to be rejected %v", promise.state)
 	}
-	exc := promise.Result().Export().(*Exception)
+	// Since issue #193 the rejection reason is the thrown value
+	// itself, not a reflect wrapper, so recover the *Exception from
+	// the value instead of Export().
+	exc := rt.vm.exceptionFromValue(promise.Result())
 	expValue := `SyntaxError: The requested module "a.js" does not provide an export named "x"
 	at dep.js:3:5(2)
 	at dep.js:1:1(2)
@@ -504,7 +512,10 @@ func TestModuleAsyncErrorAndPromiseRejection(t *testing.T) {
 	if promise.state != PromiseStateRejected {
 		t.Fatalf("expected promise to be rejected %v", promise.state)
 	}
-	exc := promise.Result().Export().(*Exception)
+	// Since issue #193 the rejection reason is the thrown value
+	// itself, not a reflect wrapper, so recover the *Exception from
+	// the value instead of Export().
+	exc := rt.vm.exceptionFromValue(promise.Result())
 	expValue := "ReferenceError: something is not defined\n\tat a.js:3:4(6)\n"
 	if exc.String() != expValue {
 		t.Fatalf("Expected values %q but got %q", expValue, exc.String())
