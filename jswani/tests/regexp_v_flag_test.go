@@ -166,6 +166,61 @@ func TestRegexpVFlagReservedInClass(t *testing.T) {
 	}
 }
 
+// TestRegexpVFlagNestedUnion covers issue #195 stage 2: nested
+// character classes in union position are flattened into the
+// enclosing class.
+func TestRegexpVFlagNestedUnion(t *testing.T) {
+	matching := []struct {
+		pat, s string
+		want   bool
+	}{
+		{`[[0-9][0-9]]`, "5", true},
+		{`[[0-9][0-9]]`, "a", false},
+		{`^[[0-9][0-9]]+$`, "123", true},
+		{`^[[0-9][0-9]]+$`, "12a", false},
+		{`[[0-9]_]`, "_", true},
+		{`[[0-9]_]`, "7", true},
+		{`[_[0-9]]`, "3", true},
+		{`[\d[0-9]]`, "4", true},
+		{`[[0-9]\d]`, "4", true},
+		{`[[a-z][A-Z]]`, "Q", true},
+		{`[[a-z][A-Z]]`, "q", true},
+		{`[^[0-9]]`, "a", true},
+		{`[^[0-9]]`, "5", false},
+		{`[[[0-9]]]`, "3", true},
+		{`[a[bc]]`, "b", true},
+		{`[a[bc]]`, "d", false},
+		// An empty nested class must not let a following '^' atom
+		// turn the enclosing class into a negation.
+		{`[[]^a]`, "^", true},
+		{`[[]^a]`, "a", true},
+		{`[[]^a]`, "b", false},
+		{`[[]^]`, "^", true},
+		{`[[]^]`, "x", false},
+		{`[[[]^]]`, "^", true},
+		{`[[[]^]]`, "x", false},
+	}
+	for _, tc := range matching {
+		v, err := jswani.New().RunString(`new RegExp("` + tc.pat + `", "v").test("` + tc.s + `")`)
+		if err != nil {
+			t.Errorf("pattern %s: unexpected error %v", tc.pat, err)
+			continue
+		}
+		if v.ToBoolean() != tc.want {
+			t.Errorf("pattern %s test(%q): got %v, want %v", tc.pat, tc.s, v.ToBoolean(), tc.want)
+		}
+	}
+	// Shapes that stay unsupported or invalid in stage 2.
+	for _, pat := range []string{`[[^0-9]]`, `[a-[0-9]]`, `[[0-9]-a]`, `[[0-9]&&[a-z]]`, `[[0-9]--[a-z]]`} {
+		_, err := jswani.New().RunString(`new RegExp("` + pat + `", "v")`)
+		if err == nil {
+			t.Errorf("pattern %s with v flag: expected SyntaxError, got none", pat)
+		} else if !strings.Contains(err.Error(), "SyntaxError") {
+			t.Errorf("pattern %s with v flag: error %q does not contain SyntaxError", pat, err)
+		}
+	}
+}
+
 // TestRegexpVFlagInvalid checks that invalid v flag combinations throw.
 func TestRegexpVFlagInvalid(t *testing.T) {
 	for name, src := range map[string]string{
@@ -220,14 +275,14 @@ func TestRegexpVFlagGenericPathsAstral(t *testing.T) {
 
 func TestRegexpVFlagValidation(t *testing.T) {
 	r := jswani.New()
-	for _, pat := range []string{"a{", "(?<a>.)\\k<b>", "\\q", "[a&&b]", "[(]", "[a--b]", "[[a]]"} {
+	for _, pat := range []string{"a{", "(?<a>.)\\k<b>", "\\q", "[a&&b]", "[(]", "[a--b]"} {
 		r.Set("pat", pat)
 		_, err := r.RunString(`new RegExp(pat, "v");`)
 		if err == nil || !strings.Contains(err.Error(), "SyntaxError") {
 			t.Fatalf("pattern %q with v flag: expected SyntaxError, got %v", pat, err)
 		}
 	}
-	for _, pat := range []string{"[a-z]", "[a&b]", "[\\-]", "\\d+"} {
+	for _, pat := range []string{"[a-z]", "[a&b]", "[\\-]", "\\d+", "[[a]]"} {
 		r.Set("pat", pat)
 		if _, err := r.RunString(`new RegExp(pat, "v");`); err != nil {
 			t.Fatalf("pattern %q with v flag should be valid: %v", pat, err)

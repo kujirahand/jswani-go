@@ -25,7 +25,7 @@ translation layer (classes as range sets plus string elements).
 The work is staged:
 
 1. Validation: reject what v mode reserves inside classes.
-2. Nested classes and union flattening.
+2. Nested classes and union flattening. (done, see below)
 3. Subtraction `--` and intersection `&&` via range arithmetic.
 4. `\q{...}` and string properties (needs generated Unicode data;
    converges with `regexp-unicode-property-escapes`).
@@ -61,3 +61,35 @@ Regression tests: `TestRegexpVFlagReservedInClass` in
 `jswani/tests/regexp_v_flag_test.go`. Mutation checks: disabling
 the doubled-punctuator check, the lone-dash check, or the `\b`
 classification each make the test fail.
+
+## Stage 2: nested classes and union flattening
+
+The validator now tracks class state per nesting level, so a
+nested class is validated with the same rules as the outer one. A
+nested class counts as a non-single element at the enclosing level
+(it cannot be a range endpoint: `[a-[0-9]]` and `[[0-9]-a]` are
+SyntaxErrors). Negated nested classes (`[[^0-9]]`) stay rejected
+until the range-set work of stage 3.
+
+After validation, `flattenVClassUnions`
+(`jswani/regexp_v_flatten.go`) splices the contents of nested
+classes into the enclosing class, recursively, so
+`[[0-9][a-z]]` reaches regexp2 as `[0-9a-z]`. One subtlety: a
+non-negated class body never starts with a bare `^` after
+flattening — an empty nested class followed by a `^` atom
+(`[[]^a]`) would otherwise turn into the negation `[^a]`, so the
+leading caret is escaped. That case was caught in review and is
+covered by regression tests.
+
+Result: the generated union tests pass; the v-flag totals move
+from 44 to 49 passing (89 executed, 98 skipped, 40 failing on
+stages 3–4 — the remaining union failures all involve `\q{...}`).
+
+Regression tests: `TestRegexpVFlagNestedUnion`. Mutation checks:
+disabling the flatten call, or the leading-caret escape, each make
+the test fail.
+
+Known remaining item (pre-existing, found in the stage 2 review):
+group names in `(?<name>...)` are not validated by the validator
+or by `regexpGroupInfo`; an invalid name is still rejected later
+by regexp2, so this is a diagnostics gap, not a behavior bug.
