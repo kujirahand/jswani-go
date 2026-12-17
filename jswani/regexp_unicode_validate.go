@@ -114,7 +114,7 @@ func validateUnicodeRegexp(pattern string) error {
 
 // validateUnicodeRegexpMode is validateUnicodeRegexp with an extra
 // unicodeSets mode: the v-mode class set operations are not implemented
-// yet, so their syntax (nested classes, &&, --) and the syntax
+// yet, so their syntax (negated nested classes, &&, --) and the syntax
 // characters that v mode reserves inside classes are rejected instead
 // of being silently given the legacy meaning.
 func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
@@ -148,6 +148,15 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 	rangeEndPending := false
 	prevChar := noPrevChar
 	classStart := false
+	// savedLevels holds the enclosing class levels' state while a nested
+	// class (v mode) is being validated.
+	type classLevel struct {
+		elemKind        int
+		rangeEndPending bool
+		prevChar        rune
+		classStart      bool
+	}
+	var savedLevels []classLevel
 	setElem := func(kind int) {
 		if rangeEndPending {
 			kind = elemRangeDone
@@ -283,7 +292,16 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 		}
 
 		if inClass {
-			if c == ']' {
+			if c == ']' && unicodeSets && len(savedLevels) > 0 {
+				// A nested class closes: it is a non-single element of the
+				// enclosing level.
+				top := savedLevels[len(savedLevels)-1]
+				savedLevels = savedLevels[:len(savedLevels)-1]
+				elemKind, rangeEndPending, prevChar, classStart = top.elemKind, top.rangeEndPending, top.prevChar, top.classStart
+				setElem(elemClassEscape)
+				prevChar = noPrevChar
+				classStart = false
+			} else if c == ']' {
 				inClass = false
 				quantifiable = true
 				afterQuantifier = false
@@ -293,7 +311,15 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 			} else if unicodeSets {
 				switch c {
 				case '[':
-					return fmt.Errorf("nested character classes are not supported")
+					if at(i+1) == '^' {
+						return fmt.Errorf("nested negated character classes are not supported")
+					}
+					savedLevels = append(savedLevels, classLevel{elemKind, rangeEndPending, prevChar, classStart})
+					elemKind = elemNone
+					rangeEndPending = false
+					prevChar = noPrevChar
+					classStart = false
+					continue
 				case '(', ')', '{', '}', '/', '|':
 					return fmt.Errorf("unescaped syntax character in class set")
 				case '&':
@@ -306,7 +332,7 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 					}
 					next := at(i + 1)
 					if elemKind != elemSingle || next == -1 || next == ']' ||
-						(next == '\\' && strings.ContainsRune("dDsSwWpP", at(i+2))) {
+						next == '[' || (next == '\\' && strings.ContainsRune("dDsSwWpP", at(i+2))) {
 						return fmt.Errorf("invalid character class range")
 					}
 					rangeEndPending = true

@@ -295,6 +295,9 @@ func compileRegexp(patternStr, flags string) (p *regexpPattern, err error) {
 			err = fmt.Errorf("Invalid regular expression: /%s/: %v", origPatternStr, verr)
 			return
 		}
+		if unicodeSets {
+			patternStr = flattenVClassUnions(patternStr)
+		}
 		patternStr = convertRegexpToUnicode(patternStr)
 	} else {
 		patternStr = convertRegexpToUtf16(patternStr)
