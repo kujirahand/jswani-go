@@ -29,14 +29,10 @@ jobs:
         # TestTC39 (Test262) skips itself when -short is set
         # (see jswani/tc39_test.go), so it is not run in CI.
         #
-        # TestJSONScannerSafetyNet is skipped: it pins the exact
-        # encoding/json error messages, which differ between Go 1.26
-        # and Go 1.27 (e.g. "in string literal" vs "in string"), so it
-        # fails deterministically on Go 1.26.0 while passing on 1.27.
-        # Per the no-flaky/environment-dependent-tests-in-CI policy it
-        # stays out of CI until the messages are made
-        # version-independent (separate issue from #190).
-        run: go test -short -skip 'TestJSONScannerSafetyNet' ./...
+        # TestJSONScannerSafetyNet is version-independent (it checks
+        # error categories, not fixed encoding/json messages), so
+        # nothing is skipped.
+        run: go test -short ./...
 
       - name: Build for 386 (Issue #176 regression check)
         run: GOARCH=386 go build ./...
