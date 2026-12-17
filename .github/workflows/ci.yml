@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+jobs:
+  check:
+    name: build / vet / test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.0"
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test (short)
+        # TestTC39 (Test262) skips itself when -short is set
+        # (see jswani/tc39_test.go), so it is not run in CI.
+        #
+        # TestJSONScannerSafetyNet is version-independent (it checks
+        # error categories, not fixed encoding/json messages), so
+        # nothing is skipped.
+        run: go test -short ./...
+
+      - name: Build for 386 (Issue #176 regression check)
+        run: GOARCH=386 go build ./...

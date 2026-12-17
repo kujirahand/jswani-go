@@ -173,3 +173,32 @@ error, `Date.UTC` with an extreme month can no longer index out of
 range (float64 modulo drift is treated as an invalid date), and
 explicit float64 conversions keep the compiler from fusing the
 MakeTime products into an FMA on arm64.
+
+## Batch 5: lone surrogates (RegExp source) and module string names
+
+- **RegExp `.source` via eval (6 tests)**: `escapeInvalidUtf16`
+  turned a raw lone surrogate in eval source into `\uXXXX` text, so a
+  literal's source showed the escape instead of the raw character,
+  and a backslash before a surrogate was mishandled in both
+  directions (an extra backslash was added, corrupting strings and
+  patterns). The escaper now drops a backslash that escapes the
+  surrogate (odd backslash runs) and keeps even runs, and reports
+  where each escape was inserted (`escapeInvalidUtf16WithPositions`).
+  `Runtime.eval` passes those positions to the parser
+  (`parser.WithRawSurrogateEscapes`), which restores the raw
+  character in the new `RegExpLiteral.Source` field used for the
+  object's source. A genuinely written `/\ud800/` keeps its escape
+  text as source. Two in-repo tests that had encoded the old
+  behaviour (`TestRegexpUTF16` #11/#12, `TestEscapeInvalidUtf16`)
+  were corrected.
+- **Module string names (5 tests)**: the parser now rejects a
+  string-literal module export/import name whose value is not
+  well-formed Unicode (unpaired surrogate), and rejects
+  `export { "name" as ... }` without a `from` clause, both as parse
+  errors per the arbitrary-module-namespace-names early-error rules.
+
+Mutation testing: 3 mutants (backslash-parity inverted, the parser's
+backslash restoration disabled, the module name check disabled) were
+all detected. Opus review approved the change; its performance note
+was addressed by making the parser's restoration a single forward
+pass with a binary search over the recorded escapes.

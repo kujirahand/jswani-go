@@ -156,11 +156,11 @@ type global struct {
 
 	stdRegexpProto *guardedObject
 
-	weakSetAdder  *Object
-	weakMapAdder  *Object
-	mapAdder      *Object
-	setAdder      *Object
-	setHas        *Object
+	weakSetAdder      *Object
+	weakMapAdder      *Object
+	mapAdder          *Object
+	setAdder          *Object
+	setHas            *Object
 	arrayValues       *Object
 	arrayIteratorNext *Object
 	arrayToString     *Object
@@ -1105,7 +1105,7 @@ func (r *Runtime) builtin_thrower(call FunctionCall) Value {
 }
 
 func (r *Runtime) eval(srcVal String, direct, strict bool) Value {
-	src := escapeInvalidUtf16(srcVal)
+	src, surrogatePositions, surrogateBackslashes := escapeInvalidUtf16WithPositions(srcVal)
 	vm := r.vm
 	inGlobal := true
 	if direct {
@@ -1126,7 +1126,15 @@ func (r *Runtime) eval(srcVal String, direct, strict bool) Value {
 			funcObj = vm.stack[sb-1]
 		}
 	}
-	p, err := r.compile("<eval>", src, strict, inGlobal, r.vm)
+	var extraOpts []parser.Option
+	if len(surrogatePositions) > 0 {
+		escapes := make([]parser.RawSurrogateEscape, len(surrogatePositions))
+		for i, pos := range surrogatePositions {
+			escapes[i] = parser.RawSurrogateEscape{Offset: pos, Backslash: surrogateBackslashes[i]}
+		}
+		extraOpts = []parser.Option{parser.WithRawSurrogateEscapes(escapes)}
+	}
+	p, err := r.compileWithOptions("<eval>", src, strict, inGlobal, r.vm, extraOpts)
 	if err != nil {
 		panic(err)
 	}
@@ -1594,7 +1602,15 @@ func compileAST(prg *js_ast.Program, strict, inGlobal bool, evalVm *vm) (p *Prog
 }
 
 func (r *Runtime) compile(name, src string, strict, inGlobal bool, evalVm *vm) (p *Program, err error) {
-	p, err = compile(name, src, strict, inGlobal, evalVm, r.parserOptions...)
+	return r.compileWithOptions(name, src, strict, inGlobal, evalVm, nil)
+}
+
+func (r *Runtime) compileWithOptions(name, src string, strict, inGlobal bool, evalVm *vm, extra []parser.Option) (p *Program, err error) {
+	opts := r.parserOptions
+	if len(extra) > 0 {
+		opts = append(append([]parser.Option(nil), opts...), extra...)
+	}
+	p, err = compile(name, src, strict, inGlobal, evalVm, opts...)
 	if err != nil {
 		switch x1 := err.(type) {
 		case *CompilerSyntaxError:
@@ -1678,7 +1694,7 @@ func (r *Runtime) RunProgram(p *Program) (result Value, err error) {
 		sp := vm.sp
 		vm.stack.expand(sp + 1)
 		vm.stack[sp] = _undefined // 'callee'
-		vm.stack[sp+1] = Value{}      // 'this'
+		vm.stack[sp+1] = Value{}  // 'this'
 		vm.sb = sp + 1
 		vm.sp = sp + 2
 	} else {

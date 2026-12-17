@@ -3483,7 +3483,11 @@ func (e *compiledRegexpLiteral) emitGetter(putOnStack bool) {
 			e.c.throwSyntaxError(e.offset, err.Error())
 		}
 
-		e.c.emit(&newRegexp{pattern: pattern, src: newStringValue(e.expr.Pattern)})
+		src := newStringValue(e.expr.Pattern)
+		if e.expr.Source != "" {
+			src = stringFromRawPattern(e.expr.Source)
+		}
+		e.c.emit(&newRegexp{pattern: pattern, src: src})
 	}
 }
 

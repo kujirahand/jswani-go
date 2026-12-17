@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/kujirahand/jswani-go/ast"
@@ -275,12 +276,77 @@ func (self *_parser) parseRegExpLiteral() *ast.RegExpLiteral {
 
 	literal := self.str[offset:endOffset]
 
+	source := ""
+	if err == "" {
+		source = self.rawSurrogateSource(offset, pattern)
+	}
+
 	return &ast.RegExpLiteral{
 		Idx:     idx,
 		Literal: literal,
 		Pattern: pattern,
+		Source:  source,
 		Flags:   flags,
 	}
+}
+
+// rawSurrogateSource returns the pattern with escapes inserted for raw lone surrogates replaced by their
+// WTF-8 encoding, or "" if there are none. offset is the offset of the opening slash.
+func (self *_parser) rawSurrogateSource(offset int, pattern string) string {
+	escapes := self.opts.rawSurrogateEscapes
+	if len(escapes) == 0 {
+		return ""
+	}
+	start := offset + 1
+	// Escapes are recorded in ascending order; jump to the first one that
+	// can fall inside this pattern.
+	lo := sort.Search(len(escapes), func(i int) bool { return escapes[i].Offset >= start })
+	var sb strings.Builder
+	pos := 0
+	changed := false
+	for i := lo; i < len(escapes); i++ {
+		esc := escapes[i]
+		if esc.Offset+6 > start+len(pattern) {
+			break
+		}
+		p := esc.Offset - start
+		if pattern[p] != '\\' || pattern[p+1] != 'u' {
+			continue
+		}
+		var cu uint32
+		ok := true
+		for _, ch := range []byte(pattern[p+2 : p+6]) {
+			var d byte
+			switch {
+			case ch >= '0' && ch <= '9':
+				d = ch - '0'
+			case ch >= 'a' && ch <= 'f':
+				d = ch - 'a' + 10
+			case ch >= 'A' && ch <= 'F':
+				d = ch - 'A' + 10
+			default:
+				ok = false
+			}
+			cu = cu<<4 | uint32(d)
+		}
+		if !ok || cu < 0xD800 || cu > 0xDFFF {
+			continue
+		}
+		sb.WriteString(pattern[pos:p])
+		if esc.Backslash {
+			sb.WriteByte('\\')
+		}
+		sb.WriteByte(byte(0xE0 | (cu >> 12)))
+		sb.WriteByte(byte(0x80 | ((cu >> 6) & 0x3F)))
+		sb.WriteByte(byte(0x80 | (cu & 0x3F)))
+		pos = p + 6
+		changed = true
+	}
+	if !changed {
+		return ""
+	}
+	sb.WriteString(pattern[pos:])
+	return sb.String()
 }
 
 func (self *_parser) isBindingId(tok token.Token) bool {
