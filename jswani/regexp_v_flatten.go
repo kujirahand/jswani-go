@@ -55,8 +55,9 @@ func flattenVClass(p []rune, i int) (body string, negated bool, next int, ok boo
 			}
 			if nneg {
 				// Not spliceable: keep the nested construct unchanged. This branch is
-				// currently unreachable because the validator rejects negated nested
-				// classes before flattening runs.
+				// currently unreachable because flattenVClassUnions skips every class
+				// that vClassNeedsSetOps reports, which includes classes containing
+				// negated nested classes.
 				b.WriteString(string(p[j:nnext]))
 			} else {
 				b.WriteString(nbody)
@@ -95,6 +96,11 @@ func flattenVClassUnions(pattern string) string {
 			b.WriteString(string(p[i:end]))
 			i = end
 		case '[':
+			if needs, end := vClassNeedsSetOps(p, i); needs {
+				b.WriteString(string(p[i:end]))
+				i = end
+				continue
+			}
 			body, negated, next, ok := flattenVClass(p, i)
 			if !ok {
 				b.WriteString(string(p[i:]))

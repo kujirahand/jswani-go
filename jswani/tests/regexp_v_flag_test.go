@@ -181,8 +181,8 @@ func TestRegexpVFlagNestedUnion(t *testing.T) {
 		{`[[0-9]_]`, "_", true},
 		{`[[0-9]_]`, "7", true},
 		{`[_[0-9]]`, "3", true},
-		{`[\d[0-9]]`, "4", true},
-		{`[[0-9]\d]`, "4", true},
+		{`[\\d[0-9]]`, "4", true},
+		{`[[0-9]\\d]`, "4", true},
 		{`[[a-z][A-Z]]`, "Q", true},
 		{`[[a-z][A-Z]]`, "q", true},
 		{`[^[0-9]]`, "a", true},
@@ -210,14 +210,162 @@ func TestRegexpVFlagNestedUnion(t *testing.T) {
 			t.Errorf("pattern %s test(%q): got %v, want %v", tc.pat, tc.s, v.ToBoolean(), tc.want)
 		}
 	}
-	// Shapes that stay unsupported or invalid in stage 2.
-	for _, pat := range []string{`[[^0-9]]`, `[a-[0-9]]`, `[[0-9]-a]`, `[[0-9]&&[a-z]]`, `[[0-9]--[a-z]]`} {
+	// Shapes that stay unsupported or invalid after stage 2
+	// (set operations and negated nested classes arrived in stage 3).
+	for _, pat := range []string{`[a-[0-9]]`, `[[0-9]-a]`} {
 		_, err := jswani.New().RunString(`new RegExp("` + pat + `", "v")`)
 		if err == nil {
 			t.Errorf("pattern %s with v flag: expected SyntaxError, got none", pat)
 		} else if !strings.Contains(err.Error(), "SyntaxError") {
 			t.Errorf("pattern %s with v flag: error %q does not contain SyntaxError", pat, err)
 		}
+	}
+}
+
+// TestRegexpVFlagSetOps covers issue #195 stage 3: class subtraction
+// (--), intersection (&&) and negated nested classes, evaluated as
+// code point range sets. Per the spec grammar (and V8), each side of
+// an operator must be exactly one class operand; multi-operand
+// unions and ranges are only allowed inside nested classes.
+func TestRegexpVFlagSetOps(t *testing.T) {
+	matching := []struct {
+		pat, s string
+		want   bool
+	}{
+		{`[[a-z]--[aeiou]]`, "b", true},
+		{`[[a-z]--[aeiou]]`, "e", false},
+		{`[[a-z]--[aeiou]]`, "A", false},
+		{`[[a-z]&&[aeiou]]`, "e", true},
+		{`[[a-z]&&[aeiou]]`, "b", false},
+		{`[_&&_]`, "_", true},
+		{`[_&&_]`, "a", false},
+		{`[\\d&&[0-9]]`, "5", true},
+		{`[\\d&&[0-9]]`, "a", false},
+		{`[\\w--_]`, "a", true},
+		{`[\\w--_]`, "_", false},
+		{`[\\w--_]`, "5", true},
+		{`[\\s&&\\S]`, " ", false},
+		{`[\\s&&\\S]`, "a", false},
+		{`[[^a]b]`, "c", true},
+		{`[[^a]b]`, "a", false},
+		{`[[^a]b]`, "b", true},
+		{`[[a-z]&&[^aeiou]]`, "b", true},
+		{`[[a-z]&&[^aeiou]]`, "e", false},
+		{`[^[a-z]--[aeiou]]`, "e", true},
+		{`[^[a-z]--[aeiou]]`, "B", true},
+		{`[^[a-z]--[aeiou]]`, "b", false},
+		{`[[a-z]--[aeiou]--[x]]`, "b", true},
+		{`[[a-z]--[aeiou]--[x]]`, "x", false},
+		{`[[a-z]--[aeiou]--[x]]`, "e", false},
+		{`[[a-z]&&[a-m]&&[a-f]]`, "c", true},
+		{`[[a-z]&&[a-m]&&[a-f]]`, "h", false},
+		{`[\\D--0]`, "a", true},
+		{`[\\D--0]`, "0", false},
+		{`[\\D--0]`, "5", false},
+		{`[a&&b]`, "a", false},
+		{`[a&&b]`, "b", false},
+		{`[[0-9]--5]`, "3", true},
+		{`[[0-9]--5]`, "5", false},
+		{`[[a-b]--c]`, "a", true},
+		{`[[a-b]--c]`, "c", false},
+		{`[[0-9]--\\d]`, "5", false},
+		{`[[0-9]--\\d]`, "a", false},
+		{`[[^0-9]]`, "a", true},
+		{`[[^0-9]]`, "5", false},
+		{`[[0-9]&&[0-9a-f]]`, "5", true},
+		{`[[0-9]&&[0-9a-f]]`, "b", false},
+		{`[[^]]`, "\\n", true},
+		{`[[^]]`, "a", true},
+		{`[^a&&b]`, "x", true},
+		{`[[a-z]--[aeiou]][0-9]`, "b5", true},
+		{`[[a-z]--[aeiou]][0-9]`, "e5", false},
+	}
+	for _, tc := range matching {
+		v, err := jswani.New().RunString(`new RegExp("` + tc.pat + `", "v").test("` + tc.s + `")`)
+		if err != nil {
+			t.Errorf("pattern %s: unexpected error %v", tc.pat, err)
+			continue
+		}
+		if v.ToBoolean() != tc.want {
+			t.Errorf("pattern %s test(%q): got %v, want %v", tc.pat, tc.s, v.ToBoolean(), tc.want)
+		}
+	}
+	// Invalid operator shapes and shapes that stay unsupported.
+	for _, pat := range []string{
+		`[ab--c]`, `[a-b--c]`, `[a&&bc]`, `[a&&b--c]`, `[a--b&&c]`,
+		`[a&&]`, `[--a]`, `[a--]`, `[&&a]`, `[[a]b--c]`, `[a---b]`,
+		`[\\p{L}&&a]`, `[a&&&]`, `[a&&b&&&]`, `[a&&&b]`,
+	} {
+		_, err := jswani.New().RunString(`new RegExp("` + pat + `", "v")`)
+		if err == nil {
+			t.Errorf("pattern %s with v flag: expected SyntaxError, got none", pat)
+		} else if !strings.Contains(err.Error(), "SyntaxError") {
+			t.Errorf("pattern %s with v flag: error %q does not contain SyntaxError", pat, err)
+		}
+	}
+}
+
+// TestRegexpVFlagSetOpsIgnoreCase checks that with the i flag, each
+// operand side is closed under case folding before the set
+// operations apply (spec canonicalization).
+func TestRegexpVFlagSetOpsIgnoreCase(t *testing.T) {
+	matching := []struct {
+		pat, s string
+		want   bool
+	}{
+		{`[[a-z]--[aeiou]]`, "E", false},
+		{`[[a-z]--[aeiou]]`, "B", true},
+		{`[[a-z]--[aeiou]]`, "e", false},
+		{`[[a-z]&&[aeiou]]`, "E", true},
+		{`[[a-z]&&[aeiou]]`, "A", true},
+		{`[[a-z]&&[aeiou]]`, "B", false},
+		{`[a&&A]`, "a", true},
+		{`[a&&A]`, "A", true},
+	}
+	for _, tc := range matching {
+		v, err := jswani.New().RunString(`new RegExp("` + tc.pat + `", "vi").test("` + tc.s + `")`)
+		if err != nil {
+			t.Errorf("pattern %s: unexpected error %v", tc.pat, err)
+			continue
+		}
+		if v.ToBoolean() != tc.want {
+			t.Errorf("pattern %s with vi flags test(%q): got %v, want %v", tc.pat, tc.s, v.ToBoolean(), tc.want)
+		}
+	}
+	// Without the i flag, [a&&A] is empty.
+	v, err := jswani.New().RunString(`new RegExp("[a&&A]", "v").test("a")`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.ToBoolean() {
+		t.Error(`[a&&A] with v flag: test("a") = true, want false`)
+	}
+}
+
+// TestRegexpVFlagSetOpsSurrogates checks that two lone surrogates in
+// a computed set stay separate code points: the emitted class must
+// not let regexp2 merge them into one astral character. (Matching a
+// lone-surrogate subject is a separate pre-existing limitation of
+// the UTF-16 pipeline and is not asserted here.)
+func TestRegexpVFlagSetOpsSurrogates(t *testing.T) {
+	r := jswani.New()
+	for src, want := range map[string]bool{
+		`new RegExp("[[\\u{D83D}\\u{DE00}]--x]", "v").test("\u{1F600}")`: false,
+		`new RegExp("[[\\u{D83D}\\u{DE00}]--x]", "v").test("x")`:         false,
+		`new RegExp("[[\\u{D83D}\\u{DE00}]--x]", "v").test("y")`:         false,
+	} {
+		v, err := r.RunString(src)
+		if err != nil {
+			t.Errorf("%s: unexpected error %v", src, err)
+			continue
+		}
+		if v.ToBoolean() != want {
+			t.Errorf("%s: got %v, want %v", src, v.ToBoolean(), want)
+		}
+	}
+	// \k inside a character class is a SyntaxError in unicode modes.
+	if _, err := r.RunString(`/(?<a>.)[\k<a>--x]/v;`); err == nil || !strings.Contains(err.Error(), "SyntaxError") {
+		t.Errorf(`[\k<a>--x] with v flag: expected SyntaxError, got %v`, err)
 	}
 }
 
@@ -275,14 +423,14 @@ func TestRegexpVFlagGenericPathsAstral(t *testing.T) {
 
 func TestRegexpVFlagValidation(t *testing.T) {
 	r := jswani.New()
-	for _, pat := range []string{"a{", "(?<a>.)\\k<b>", "\\q", "[a&&b]", "[(]", "[a--b]"} {
+	for _, pat := range []string{"a{", "(?<a>.)\\k<b>", "\\q", "[(]"} {
 		r.Set("pat", pat)
 		_, err := r.RunString(`new RegExp(pat, "v");`)
 		if err == nil || !strings.Contains(err.Error(), "SyntaxError") {
 			t.Fatalf("pattern %q with v flag: expected SyntaxError, got %v", pat, err)
 		}
 	}
-	for _, pat := range []string{"[a-z]", "[a&b]", "[\\-]", "\\d+", "[[a]]"} {
+	for _, pat := range []string{"[a-z]", "[a&b]", "[\\-]", "\\d+", "[[a]]", "[a&&b]", "[a--b]"} {
 		r.Set("pat", pat)
 		if _, err := r.RunString(`new RegExp(pat, "v");`); err != nil {
 			t.Fatalf("pattern %q with v flag should be valid: %v", pat, err)

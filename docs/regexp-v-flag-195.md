@@ -26,7 +26,7 @@ The work is staged:
 
 1. Validation: reject what v mode reserves inside classes.
 2. Nested classes and union flattening. (done, see below)
-3. Subtraction `--` and intersection `&&` via range arithmetic.
+3. Subtraction `--` and intersection `&&` via range arithmetic. (done, see below)
 4. `\q{...}` and string properties (needs generated Unicode data;
    converges with `regexp-unicode-property-escapes`).
 
@@ -93,3 +93,54 @@ Known remaining item (pre-existing, found in the stage 2 review):
 group names in `(?<name>...)` are not validated by the validator
 or by `regexpGroupInfo`; an invalid name is still rejected later
 by regexp2, so this is a diagnostics gap, not a behavior bug.
+
+## Stage 3: set operations and negated nested classes
+
+The grammar rule that shapes this stage (verified against
+Node.js): each side of `&&` or `--` must be exactly one class
+operand — a single character, a class escape, or a nested class.
+Multi-operand unions and ranges are only allowed inside nested
+classes, so `[ab--c]`, `[a-b--c]` and `[a&&bc]` are SyntaxErrors
+while `[[a-b]--c]` and `[\d--0]` are valid. Mixing `&&` and `--`
+at one level is invalid; chaining the same operator is fine, and
+`&&&` is invalid (a lookahead restriction in the grammar).
+
+The validator tracks, per class level, the operand count of the
+current side, whether the side contains a range, and the level's
+operator, and rejects invalid shapes. Classes that use operators
+or negated nested classes are left untouched by the flattening of
+stage 2 and are evaluated by `expandVSetOps`
+(`jswani/regexp_v_setops.go`) after `convertRegexpToUnicode`: the
+class is computed as a set of code point ranges (union,
+intersection, subtraction, complement over 0..0x10FFFF) and
+emitted as one plain class, in complement form when that has
+fewer ranges. With the `i` flag, each side is first closed under
+`unicode.SimpleFold` orbits, matching the spec's
+canonicalization (`/[[a-z]--[aeiou]]/vi` does not match `E`).
+
+Two emission details matter: an empty set emits `[]` and a full
+set `[^]` (both are valid for regexp2 in ECMAScript mode), and
+surrogate code points are emitted in the `\u{...}` form, because
+regexp2 would combine an adjacent `\uD83D\uDE00` pair into the
+single astral character U+1F600. `\p{...}`, `\P{...}` and
+`\q{...}` inside a class that needs set evaluation are still
+rejected; `\p` support in set operations belongs to stage 4.
+
+Result: all 18 generated difference/intersection tests pass; the
+v-flag totals move from 49 to 67 passing (89 executed, 98
+skipped, 22 failing — 21 involve `\q{...}` and one needs the `d`
+flag's `indices` support, a separate feature).
+
+Regression tests: `TestRegexpVFlagSetOps`,
+`TestRegexpVFlagSetOpsIgnoreCase`, `TestRegexpVFlagSetOpsSurrogates`.
+Mutation checks: ignoring the operator when folding sides,
+dropping the validator's single-operand check, or dropping the
+fold closure each fail the tests. Review also fixed: `[a&&&]` is
+now rejected, and `\k<name>` inside a class is a SyntaxError (a
+pre-existing validator hole).
+
+Known limitations: matching a lone surrogate subject against any
+class remains impossible in the current UTF-16 pipeline (it
+predates this stage and affects the `u` flag too), and fold
+closure over very large sets (e.g. `[\D&&...]` with the `i` flag)
+costs compile time proportional to the set size.
