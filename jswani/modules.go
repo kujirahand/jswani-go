@@ -2,6 +2,7 @@ package jswani
 
 import (
 	"errors"
+	"fmt"
 	"sort"
 )
 
@@ -173,6 +174,16 @@ func (r *Runtime) CyclicModuleRecordEvaluate(c CyclicModuleRecord, resolve HostR
 	if r.evaluationState == nil {
 		r.evaluationState = newEvaluationState()
 	}
+	if inst, ok := r.modules[c]; ok {
+		// A module that is a non-root member of a cycle (whether the cycle is
+		// still evaluating or already evaluated) is evaluated through its
+		// cycle root (CyclicModuleRecord Evaluate).
+		if root := r.evaluationState.cycleRoot[inst]; root != nil && ModuleInstance(root) != inst {
+			if rootRecord, ok := r.findModuleRecord(root).(CyclicModuleRecord); ok && rootRecord != c {
+				return r.CyclicModuleRecordEvaluate(rootRecord, resolve)
+			}
+		}
+	}
 	if cap, ok := r.evaluationState.topLevelCapability[c]; ok {
 		return cap.promise.Export().(*Promise)
 	}
@@ -218,7 +229,14 @@ func (r *Runtime) innerModuleEvaluation(
 		r.modules[m] = p.Result().Export().(ModuleInstance) // TODO fix this cast ... somehow
 		return index, nil
 	}
-	if _, ok = r.modules[m]; ok {
+	if existing, found := r.modules[m]; found {
+		// An already-instantiated module that failed returns its stored
+		// [[EvaluationError]] (InnerModuleEvaluation).
+		if ci, isCyclic := existing.(CyclicModuleInstance); isCyclic {
+			if stored := state.evaluationError[ci]; stored != nil {
+				return index, storedEvaluationError(stored)
+			}
+		}
 		return index, nil
 	}
 	c, err = cr.Instantiate(r)
@@ -255,6 +273,15 @@ func (r *Runtime) innerModuleEvaluation(
 		}
 		requiredInstance := r.GetModuleInstance(requiredModule)
 		if requiredC, ok := requiredInstance.(CyclicModuleInstance); ok {
+			if state.status[requiredC] == Evaluated {
+				if stored := state.evaluationError[requiredC]; stored != nil {
+					// The required module already failed: propagate its
+					// stored error (InnerModuleEvaluation).
+					err = storedEvaluationError(stored)
+					state.evaluationError[c] = err
+					return index, err
+				}
+			}
 			if state.status[requiredC] == Evaluating {
 				// requiredModule is an ancestor in the DFS stack: this
 				// module belongs to its cycle, so lower this module's
@@ -265,7 +292,12 @@ func (r *Runtime) innerModuleEvaluation(
 				}
 			} else {
 				requiredC = state.cycleRoot[requiredC]
-				// check stuff
+				if stored := state.evaluationError[requiredC]; stored != nil {
+					// The cycle root failed: propagate its stored error.
+					err = storedEvaluationError(stored)
+					state.evaluationError[c] = err
+					return index, err
+				}
 			}
 			if state.asyncEvaluation[requiredC] != 0 {
 				state.pendingAsyncDependancies[c]++
@@ -394,6 +426,7 @@ func (r *Runtime) asyncModuleExecutionRejected(state *evaluationState, c CyclicM
 	}
 	state.evaluationError[c] = ex
 	state.status[c] = Evaluated
+	state.asyncEvaluation[c] = 0
 	// TODO handle top level capabiltiy better
 	if cap := state.topLevelCapability[r.findModuleRecord(c).(CyclicModuleRecord)]; cap != nil {
 		cap.reject(r.ToValue(ex))
@@ -401,6 +434,21 @@ func (r *Runtime) asyncModuleExecutionRejected(state *evaluationState, c CyclicM
 	for _, m := range state.asyncParentModules[c] {
 		r.asyncModuleExecutionRejected(state, m, ex)
 	}
+}
+
+// storedEvaluationError converts a stored [[EvaluationError]] (an error, an
+// *Exception or a plain rejection Value) into a Go error.
+func storedEvaluationError(stored interface{}) error {
+	if err, ok := stored.(error); ok {
+		return err
+	}
+	if v, ok := stored.(Value); ok {
+		if e, ok := v.Export().(error); ok {
+			return e
+		}
+		return &Exception{val: v}
+	}
+	return fmt.Errorf("module evaluation failed: %v", stored)
 }
 
 // TODO fix this whole thing
