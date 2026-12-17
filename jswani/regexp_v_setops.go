@@ -2,10 +2,12 @@ package jswani
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 const vMaxCodePoint rune = 0x10FFFF
@@ -92,6 +94,14 @@ func vClassNeedsSetOps(p []rune, i int) (needs bool, end int) {
 	for j := i; j < len(p); {
 		switch c := p[j]; c {
 		case '\\':
+			if j+2 < len(p) && p[j+1] == 'q' && p[j+2] == '{' {
+				// A string disjunction needs the set engine; skip its body.
+				needs = true
+				if _, e, err := scanVStringDisjunction(p, j+2); err == nil {
+					j = e
+					continue
+				}
+			}
 			j = regexpEscapeEnd(p, j)
 			continue
 		case '[':
@@ -143,7 +153,7 @@ func expandVSetOps(pattern string, ignoreCase bool) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			writeVClass(&b, set)
+			writeVSet(&b, set)
 			i = ps.pos
 		default:
 			b.WriteRune(p[i])
@@ -183,28 +193,28 @@ func (ps *vSetParser) at(i int) rune {
 }
 
 // parseClass parses the class at ps.pos (a '[') and returns its set.
-func (ps *vSetParser) parseClass() (vRangeSet, error) {
+func (ps *vSetParser) parseClass() (vSet, error) {
 	ps.pos++
 	negated := false
 	if ps.at(ps.pos) == '^' {
 		negated = true
 		ps.pos++
 	}
-	var sides []vRangeSet
-	var cur vRangeSet
+	var sides []vSet
+	var cur vSet
 	op := rune(0)
 	for {
 		c := ps.at(ps.pos)
 		switch {
 		case c == -1:
-			return nil, errVSetSyntax
+			return vSet{}, errVSetSyntax
 		case c == ']':
 			ps.pos++
 			sides = append(sides, cur)
 			if ps.ignoreCase {
 				// Canonicalize each side before the operators apply.
 				for k := range sides {
-					sides[k] = sides[k].closeUnderFold()
+					sides[k] = sides[k].canonical()
 				}
 			}
 			res := sides[0]
@@ -216,50 +226,161 @@ func (ps *vSetParser) parseClass() (vRangeSet, error) {
 				}
 			}
 			if negated {
-				res = res.complement()
+				if len(res.strs) > 0 {
+					return vSet{}, fmt.Errorf("negated character class may contain strings")
+				}
+				res = vSet{chars: res.chars.complement()}
 			}
 			return res, nil
 		case (c == '&' || c == '-') && ps.at(ps.pos+1) == c:
 			if op != 0 && op != c {
-				return nil, errVSetSyntax
+				return vSet{}, errVSetSyntax
 			}
 			op = c
 			sides = append(sides, cur)
-			cur = nil
+			cur = vSet{}
 			ps.pos += 2
 		case c == '[':
 			s, err := ps.parseClass()
 			if err != nil {
-				return nil, err
+				return vSet{}, err
 			}
 			cur = cur.union(s)
 		case c == '\\' && strings.ContainsRune("dDsSwW", ps.at(ps.pos+1)):
-			cur = cur.union(vClassEscapeSet(ps.at(ps.pos + 1)))
+			cur = cur.union(vSet{chars: vClassEscapeSet(ps.at(ps.pos + 1))})
 			ps.pos += 2
+		case c == '\\' && ps.at(ps.pos+1) == 'q' && ps.at(ps.pos+2) == '{':
+			alts, end, err := scanVStringDisjunction(ps.p, ps.pos+2)
+			if err != nil {
+				return vSet{}, err
+			}
+			ps.pos = end
+			var s vSet
+			for _, alt := range alts {
+				if len(alt) == 1 {
+					s.chars = s.chars.union(newVRangeSet(vRange{alt[0], alt[0]}))
+				} else {
+					s.strs = appendVString(s.strs, encodeVString(alt))
+				}
+			}
+			cur = cur.union(s)
 		default:
 			lo, err := ps.parseChar()
 			if err != nil {
-				return nil, err
+				return vSet{}, err
 			}
 			hi := lo
 			if ps.at(ps.pos) == '-' && ps.at(ps.pos+1) != '-' {
 				ps.pos++
 				if ps.at(ps.pos) == '[' || ps.at(ps.pos) == ']' || ps.at(ps.pos) == -1 {
-					return nil, errVSetSyntax
+					return vSet{}, errVSetSyntax
 				}
-				if ps.at(ps.pos) == '\\' && strings.ContainsRune("dDsSwW", ps.at(ps.pos+1)) {
-					return nil, errVSetSyntax
+				if ps.at(ps.pos) == '\\' && strings.ContainsRune("dDsSwWq", ps.at(ps.pos+1)) {
+					return vSet{}, errVSetSyntax
 				}
 				if hi, err = ps.parseChar(); err != nil {
-					return nil, err
+					return vSet{}, err
 				}
 				if lo > hi {
-					return nil, errVSetSyntax
+					return vSet{}, errVSetSyntax
 				}
 			}
-			cur = cur.union(newVRangeSet(vRange{lo, hi}))
+			cur = cur.union(vSet{chars: newVRangeSet(vRange{lo, hi})})
 		}
 	}
+}
+
+// vSet is the value of a class: a set of characters plus a set of strings
+// whose length is not one code point (deduplicated, first-seen order).
+type vSet struct {
+	chars vRangeSet
+	strs  []string
+}
+
+// appendVString appends s unless it is already present.
+func appendVString(strs []string, s string) []string {
+	for _, x := range strs {
+		if x == s {
+			return strs
+		}
+	}
+	return append(strs, s)
+}
+
+func (s vSet) union(o vSet) vSet {
+	out := vSet{chars: s.chars.union(o.chars), strs: append([]string(nil), s.strs...)}
+	for _, x := range o.strs {
+		out.strs = appendVString(out.strs, x)
+	}
+	return out
+}
+
+func (s vSet) intersect(o vSet) vSet {
+	out := vSet{chars: s.chars.intersect(o.chars)}
+	for _, x := range s.strs {
+		if slices.Contains(o.strs, x) {
+			out.strs = append(out.strs, x)
+		}
+	}
+	return out
+}
+
+func (s vSet) subtract(o vSet) vSet {
+	out := vSet{chars: s.chars.subtract(o.chars)}
+	for _, x := range s.strs {
+		if !slices.Contains(o.strs, x) {
+			out.strs = append(out.strs, x)
+		}
+	}
+	return out
+}
+
+// canonical closes the characters under case folding and replaces every code
+// point of each string by the minimum of its SimpleFold orbit.
+func (s vSet) canonical() vSet {
+	out := vSet{chars: s.chars.closeUnderFold()}
+	for _, x := range s.strs {
+		rs := decodeVString(x)
+		for k, r := range rs {
+			m := r
+			for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+				m = min(m, f)
+			}
+			rs[k] = m
+		}
+		out.strs = appendVString(out.strs, encodeVString(rs))
+	}
+	return out
+}
+
+// encodeVString stores code points as a Go string. Lone surrogates are kept
+// as three-byte sequences (WTF-8) instead of being replaced by U+FFFD.
+func encodeVString(rs []rune) string {
+	var b []byte
+	for _, r := range rs {
+		if r >= 0xD800 && r <= 0xDFFF {
+			b = append(b, byte(0xE0|r>>12), byte(0x80|(r>>6)&0x3F), byte(0x80|r&0x3F))
+		} else {
+			b = utf8.AppendRune(b, r)
+		}
+	}
+	return string(b)
+}
+
+// decodeVString is the inverse of encodeVString.
+func decodeVString(s string) []rune {
+	var rs []rune
+	for i := 0; i < len(s); {
+		if s[i] == 0xED && i+2 < len(s) && s[i+1] >= 0xA0 {
+			rs = append(rs, rune(s[i]&0x0F)<<12|rune(s[i+1]&0x3F)<<6|rune(s[i+2]&0x3F))
+			i += 3
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		rs = append(rs, r)
+		i += size
+	}
+	return rs
 }
 
 func vClassEscapeSet(e rune) vRangeSet {
@@ -376,6 +497,63 @@ func writeVRanges(b *strings.Builder, s vRangeSet) {
 			b.WriteByte('-')
 			writeVAtom(b, r.hi)
 		}
+	}
+}
+
+// writeVSet emits a class value: a plain class when it has no strings,
+// otherwise a non-capturing group. Strings are emitted longest first so that
+// the alternation prefers the longest match, as \q{...} requires; the
+// character class follows the multi-character strings.
+func writeVSet(b *strings.Builder, s vSet) {
+	if len(s.strs) == 0 {
+		writeVClass(b, s.chars)
+		return
+	}
+	strs := slices.Clone(s.strs)
+	lens := make(map[string]int, len(strs))
+	for _, x := range strs {
+		lens[x] = len(decodeVString(x))
+	}
+	slices.SortStableFunc(strs, func(a, c string) int { return lens[c] - lens[a] })
+	b.WriteString("(?:")
+	first := true
+	sep := func() {
+		if !first {
+			b.WriteByte('|')
+		}
+		first = false
+	}
+	charsDone := len(s.chars) == 0
+	for _, x := range strs {
+		if !charsDone && lens[x] < 2 {
+			sep()
+			writeVClass(b, s.chars)
+			charsDone = true
+		}
+		sep()
+		for _, cp := range decodeVString(x) {
+			writeVLiteral(b, cp)
+		}
+	}
+	if !charsDone {
+		sep()
+		writeVClass(b, s.chars)
+	}
+	b.WriteByte(')')
+}
+
+// writeVLiteral emits one code point as a literal outside a class.
+func writeVLiteral(b *strings.Builder, cp rune) {
+	switch {
+	case strings.ContainsRune("\\.+*?()[]{}^$|", cp):
+		b.WriteByte('\\')
+		b.WriteRune(cp)
+	case cp >= 0xD800 && cp <= 0xDFFF:
+		fmt.Fprintf(b, "\\u{%X}", cp)
+	case cp < 0x20 || cp == 0x7F:
+		fmt.Fprintf(b, "\\u%04X", cp)
+	default:
+		b.WriteRune(cp)
 	}
 }
 
