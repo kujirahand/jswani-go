@@ -134,6 +134,28 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 		return -1
 	}
 
+	// v-mode class tracking: the kind of the previous class element, whether
+	// the next element ends a range, the previous unescaped character (for
+	// reserved doubled punctuators) and whether the class start was seen.
+	const (
+		elemNone = iota
+		elemSingle
+		elemClassEscape
+		elemRangeDone
+	)
+	const noPrevChar rune = -2
+	elemKind := elemNone
+	rangeEndPending := false
+	prevChar := noPrevChar
+	classStart := false
+	setElem := func(kind int) {
+		if rangeEndPending {
+			kind = elemRangeDone
+			rangeEndPending = false
+		}
+		elemKind = kind
+	}
+
 	for i := 0; i < n; i++ {
 		c := p[i]
 		if c == '\\' {
@@ -246,6 +268,15 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 					return fmt.Errorf("invalid escape")
 				}
 			}
+			if inClass && unicodeSets {
+				if strings.ContainsRune("dDsSwWpP", e) {
+					setElem(elemClassEscape)
+				} else {
+					setElem(elemSingle)
+				}
+				prevChar = noPrevChar
+				classStart = false
+			}
 			quantifiable = true
 			afterQuantifier = false
 			continue
@@ -256,11 +287,14 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 				inClass = false
 				quantifiable = true
 				afterQuantifier = false
+				elemKind = elemNone
+				rangeEndPending = false
+				prevChar = noPrevChar
 			} else if unicodeSets {
 				switch c {
 				case '[':
 					return fmt.Errorf("nested character classes are not supported")
-				case '(', ')', '{', '}', '/':
+				case '(', ')', '{', '}', '/', '|':
 					return fmt.Errorf("unescaped syntax character in class set")
 				case '&':
 					if at(i+1) == '&' {
@@ -270,7 +304,29 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 					if at(i+1) == '-' {
 						return fmt.Errorf("class subtraction is not supported")
 					}
+					next := at(i + 1)
+					if elemKind != elemSingle || next == -1 || next == ']' ||
+						(next == '\\' && strings.ContainsRune("dDsSwWpP", at(i+2))) {
+						return fmt.Errorf("invalid character class range")
+					}
+					rangeEndPending = true
+					prevChar = c
+					classStart = false
+					continue
+				case '!', '#', '$', '%', '*', '+', ',', '.', ':', ';', '<', '=', '>', '?', '@', '^', '`', '~':
+					if prevChar == c {
+						return fmt.Errorf("reserved double punctuator in class set")
+					}
 				}
+				if classStart && c == '^' {
+					// The negation caret is not a class atom and must not
+					// count as the first half of a doubled punctuator.
+					classStart = false
+					continue
+				}
+				prevChar = c
+				classStart = false
+				setElem(elemSingle)
 			}
 			continue
 		}
@@ -279,6 +335,10 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 		case '[':
 			inClass = true
 			afterQuantifier = false
+			elemKind = elemNone
+			rangeEndPending = false
+			prevChar = noPrevChar
+			classStart = true
 		case ']':
 			return fmt.Errorf("lone quantifier brackets")
 		case '{':

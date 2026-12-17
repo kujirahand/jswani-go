@@ -110,6 +110,62 @@ func TestRegexpVFlagSurface(t *testing.T) {
 	}
 }
 
+// TestRegexpVFlagReservedInClass covers issue #195 stage 1: in
+// v-mode character classes, the syntax characters and the reserved
+// doubled punctuators must throw a SyntaxError (the Test262
+// breaking-change-from-u-to-v family), while escaped or ranged uses
+// stay valid.
+func TestRegexpVFlagReservedInClass(t *testing.T) {
+	invalid := []string{
+		`[(]`, `[)]`, `[[]`, `[{]`, `[}]`, `[/]`, `[-]`, `[|]`,
+		`[&&]`, `[!!]`, `[##]`, `[$$]`, `[%%]`, `[**]`, `[++]`,
+		`[,,]`, `[..]`, `[::]`, `[;;]`, `[<<]`, `[==]`, `[>>]`,
+		`[??]`, `[@@]`, "[``]", `[~~]`, `[^^^]`, `[_^^]`,
+		`[a-]`, `[-a]`, `[^-a]`, `[a-b-c]`, `[\\d-]`, `[a-\\d]`,
+		`[a-!!]`, `[!!-a]`, `[!-!!]`, `[a-\\p{L}]`, `[\\p{L}-a]`, `[^-^]`,
+	}
+	for _, pat := range invalid {
+		_, err := jswani.New().RunString(`new RegExp("` + pat + `", "v")`)
+		if err == nil {
+			t.Errorf("pattern %s with v flag: expected SyntaxError, got none", pat)
+		} else if !strings.Contains(err.Error(), "SyntaxError") {
+			t.Errorf("pattern %s with v flag: error %q does not contain SyntaxError", pat, err)
+		}
+	}
+	valid := []string{
+		`[a-z]`, `[\\-]`, `[a\\-z]`, `[!-!]`, `[$\\$$]`,
+		`[\\d]`, `[a-z0-9]`, `[^a-z]`,
+		// A single '^' is an ordinary class atom in v mode, also as
+		// a range endpoint; only the doubled '^^' is reserved.
+		`[^^]`, `[^^-a]`, `[a^]`,
+		// \b inside a class is the backspace character, a valid
+		// range endpoint.
+		`[\\b-c]`, `[\\b-\\x10]`,
+		`[\\n-a]`, `[\\x41-\\x5a]`, `[&]`, `[&-a]`, `[]`, `[^]`,
+		`[\\p{L}a]`, `[\\u{41}-\\u{5a}]`, `[\\cA-\\cZ]`,
+	}
+	for _, pat := range valid {
+		if _, err := jswani.New().RunString(`new RegExp("` + pat + `", "v")`); err != nil {
+			t.Errorf("pattern %s with v flag: unexpected error %v", pat, err)
+		}
+	}
+	// The same shapes that v mode reserves are fine with the u flag.
+	for _, pat := range []string{`[|]`, `[a-|]`, `[-]`, `[!!]`} {
+		if _, err := jswani.New().RunString(`new RegExp("` + pat + `", "u")`); err != nil {
+			t.Errorf("pattern %s with u flag: unexpected error %v", pat, err)
+		}
+	}
+	// In v mode an escaped syntax character still matches literally.
+	r := jswani.New()
+	v, err := r.RunString(`new RegExp("[\\|]", "v").test("|")`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !v.ToBoolean() {
+		t.Error("expected escaped pipe in a v class to match |")
+	}
+}
+
 // TestRegexpVFlagInvalid checks that invalid v flag combinations throw.
 func TestRegexpVFlagInvalid(t *testing.T) {
 	for name, src := range map[string]string{
