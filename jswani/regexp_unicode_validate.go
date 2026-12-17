@@ -113,10 +113,12 @@ func validateUnicodeRegexp(pattern string) error {
 }
 
 // validateUnicodeRegexpMode is validateUnicodeRegexp with an extra
-// unicodeSets mode: the v-mode class set operations are not implemented
-// yet, so their syntax (negated nested classes, &&, --) and the syntax
-// characters that v mode reserves inside classes are rejected instead
-// of being silently given the legacy meaning.
+// unicodeSets mode: the v-mode class set operations (&&, --, negated nested
+// classes) are implemented by the translation layer (expandVSetOps); only
+// \q{...} and property escapes inside set operations remain unsupported
+// (the engine reports those). The syntax characters that v mode reserves
+// inside classes are rejected instead of being silently given the legacy
+// meaning.
 func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 	p := []rune(pattern)
 	n := len(p)
@@ -148,6 +150,13 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 	rangeEndPending := false
 	prevChar := noPrevChar
 	classStart := false
+	// Set-operation tracking: operands accumulated in the current operator
+	// side, whether that side contains a completed range, and the operator
+	// of the current level (0 none, 1 intersection, 2 subtraction).
+	sideOperands := 0
+	sideHasRange := false
+	opKind := 0
+	errSetOp := fmt.Errorf("invalid set operation in character class")
 	// savedLevels holds the enclosing class levels' state while a nested
 	// class (v mode) is being validated.
 	type classLevel struct {
@@ -155,6 +164,9 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 		rangeEndPending bool
 		prevChar        rune
 		classStart      bool
+		sideOperands    int
+		sideHasRange    bool
+		opKind          int
 	}
 	var savedLevels []classLevel
 	setElem := func(kind int) {
@@ -163,6 +175,36 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 			rangeEndPending = false
 		}
 		elemKind = kind
+	}
+	// recordElem records a class element and accounts for it as an operand
+	// of the current operator side (a range end completes a range instead).
+	recordElem := func(kind int) {
+		if rangeEndPending {
+			sideHasRange = true
+		} else {
+			sideOperands++
+		}
+		setElem(kind)
+	}
+	// checkLevelEnd verifies the final operator side of a closing class.
+	checkLevelEnd := func() error {
+		if opKind != 0 && (sideOperands != 1 || sideHasRange) {
+			return errSetOp
+		}
+		return nil
+	}
+	// setOperator accepts an operator at the current position.
+	setOperator := func(kind int) error {
+		if rangeEndPending || sideOperands != 1 || sideHasRange || (opKind != 0 && opKind != kind) {
+			return errSetOp
+		}
+		opKind = kind
+		sideOperands = 0
+		sideHasRange = false
+		elemKind = elemNone
+		prevChar = noPrevChar
+		classStart = false
+		return nil
 	}
 
 	for i := 0; i < n; i++ {
@@ -238,6 +280,10 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 						i += 4
 					}
 				case 'k':
+					if inClass {
+						// \k is only a named reference outside classes.
+						return fmt.Errorf("invalid escape")
+					}
 					if at(i+1) != '<' {
 						return fmt.Errorf("invalid named reference")
 					}
@@ -279,9 +325,9 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 			}
 			if inClass && unicodeSets {
 				if strings.ContainsRune("dDsSwWpP", e) {
-					setElem(elemClassEscape)
+					recordElem(elemClassEscape)
 				} else {
-					setElem(elemSingle)
+					recordElem(elemSingle)
 				}
 				prevChar = noPrevChar
 				classStart = false
@@ -295,13 +341,22 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 			if c == ']' && unicodeSets && len(savedLevels) > 0 {
 				// A nested class closes: it is a non-single element of the
 				// enclosing level.
+				if err := checkLevelEnd(); err != nil {
+					return err
+				}
 				top := savedLevels[len(savedLevels)-1]
 				savedLevels = savedLevels[:len(savedLevels)-1]
 				elemKind, rangeEndPending, prevChar, classStart = top.elemKind, top.rangeEndPending, top.prevChar, top.classStart
-				setElem(elemClassEscape)
+				sideOperands, sideHasRange, opKind = top.sideOperands, top.sideHasRange, top.opKind
+				recordElem(elemClassEscape)
 				prevChar = noPrevChar
 				classStart = false
 			} else if c == ']' {
+				if unicodeSets {
+					if err := checkLevelEnd(); err != nil {
+						return err
+					}
+				}
 				inClass = false
 				quantifiable = true
 				afterQuantifier = false
@@ -311,24 +366,36 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 			} else if unicodeSets {
 				switch c {
 				case '[':
-					if at(i+1) == '^' {
-						return fmt.Errorf("nested negated character classes are not supported")
-					}
-					savedLevels = append(savedLevels, classLevel{elemKind, rangeEndPending, prevChar, classStart})
+					savedLevels = append(savedLevels, classLevel{elemKind, rangeEndPending, prevChar, classStart, sideOperands, sideHasRange, opKind})
 					elemKind = elemNone
 					rangeEndPending = false
 					prevChar = noPrevChar
-					classStart = false
+					classStart = true
+					sideOperands = 0
+					sideHasRange = false
+					opKind = 0
 					continue
 				case '(', ')', '{', '}', '/', '|':
 					return fmt.Errorf("unescaped syntax character in class set")
 				case '&':
 					if at(i+1) == '&' {
-						return fmt.Errorf("class intersection is not supported")
+						// ClassIntersection forbids a third '&' right after '&&'.
+						if at(i+2) == '&' {
+							return errSetOp
+						}
+						if err := setOperator(1); err != nil {
+							return err
+						}
+						i++
+						continue
 					}
 				case '-':
 					if at(i+1) == '-' {
-						return fmt.Errorf("class subtraction is not supported")
+						if err := setOperator(2); err != nil {
+							return err
+						}
+						i++
+						continue
 					}
 					next := at(i + 1)
 					if elemKind != elemSingle || next == -1 || next == ']' ||
@@ -352,7 +419,7 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 				}
 				prevChar = c
 				classStart = false
-				setElem(elemSingle)
+				recordElem(elemSingle)
 			}
 			continue
 		}
@@ -365,6 +432,9 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 			rangeEndPending = false
 			prevChar = noPrevChar
 			classStart = true
+			sideOperands = 0
+			sideHasRange = false
+			opKind = 0
 		case ']':
 			return fmt.Errorf("lone quantifier brackets")
 		case '{':
