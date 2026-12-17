@@ -615,6 +615,23 @@ func (module *SourceTextModuleRecord) ResolveExport(exportName string, resolvese
 	resolveset = append(resolveset, ResolveSetElement{Module: module, ExportName: exportName})
 	for _, e := range module.localExportEntries {
 		if exportName == e.exportName {
+			if ie, ok := findImportByLocalName(module.importEntries, e.localName); ok {
+				// The exported name is an import binding: resolve through
+				// it so that the same underlying binding reached through
+				// different modules compares equal (not ambiguous) when
+				// resolving star exports.
+				importedModule, err := module.hostResolveImportedModule(module, ie.moduleRequest)
+				if err != nil {
+					panic(err) // TODO return err
+				}
+				if ie.importName == "*" {
+					return &ResolvedBinding{
+						Module:      importedModule,
+						BindingName: "*namespace*",
+					}, false
+				}
+				return importedModule.ResolveExport(ie.importName, resolveset...)
+			}
 			// ii. ii. Return ResolvedBinding Record { [[Module]]: module, [[BindingName]]: e.[[LocalName]] }.
 			return &ResolvedBinding{
 				Module:      module,
