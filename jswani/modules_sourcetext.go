@@ -699,7 +699,7 @@ func (module *SourceTextModuleRecord) Instantiate(rt *Runtime) (CyclicModuleInst
 	_, ex := rt.RunProgram(module.p)
 	rt.vm.callStack = rt.vm.callStack[:len(rt.vm.callStack)-1]
 	if ex != nil {
-		mi.pcap.reject(rt.ToValue(ex))
+		mi.pcap.reject(rt.evaluationErrorReason(ex))
 		return nil, ex
 	}
 
