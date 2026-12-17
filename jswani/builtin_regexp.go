@@ -1,6 +1,7 @@
 package jswani
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
 	"unicode"
@@ -134,57 +135,87 @@ func convertRegexpToUtf16(patternStr string) string {
 
 // convert any broken UTF-16 surrogate pairs to \uXXXX
 func escapeInvalidUtf16(s String) string {
+	res, _, _ := escapeInvalidUtf16WithPositions(s)
+	return res
+}
+
+// escapeInvalidUtf16WithPositions converts any broken UTF-16 surrogate
+// pairs to \uXXXX. It also reports, for each inserted escape, the byte
+// offset of its backslash in the result and whether the escape replaced
+// a backslash that immediately preceded the surrogate. In every context
+// this function feeds (string literals, regexp patterns, eval source) a
+// backslash before a character is an escape introducer, so a surrogate
+// preceded by an odd run of backslashes is itself escaped and the last
+// backslash is dropped; with an even run the backslashes are kept.
+func escapeInvalidUtf16WithPositions(s String) (string, []int, []bool) {
 	if s.kind() == kindImported {
-		return asImportedPtr(s.Value).s
+		return asImportedPtr(s.Value).s, nil, nil
 	}
 	if s.kind() == kindASCII {
-		return asASCIIPayload(s.Value).String()
+		return asASCIIPayload(s.Value).String(), nil, nil
 	}
-	var sb strings.Builder
+	var buf bytes.Buffer
+	var positions []int
+	var backslashes []bool
 	rd := &lenientUtf16Decoder{utf16Reader: s.utf16Reader()}
-	pos := 0
-	utf8Size := 0
-	var utf8Buf [utf8.UTFMax]byte
+	trailingBackslashes := 0
+	changed := false
 	for {
-		c, size, err := rd.ReadRune()
+		c, _, err := rd.ReadRune()
 		if err != nil {
 			break
 		}
 		if utf16.IsSurrogate(c) {
-			if sb.Len() == 0 {
-				sb.Grow(utf8Size + 7)
-				hrd := s.Reader()
-				var c rune
-				for p := 0; p < pos; {
-					var size int
-					var err error
-					c, size, err = hrd.ReadRune()
-					if err != nil {
-						// will not happen
-						panic(fmt.Errorf("error while reading string head %q, pos: %d: %w", s.String(), pos, err))
-					}
-					sb.WriteRune(c)
-					p += size
-				}
-				if c == '\\' {
-					sb.WriteRune(c)
-				}
+			changed = true
+			hadBackslash := false
+			if trailingBackslashes%2 == 1 {
+				buf.Truncate(buf.Len() - 1)
+				hadBackslash = true
 			}
-			sb.WriteString(`\u`)
-			writeHex4(&sb, int(c))
+			positions = append(positions, buf.Len())
+			backslashes = append(backslashes, hadBackslash)
+			buf.WriteString(`\u`)
+			buf.WriteByte(hex[c>>12])
+			buf.WriteByte(hex[(c>>8)&0xF])
+			buf.WriteByte(hex[(c>>4)&0xF])
+			buf.WriteByte(hex[c&0xF])
+			trailingBackslashes = 0
+			continue
+		}
+		buf.WriteRune(c)
+		if c == '\\' {
+			trailingBackslashes++
 		} else {
-			if sb.Len() > 0 {
-				sb.WriteRune(c)
-			} else {
-				utf8Size += utf8.EncodeRune(utf8Buf[:], c)
-				pos += size
-			}
+			trailingBackslashes = 0
 		}
 	}
-	if sb.Len() > 0 {
-		return sb.String()
+	if !changed {
+		return s.String(), nil, nil
 	}
-	return s.String()
+	return buf.String(), positions, backslashes
+}
+
+// stringFromRawPattern converts a pattern that may contain WTF-8 encoded lone surrogates into a String.
+func stringFromRawPattern(s string) String {
+	// unistring.FromUtf16 expects the leading BOM unit.
+	units := make([]uint16, 1, len(s)+1)
+	units[0] = unistring.BOM
+	for i := 0; i < len(s); {
+		if s[i] == 0xED && i+2 < len(s) && s[i+1] >= 0xA0 && s[i+1] <= 0xBF && s[i+2] >= 0x80 && s[i+2] <= 0xBF {
+			units = append(units, uint16(0xD000|((rune(s[i+1])&0x3F)<<6)|(rune(s[i+2])&0x3F)))
+			i += 3
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r > 0xFFFF {
+			r1, r2 := utf16.EncodeRune(r)
+			units = append(units, uint16(r1), uint16(r2))
+		} else {
+			units = append(units, uint16(r))
+		}
+		i += size
+	}
+	return stringValueFromRaw(unistring.FromUtf16(units))
 }
 
 func compileRegexpFromValueString(patternStr String, flags string) (*regexpPattern, error) {

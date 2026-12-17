@@ -288,8 +288,8 @@ func TestRegexpUTF16(t *testing.T) {
 	var cu = 0xD800;
 	var xx = "a\\" + String.fromCharCode(cu);
 	var pattern = eval("/" + xx + "/");
-	assert.sameValue(pattern.source, "a\\\\\\ud800", "Code unit: " + cu.toString(16), "#11");
-	assert(pattern.test("a\\\uD800"), "#12");
+	assert.sameValue(pattern.source, xx, "Code unit: " + cu.toString(16), "#11");
+	assert(pattern.test("a\uD800"), "#12");
 	`
 
 	testScriptWithTestLib(SCRIPT, _undefined, t)
@@ -378,7 +378,12 @@ func TestEscapeInvalidUtf16(t *testing.T) {
 	if s := escapeInvalidUtf16(strUnicode(unicodeStringFromRunes([]rune{0xD800, 'p'}))); s != "\\ud800p" {
 		t.Fatal(s)
 	}
-	if s := escapeInvalidUtf16(strUnicode(unicodeStringFromRunes([]rune{'t', '\\', 0xD800, 'p'}))); s != `t\\\ud800p` {
+	// A backslash before a lone surrogate is its escape introducer, so
+	// it is dropped and the escape denotes the surrogate itself.
+	if s := escapeInvalidUtf16(strUnicode(unicodeStringFromRunes([]rune{'t', '\\', 0xD800, 'p'}))); s != `t\ud800p` {
+		t.Fatal(s)
+	}
+	if s := escapeInvalidUtf16(strUnicode(unicodeStringFromRunes([]rune{'t', '\\', '\\', 0xD800, 'p'}))); s != `t\\\ud800p` {
 		t.Fatal(s)
 	}
 }
