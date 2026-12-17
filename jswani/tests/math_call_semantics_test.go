@@ -71,6 +71,14 @@ var a = mk('a', 1), b = mk('b', NaN), c = mk('c', 3);
 var r = 0;
 for (var i = 0; i < 3; i++) { r = Math.max(a, b, c); }
 log + '|' + r;`, "abcabcabc|NaN"},
+		{"maxMinPureNaNCoercesLaterArgs", `
+var log = '';
+var o = { valueOf: function () { log += 'v'; return 1; } };
+var out = '';
+for (var i = 0; i < 3; i++) {
+	out += Math.max(NaN, o) + ',' + Math.max(1, NaN, o) + ',' + Math.min(NaN, o) + ';';
+}
+log + '|' + out;`, "vvvvvvvvv|NaN,NaN,NaN;NaN,NaN,NaN;NaN,NaN,NaN;"},
 		{"symbolArgThrows", `
 var out = '';
 for (var i = 0; i < 3; i++) {

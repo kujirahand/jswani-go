@@ -215,30 +215,46 @@ func evalMathPure(kind mathFuncKind, args []Value) (Value, bool) {
 		return floatToValue(math.Atan2(y, x)), true
 
 	case mathFuncMax:
+		// Every argument is converted before the NaN shortcut: the
+		// generic builtin coerces all arguments even when an early
+		// one is NaN, so an impure argument anywhere in the list
+		// must decline the direct evaluation, not be skipped by a
+		// NaN that precedes it. Pure conversions are unobservable,
+		// so converting all of them first changes nothing else.
 		result := math.Inf(-1)
+		nan := false
 		for _, arg := range args {
 			n, ok := mathFloatArg(arg)
 			if !ok {
 				return Value{}, false
 			}
 			if math.IsNaN(n) {
-				return _NaN, true
+				nan = true
+				continue
 			}
 			result = math.Max(result, n)
+		}
+		if nan {
+			return _NaN, true
 		}
 		return floatToValue(result), true
 
 	case mathFuncMin:
 		result := math.Inf(1)
+		nan := false
 		for _, arg := range args {
 			n, ok := mathFloatArg(arg)
 			if !ok {
 				return Value{}, false
 			}
 			if math.IsNaN(n) {
-				return _NaN, true
+				nan = true
+				continue
 			}
 			result = math.Min(result, n)
+		}
+		if nan {
+			return _NaN, true
 		}
 		return floatToValue(result), true
 
