@@ -51,7 +51,6 @@ var (
 		// floating point date calculations
 
 		// async iterator
-		// "test/language/expressions/dynamic-import/for-await-resolution-and-error.js": true,
 
 		// FIXME bugs
 
@@ -62,7 +61,6 @@ var (
 		// unpaired surrogates pairs in import/exports
 
 		// top level duip names
-		"test/language/module-code/early-dup-top-function.js": true,
 
 		// restricted Unicode regexp syntax
 
@@ -74,10 +72,6 @@ var (
 		// RegExp CharacterClassEscapes
 
 		// Language tests (module)
-		"test/language/module-code/ambiguous-export-bindings/namespace-unambiguous-if-export-star-as-from-and-import-star-as-and-export.js": true,
-		"test/language/module-code/ambiguous-export-bindings/namespace-unambiguous-if-import-star-as-and-export.js":                         true,
-		"test/language/module-code/top-level-await/pending-async-dep-from-cycle.js":                                                         true,
-		"test/language/module-code/top-level-await/module-graphs-does-not-hang.js":                                                          true,
 	}
 
 	featuresBlackList = []string{

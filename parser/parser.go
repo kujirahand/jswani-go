@@ -247,6 +247,9 @@ func (self *_parser) parse() (*ast.Program, error) {
 		self.scope.allowAwait = true
 	}
 	program := self.parseProgram()
+	if self.opts.module {
+		self.checkModuleDuplicateDeclarations(program)
+	}
 	if false {
 		self.errors.Sort()
 	}

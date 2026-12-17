@@ -256,8 +256,12 @@ func (r *Runtime) innerModuleEvaluation(
 		requiredInstance := r.GetModuleInstance(requiredModule)
 		if requiredC, ok := requiredInstance.(CyclicModuleInstance); ok {
 			if state.status[requiredC] == Evaluating {
-				if ancestorIndex := state.dfsAncestorIndex[c]; state.dfsAncestorIndex[requiredC] > ancestorIndex {
-					state.dfsAncestorIndex[requiredC] = ancestorIndex
+				// requiredModule is an ancestor in the DFS stack: this
+				// module belongs to its cycle, so lower this module's
+				// ancestor index to the ancestor's (InnerModuleEvaluation
+				// step for a required module that is still evaluating).
+				if ancestorIndex := state.dfsAncestorIndex[requiredC]; ancestorIndex < state.dfsAncestorIndex[c] {
+					state.dfsAncestorIndex[c] = ancestorIndex
 				}
 			} else {
 				requiredC = state.cycleRoot[requiredC]
@@ -348,6 +352,11 @@ func (r *Runtime) asyncModuleExecutionFulfilled(state *evaluationState, c Cyclic
 				continue
 			}
 			state.status[m] = Evaluated
+			// The module is fully evaluated: clear its async evaluation
+			// order so later evaluations (e.g. a dynamic import of a
+			// graph that depends on this module) do not mistake it for
+			// a still-pending async module.
+			state.asyncEvaluation[m] = 0
 			if cap := state.topLevelCapability[r.findModuleRecord(result).(CyclicModuleRecord)]; cap != nil {
 				// TODO having the module instances going through Values and back is likely not a *great* idea
 				cap.resolve(_undefined)
@@ -483,6 +492,14 @@ func (r *Runtime) FinishLoadingImportModule(referrer interface{}, specifier Valu
 func (r *Runtime) continueDynamicImport(promiseCapability *promiseCapability, result ModuleRecord, err interface{}) {
 	// https://262.ecma-international.org/14.0/#sec-ContinueDynamicImport
 	if err != nil {
+		var x1 *CompilerSyntaxError
+		if e, ok := err.(error); ok && errors.As(e, &x1) {
+			// A module that failed to parse rejects with a SyntaxError,
+			// not with the raw Go error.
+			err = &Exception{
+				val: valObj(r.builtin_new(r.getSyntaxError(), []Value{valStr(newStringValue(x1.Error()))})),
+			}
+		}
 		promiseCapability.reject(r.ToValue(err))
 		return
 	}

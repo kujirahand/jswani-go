@@ -202,3 +202,44 @@ backslash restoration disabled, the module name check disabled) were
 all detected. Opus review approved the change; its performance note
 was addressed by making the parser's restoration a single forward
 pass with a binary search over the recorded escapes.
+
+## Batch 6: module evaluation semantics (final batch)
+
+- **Dead entry**: `test/language/dynamic-import/for-await-resolution-and-error.js`
+  never matched a file (the test lives under
+  `test/language/expressions/dynamic-import/` and already passed);
+  the entry and its commented-out twin are removed.
+- **early-dup-top-function**: the parser now reports duplicate
+  top-level declarations in modules at parse time. Module top-level
+  function declarations are lexical, so duplicates within the
+  lexical set (imports, let/const, class, functions) or between the
+  lexical and var sets are a SyntaxError while parsing.
+- **namespace-unambiguous star exports (2 tests)**: `ResolveExport`
+  now resolves a local export entry through the import binding it
+  refers to, so the same underlying binding (e.g. the namespace
+  object of one module) reached via different modules compares
+  equal instead of "ambiguous".
+- **pending-async-dep-from-cycle**: the DFS ancestor index update in
+  `innerModuleEvaluation` was applied to the wrong module (the
+  required ancestor instead of the current module), so members of a
+  cycle popped as their own cycle roots and dependents waited on a
+  single member instead of the whole cycle. The update now follows
+  the spec: the current module's ancestor index is lowered to the
+  ancestor's.
+- **Dynamic import rejection type**: moving the duplicate check to
+  parse time surfaced a latent bug — a dynamically imported module
+  that failed to parse rejected with the raw Go error instead of a
+  SyntaxError. `continueDynamicImport` now converts a
+  `CompilerSyntaxError` load failure into a SyntaxError exception
+  (16 dynamic-import catch tests cover this).
+- **module-graphs-does-not-hang**: a synchronously executed module
+  kept its (stale) async evaluation order, so a later dynamic import
+  of a graph depending on it waited forever for a fulfillment that
+  had already happened. `asyncModuleExecutionFulfilled` now clears
+  the async evaluation order of modules it executes synchronously.
+
+The skip list now contains only the 15 outdated tests that also
+fail in current Node (test262 issue #3407).
+
+Mutation testing: 3 mutants (ancestor update reverted, async order
+reset removed, export resolution chase disabled) were all detected.

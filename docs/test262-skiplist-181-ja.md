@@ -80,3 +80,16 @@ CharacterClassEscapes の12件は、クラスエスケープの意味論では�
 - **モジュールの文字列名（5件）**: 文字列リテラルのモジュール export/import 名の値が整形式 Unicode でない（対でないサロゲート）場合と、`from` 句のない `export { "name" as ... }` を、arbitrary-module-namespace-names の早期エラー規則に従いパースエラーにするようにした。
 
 ミューテーションテスト: 変異3件（バックスラッシュのパリティ反転、パーサー側のバックスラッシュ復元の無効化、モジュール名チェックの無効化）はすべて検出できた。Opus レビューは承認で、その性能面の指摘（パーサー側の復元処理）には、二分探索＋前方一回の走査に書き換えて対応した。
+
+## 第6弾: モジュール評価の意味論（最終バッチ）
+
+- **宙に浮いたエントリ**: `test/language/dynamic-import/for-await-resolution-and-error.js` は実ファイル（`test/language/expressions/dynamic-import/` 配下、合格済み）と一致しないパスだったため、コメントアウトされていた同名エントリとあわせて削除した。
+- **early-dup-top-function**: モジュールのトップレベルの宣言の重複を、パーサーがパース時点で報告するようにした。モジュールのトップレベルの関数宣言は字句宣言なので、字句集合（import、let/const、class、関数）内部の重複と、字句集合と var 集合の衝突がパース時の SyntaxError になる。
+- **namespace の star export の曖昧さ（2件）**: `ResolveExport` が、ローカルな export エントリについて、それが指す import バインディングをたどって解決するようにした。異なるモジュール経由でも同じ実バインディング（例: あるモジュールの名前空間オブジェクト）に行き着けば「曖昧」にならない。
+- **pending-async-dep-from-cycle**: `innerModuleEvaluation` の DFS 祖先インデックスの更新が、対象を取り違えていた（現在のモジュールではなく、依存先の祖先を更新していた）。そのため循環のメンバーが自分自身を循環の根として切り離され、依存側が循環全体ではなく1メンバーだけを待っていた。仕様どおり、現在のモジュールの祖先インデックスを祖先の値まで下げるよう直した。
+- **dynamic import の拒否の型**: 重複チェックをパース時点へ移したことで潜在バグが表面化した。パースに失敗したモジュールを dynamic import すると、SyntaxError ではなく Go の生エラーで拒否されていた。`continueDynamicImport` が、読み込み失敗の `CompilerSyntaxError` を SyntaxError 例外に変換するようにした（dynamic-import の catch 系16件がこれをカバーする）。
+- **module-graphs-does-not-hang**: 同期的に実行されたモジュールに非同期評価の順序値が残り続け、後からの dynamic import が、既に終わったはずの完了を永遠に待っていた。`asyncModuleExecutionFulfilled` が同期実行したモジュールの非同期評価順序をクリアするようにした。
+
+これで skipList に残るのは、現行 Node でも落ちる古いテスト15件（test262 issue #3407）のみとなった。
+
+ミューテーションテスト: 変異3件（祖先インデックス更新の巻き戻し、非同期順序リセットの除去、export 解決のバインディング追跡の無効化）はすべて検出できた。
