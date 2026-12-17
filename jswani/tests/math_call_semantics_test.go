@@ -169,6 +169,83 @@ Reflect.apply(f, { marker: 1 }, [3.7]);`, "3"},
 	for (var i = 0; i < 3; i++) { a = readFloor(9.5); }
 	return before + '|' + a;
 })()`, "9|-1"},
+		// --- tampering AFTER the fused path has captured the
+		// standard method: the warm loop runs first, so the identity
+		// table and the call-site memo already hold the standard
+		// object when the tampering happens.
+		{"replacedAfterCapture", `
+var orig = Math.sqrt;
+var a = 0;
+for (var i = 0; i < 3; i++) { a += Math.sqrt(4); }
+Math.sqrt = function (x) { return 99; };
+var b = 0;
+for (var i = 0; i < 3; i++) { b = Math.sqrt(4); }
+Math.sqrt = orig;
+var c = 0;
+for (var i = 0; i < 3; i++) { c = Math.sqrt(4); }
+a + '|' + b + '|' + c;`, "6|99|2"},
+		{"swappedAfterCapture", `
+var orig = Math.sqrt;
+var a = 0;
+for (var i = 0; i < 3; i++) { a += Math.sqrt(4); }
+Math.sqrt = Math.abs;
+var b = 0;
+for (var i = 0; i < 3; i++) { b = Math.sqrt(-4); }
+Math.sqrt = orig;
+a + '|' + b;`, "6|4"},
+		{"deletedAfterCapture", `
+var orig = Math.sqrt;
+var a = 0;
+for (var i = 0; i < 3; i++) { a += Math.sqrt(4); }
+delete Math.sqrt;
+var b;
+for (var i = 0; i < 3; i++) {
+	try { Math.sqrt(4); b = 'no'; } catch (e) { b = e instanceof TypeError ? 'TypeError' : 'other'; }
+}
+Math.sqrt = orig;
+a + '|' + b + '|' + Math.sqrt(9);`, "6|TypeError|3"},
+		{"getterAfterCapture", `
+var orig = Object.getOwnPropertyDescriptor(Math, 'sqrt');
+var a = 0;
+for (var i = 0; i < 3; i++) { a += Math.sqrt(36); }
+var log = '';
+Object.defineProperty(Math, 'sqrt', { configurable: true, get: function () { log += 'g'; return orig.value; } });
+var b = 0;
+for (var i = 0; i < 3; i++) { b = Math.sqrt(36); }
+Object.defineProperty(Math, 'sqrt', orig);
+a + '|' + log + '|' + b;`, "18|ggg|6"},
+		{"mathReplacedAfterCapture", `
+var realMath = Math;
+var a = 0;
+for (var i = 0; i < 3; i++) { a += Math.sqrt(4); }
+globalThis.Math = { sqrt: function (x) { return 7; } };
+var b = 0;
+for (var i = 0; i < 3; i++) { b = Math.sqrt(4); }
+globalThis.Math = realMath;
+a + '|' + b;`, "6|7"},
+
+		// --- global lexical bindings shadow the global object's
+		// properties (readCached must decline them, TDZ included)
+		{"globalLetArgShadow", `
+globalThis.x = 16;
+let x = 25;
+var out = [];
+for (var i = 0; i < 3; i++) { out.push(Math.sqrt(x)); }
+out.join(',');`, "5,5,5"},
+		{"globalLetTDZ", `
+globalThis.y = 16;
+var out = [];
+for (var i = 0; i < 2; i++) {
+	try { out.push(Math.sqrt(y)); } catch (e) { out.push(e.name); }
+}
+let y = 25;
+out.join(',');`, "ReferenceError,ReferenceError"},
+		{"globalLetMathSameScript", `
+function f(x) { return Math.sqrt(x); }
+let Math = { sqrt: function (x) { return 42; } };
+var b = 0;
+for (var i = 0; i < 3; i++) { b = f(9); }
+b;`, "42"},
 		{"evalNoShadowOutside", `
 function readSqrt(x) { return Math.sqrt(x); }
 (function () {
@@ -188,5 +265,27 @@ readSqrt(9);`, "3"},
 				t.Fatalf("got %q want %q\nsrc: %s", got, tc.want, tc.src)
 			}
 		})
+	}
+}
+
+// TestMathCallGlobalLetAcrossScripts pins the cross-script form of
+// the global lexical shadow: a fused call site warmed by one script
+// must honour a `let Math` binding created by a later script in the
+// same Runtime (the binding lives in the global stash, not on the
+// global object).
+func TestMathCallGlobalLetAcrossScripts(t *testing.T) {
+	r := jswani.New()
+	if _, err := r.RunString(`function f(x) { return Math.sqrt(x); } f(9); f(9);`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.RunString(`let Math = { sqrt: function (x) { return 42; } };`); err != nil {
+		t.Fatal(err)
+	}
+	v, err := r.RunString(`f(9);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v.String(); got != "42" {
+		t.Fatalf("got %q want %q", got, "42")
 	}
 }

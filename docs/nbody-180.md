@@ -270,3 +270,59 @@ Re-verification on current main, all passing:
   and 16/16 rounds improved) — the same direction and rough
   magnitude as the quiet-window campaign (−3.68% / −11.85%),
   attenuated by the noisier conditions.
+
+## Review follow-up — 2026-12-17
+
+The strict review of PR #188 (agy, Gemini 4 Neon, with every
+finding verified against the code and by reproduction) found two
+real semantic bugs in the fused path. Both are fixed in this PR;
+the review verdict before the fixes was "do not merge".
+
+1. **`loadGlobalCached.readCached` ignored the global lexical
+   bindings.** The stash walk stopped before the global stash
+   itself, so a name bound by a top-level `let`/`const`/`class`
+   fell through to the direct global-object read. Reproductions:
+   a global `let x` argument was replaced by `globalThis.x` once
+   the call site warmed (`5,4,4` instead of `5,5,5`); a TDZ read
+   returned the `globalThis` value instead of throwing
+   `ReferenceError`; and a `let Math` in a later script did not
+   shadow the standard Math for a warmed call site (returned 3
+   instead of 42). Fix: `readCached` now declines any name bound
+   in the global stash itself. The same review pass also aligned
+   the cache-hit branch to decline accessor descriptors, matching
+   the direct-read branch. Regression tests:
+   `globalLetArgShadow`, `globalLetTDZ`, `globalLetMathSameScript`
+   and `TestMathCallGlobalLetAcrossScripts`; removing the new
+   check makes all of them fail (mutant killed).
+2. **`Math.max`/`Math.min` skipped coercion after a pure NaN.**
+   `evalMathPure` returned NaN at the first NaN argument without
+   checking the rest, while the generic builtins coerce every
+   argument (and can throw, e.g. on a `Symbol`). `Math.max(NaN,
+   objWithValueOf)` therefore lost the observable conversion
+   (5 `valueOf` calls instead of 9 over three warmed iterations).
+   Fix: convert all arguments first, then apply the NaN shortcut.
+   Regression tests: `maxMinPureNaNCoercesLaterArgs` plus
+   differential cases; restoring the early return makes them fail
+   (mutant killed).
+
+Test strengthening from the same review: post-capture tampering
+cases (replace / swap / delete / getter-ify / replace the whole
+Math object *after* a warm loop has captured the standard method)
+in both the semantics suite and the differential battery; the
+remaining 13 fused methods (acos…tanh) exercised in a loop in the
+differential battery; the opcount test now re-runs a warmed
+sqrt-only program after replacing `Math.sqrt` and requires zero
+direct evaluations and the replacement's results; a malformed
+`atan2` differential case (operator precedence discarded the
+value) was fixed.
+
+Mutation re-check after these changes: M1 (identity check
+removed) — killed (differential); M3 (shadow walk removed) —
+killed (evalShadow cases); M2 (pure-kind gate removed) — now
+**survives**: with the convert-all-first max/min fix, the gateless
+path converts every argument through the same `ToFloat` machinery
+and was observably equivalent to the generic path on all probed
+cases (throwing `valueOf`, `Symbol.toPrimitive`, null-prototype
+objects, BigInt, mid-call `Math` replacement). The gate stays in
+the code as the guard that keeps the fused path from running user
+code at all; the survival is recorded here rather than hidden.

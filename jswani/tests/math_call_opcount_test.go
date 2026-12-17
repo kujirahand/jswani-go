@@ -42,19 +42,34 @@ func TestMathCallOpCount(t *testing.T) {
 		t.Fatalf("stackMathCall executed %d times, want 200", n)
 	}
 
-	// A replaced method must not be evaluated directly.
+	// A replaced method must not be evaluated directly, even at a
+	// call site whose caches were warmed with the standard method:
+	// re-running a warmed sqrt-only program after the replacement
+	// must take the generic path throughout (and return the
+	// replacement's results).
+	sqrtPrg, err := jswani.Compile("math-call-opcount-sqrt.js", `
+		var s = 0;
+		for (var i = 1; i <= 100; i++) { s += Math.sqrt(i); }
+		s;
+	`, false)
+	if err != nil {
+		t.Fatalf("compile: %v", err)
+	}
+	if _, err := r.RunProgram(sqrtPrg); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if _, err := r.RunString(`Math.sqrt = function (x) { return 1; };`); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	jswani.ResetOpCounts()
-	_, err = r.RunString(`
-		var orig = Math.sqrt;
-		Math.sqrt = function (x) { return 1; };
-		var a = Math.sqrt(4);
-		Math.sqrt = orig;
-		a;
-	`)
+	v, err := r.RunProgram(sqrtPrg)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if n := jswani.MathCallCount(); n != 0 {
 		t.Fatalf("MathCallCount = %d after replacing Math.sqrt, want 0", n)
+	}
+	if got := v.String(); got != "100" {
+		t.Fatalf("result after replacing Math.sqrt = %q, want %q", got, "100")
 	}
 }

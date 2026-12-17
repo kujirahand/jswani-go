@@ -140,9 +140,12 @@ func (n *loadGlobalCached) getObjectBinding(vm *vm) Value {
 // shadowed, so the stash chain is walked the way loadDynamic would
 // resolve it, declining on any scope that binds the name (including
 // bindings a direct eval created at run time) and on any object
-// ('with') scope, whose binding checks can run user code. Reaching
-// the global stash without a hit proves the name resolves to the
-// global object. A getter property or a cold cache also reports
+// ('with') scope, whose binding checks can run user code. The
+// global stash itself is checked as well: it holds the global
+// lexical bindings (top-level let/const/class), which shadow the
+// global object's properties. Only a name bound nowhere in the
+// chain resolves to the global object. A getter property or a
+// cold cache also reports
 // false; the caller then runs the instruction itself, which
 // performs the full lookup.
 func (n *loadGlobalCached) readCached(vm *vm) (Value, bool) {
@@ -155,6 +158,15 @@ func (n *loadGlobalCached) readCached(vm *vm) (Value, bool) {
 			return Value{}, false
 		}
 	}
+	// The global stash itself holds the global lexical bindings
+	// (top-level let/const/class): a name bound there resolves to
+	// the lexical binding — including its TDZ — not to the global
+	// object's property of the same name, so it must decline too.
+	if gs := &r.global.stash; gs.obj != nil {
+		return Value{}, false
+	} else if _, exists := gs.names[n.name]; exists {
+		return Value{}, false
+	}
 	if c := r.globalLoads; c != nil {
 		slot := n.slot & (globalLoadCacheSize - 1)
 		e := &c.entries[slot]
@@ -164,7 +176,7 @@ func (n *loadGlobalCached) readCached(vm *vm) (Value, bool) {
 		if e.name == n.name {
 			v := e.prop
 			if p, ok := asProp(v); ok {
-				if p.getterFunc != nil {
+				if p.getterFunc != nil || p.accessor {
 					return Value{}, false
 				}
 				v = nilSafe(p.value)

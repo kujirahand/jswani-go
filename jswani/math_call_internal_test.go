@@ -118,7 +118,19 @@ func TestMathCallDifferential(t *testing.T) {
 		`var realMath = Math; globalThis.Math = { sqrt: function (x) { return 7; } }; var a = 0; for (var i = 0; i < 3; i++) { a = Math.sqrt(4); } globalThis.Math = realMath; a + '|' + Math.sqrt(4)`,
 		`var desc = Object.getOwnPropertyDescriptor(Math, 'sqrt'); var n = 0; Object.defineProperty(Math, 'sqrt', { configurable: true, get: function () { n++; return desc.value; } }); var a = 0; for (var i = 0; i < 3; i++) { a = Math.sqrt(36); } Object.defineProperty(Math, 'sqrt', desc); n + '|' + a`,
 		`function f(){ return Math.sqrt(arguments[0]); } f(49)`,
-		`Math.atan2(1, 2) + '|' + Math.hypot ? 'h' : 'h'`,
+		`Math.atan2(1, 2) + '|' + Math.atan2(-1, -2)`,
+		// The remaining fused methods, exercised in a loop so the
+		// fused path is warm.
+		`var s = ''; for (var i = 0; i < 3; i++) { s += Math.acos(0.5).toFixed(4) + ',' + Math.acosh(1.5).toFixed(4) + ',' + Math.asin(0.5).toFixed(4) + ',' + Math.asinh(0.5).toFixed(4) + ',' + Math.atan(0.5).toFixed(4) + ',' + Math.atanh(0.4).toFixed(4) + ',' + Math.cbrt(27).toFixed(4) + ',' + Math.cosh(0.5).toFixed(4) + ',' + Math.expm1(0.5).toFixed(4) + ',' + Math.fround(0.5).toFixed(4) + ',' + Math.log1p(0.5).toFixed(4) + ',' + Math.sinh(0.5).toFixed(4) + ',' + Math.tanh(0.5).toFixed(4) + ';'; } s`,
+		// Tampering after the fused path has captured the standard
+		// method: warm loop first, tamper second.
+		`var orig = Math.sqrt; var a = 0; for (var i = 0; i < 3; i++) { a += Math.sqrt(4); } Math.sqrt = function (x) { return 99; }; var b = 0; for (var i = 0; i < 3; i++) { b = Math.sqrt(4); } Math.sqrt = orig; var c = 0; for (var i = 0; i < 3; i++) { c = Math.sqrt(4); } a + '|' + b + '|' + c`,
+		`var orig = Math.sqrt; var a = 0; for (var i = 0; i < 3; i++) { a += Math.sqrt(4); } Math.sqrt = Math.abs; var b = 0; for (var i = 0; i < 3; i++) { b = Math.sqrt(-4); } Math.sqrt = orig; a + '|' + b`,
+		`var orig = Math.sqrt; var a = 0; for (var i = 0; i < 3; i++) { a += Math.sqrt(4); } delete Math.sqrt; var b; for (var i = 0; i < 3; i++) { try { Math.sqrt(4); b = 'no'; } catch (e) { b = e.name; } } Math.sqrt = orig; a + '|' + b`,
+		// A pure NaN ahead of an impure argument: the generic
+		// builtins still coerce the impure argument.
+		`var log = ''; var o = { valueOf: function () { log += 'v'; return 1; } }; var out = ''; for (var i = 0; i < 3; i++) { out += Math.max(NaN, o) + ',' + Math.max(1, NaN, o) + ',' + Math.min(NaN, o) + ';'; } log + '|' + out`,
+		`var s; try { Math.min(1, NaN, Symbol('s')); s = 'no'; } catch (e) { s = e.name; } s`,
 		`var s = 0; for (var i = 0; i < 100; i++) { s += Math.sqrt(i * 1.5); } s.toFixed(6)`,
 	}
 	for i, src := range cases {
