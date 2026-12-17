@@ -62,6 +62,7 @@ func ResetOpCounts() {
 	atomic.StoreUint64(&splitStreamCount, 0)
 	atomic.StoreUint64(&sortSnapshotCount, 0)
 	atomic.StoreUint64(&joinPreallocCount, 0)
+	atomic.StoreUint64(&mathCallCount, 0)
 }
 
 // Call-path counters for Issue #35: how many `new` expressions took the
@@ -98,6 +99,19 @@ var joinPreallocCount uint64
 
 func countJoinPrealloc() {
 	atomic.AddUint64(&joinPreallocCount, 1)
+}
+
+var mathCallCount uint64
+
+func countMathCall() {
+	atomic.AddUint64(&mathCallCount, 1)
+}
+
+// MathCallCount returns how many Math method calls were evaluated
+// directly by the stackMathCall fusion (Issue #180). It is a separate
+// function so the CallPathCounts signature stays unchanged.
+func MathCallCount() uint64 {
+	return atomic.LoadUint64(&mathCallCount)
 }
 
 // JoinPreallocCount returns how many Array.prototype.join calls on the

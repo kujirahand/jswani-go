@@ -131,3 +131,83 @@ func (n *loadGlobalCached) getObjectBinding(vm *vm) Value {
 	}
 	return Value{}
 }
+
+// readCached is a pure read of the binding, mirroring the cache fast
+// path of exec: it returns the cached value only when the name
+// resolves to the global object binding and the cache holds it as a
+// plain data value. exec itself takes the fast path only from the
+// global stash; from any other activation the binding could be
+// shadowed, so the stash chain is walked the way loadDynamic would
+// resolve it, declining on any scope that binds the name (including
+// bindings a direct eval created at run time) and on any object
+// ('with') scope, whose binding checks can run user code. The
+// global stash itself is checked as well: it holds the global
+// lexical bindings (top-level let/const/class), which shadow the
+// global object's properties. Only a name bound nowhere in the
+// chain resolves to the global object. A getter property or a
+// cold cache also reports
+// false; the caller then runs the instruction itself, which
+// performs the full lookup.
+func (n *loadGlobalCached) readCached(vm *vm) (Value, bool) {
+	r := vm.r
+	for s := vm.stash; s != &r.global.stash; s = s.outer {
+		if s == nil || s.obj != nil {
+			return Value{}, false
+		}
+		if _, exists := s.names[n.name]; exists {
+			return Value{}, false
+		}
+	}
+	// The global stash itself holds the global lexical bindings
+	// (top-level let/const/class): a name bound there resolves to
+	// the lexical binding — including its TDZ — not to the global
+	// object's property of the same name, so it must decline too.
+	if gs := &r.global.stash; gs.obj != nil {
+		return Value{}, false
+	} else if _, exists := gs.names[n.name]; exists {
+		return Value{}, false
+	}
+	if c := r.globalLoads; c != nil {
+		slot := n.slot & (globalLoadCacheSize - 1)
+		e := &c.entries[slot]
+		if e.name != n.name {
+			e = &c.entries[slot^(globalLoadCacheSize/2)]
+		}
+		if e.name == n.name {
+			v := e.prop
+			if p, ok := asProp(v); ok {
+				if p.getterFunc != nil || p.accessor {
+					return Value{}, false
+				}
+				v = nilSafe(p.value)
+			}
+			return v, true
+		}
+	}
+	// The load cache is only populated by reads from the global
+	// stash, so from inside a function it stays cold for this name.
+	// Read the global object's own property directly instead: the
+	// chain walk above proved nothing shadows the name, and only a
+	// plain data value is accepted (a getter is declined, where
+	// getObjectBinding would invoke it), so no user code can run.
+	// A not-yet-materialised template property reports false; the
+	// original instruction materialises it.
+	o, ok := r.globalObject.self.(*templatedObject)
+	if !ok || o.val.runtime != r || o.tmpl != getGlobalObjectTemplate() {
+		return Value{}, false
+	}
+	if _, exists := o.ownGet(n.name); !exists {
+		return Value{}, false
+	}
+	own := o.getOwnPropStr(n.name)
+	if isEmptyValue(own) {
+		return Value{}, false
+	}
+	if p, ok := asProp(own); ok {
+		if p.getterFunc != nil || p.accessor {
+			return Value{}, false
+		}
+		return nilSafe(p.value), true
+	}
+	return own, true
+}

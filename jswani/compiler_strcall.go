@@ -43,6 +43,7 @@ type strCallArg struct {
 	v     Value
 	bin   *regBin
 	elem  *getElemLocal
+	glob  *loadGlobalCached
 }
 
 const (
@@ -52,6 +53,7 @@ const (
 	strArgNumSlot
 	strArgRegBin
 	strArgElem
+	strArgGlobal
 )
 
 // Read outcomes for strCallArg.read.
@@ -110,6 +112,14 @@ func (a *strCallArg) read(vm *vm) (Value, int) {
 		}
 		if arr, i, ok := plainArrayElem(recv, key); ok {
 			return arr.values[i], strReadOK
+		}
+		return Value{}, strReadFallback
+	case strArgGlobal:
+		// Only the plain cached value of the global binding: a
+		// getter or a lexical binding falls back, so the original
+		// load runs any user code in its original position.
+		if v, ok := a.glob.readCached(vm); ok {
+			return v, strReadOK
 		}
 		return Value{}, strReadFallback
 	}
@@ -525,6 +535,8 @@ func absorbStrCallArg(ins instruction) (out []strCallArg, slots int, ok bool) {
 		return []strCallArg{{kind: strArgRegBin, bin: a}}, 1 + int(a.skip), true
 	case *getElemLocal:
 		return []strCallArg{{kind: strArgElem, elem: a}}, 1, true
+	case *loadGlobalCached:
+		return []strCallArg{{kind: strArgGlobal, glob: a}}, 1, true
 	}
 	return nil, 0, false
 }

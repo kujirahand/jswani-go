@@ -22,6 +22,14 @@ func countSortSnapshot() {}
 
 func countJoinPrealloc() {}
 
+func countMathCall() {}
+
+// MathCallCount returns the Issue #180 fused Math call counter;
+// without the jswani_opcount build tag it is always zero.
+func MathCallCount() uint64 {
+	return 0
+}
+
 // JoinPreallocCount returns the Issue #173 join-preallocation counter;
 // without the jswani_opcount build tag it is always zero.
 func JoinPreallocCount() uint64 {

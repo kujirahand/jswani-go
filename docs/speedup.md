@@ -1036,3 +1036,42 @@ remains faster.
   jswani/tests/string_concat_semantics_test.go; three guard
   mutations detected. Full record:
   [string-concat-173.md](string-concat-173.md).
+
+### 2026-12-17 — NBody analysis and Math call fusion (Issue #180)
+
+- The analysis split NBody's ≈5.2× gap to the go-quickjs
+  interpreter (JIT excluded) into property reads (≈35%),
+  numeric materialisation (≈30%), dispatch (≈20–25%) and the
+  Math.sqrt call column (≈10%, of which the sqrt body is ≈2%);
+  function calls turned out negligible (0.13%), correcting the
+  earlier assumption. Two measures were implemented and
+  measured: C1, fusing calls to pure Math methods into one
+  instruction (`stackMathCall`, in the style of `stackStrCall`),
+  and C2, a compound-assignment slot hand-off skipping one
+  store-IC shape validation.
+- C2 centred on ≈−1% against its 3% bar and is not adopted.
+  C1's quiet-window controlled A/B (process CPU time, 16 paired
+  rounds) measured NBody +3.68% (95% CI ≈ [2.9%, 4.4%]) — a
+  real effect reproducibly below the pre-set 5% NBody bar —
+  while PartialSums improved +11.85% with every round ≥ +9.2%.
+  The bar was then re-scoped by the project owner's decision
+  from "NBody ≥ 5%" to adopting C1 as a Math-heavy-code
+  optimisation, and C1 is merged on that basis; the missed bar
+  and the re-scoping are both on record in the issue doc.
+- The adopted form carries the lazy method table: callee
+  identities are captured per method on first fused use, only
+  while the Math object is still in its never-written templated
+  state, so a fresh Runtime running `Math.sqrt(2);` allocates
+  66 times against 63 on main (the eager table cost ≈ +100).
+  Firing is proven by opcount (NBody 719,999 fused calls per
+  run, PartialSums 2,350,077); the other 17 benchmarks never
+  fire it and their instruction sequences are identical with
+  the fusion on and off, so Mandelbrot's and StringLarge's
+  wins are structurally unchanged. Semantics are pinned in
+  jswani/tests/math_call_semantics_test.go (replaced methods
+  and Math object, getters, eval-created shadowing, valueOf
+  ordering, Symbol/BigInt declines); the three guard mutations
+  (identity check, pure-kind gate, stash shadow walk) are all
+  detected. Confirmation A/B on current main under moderate
+  load: NBody median −2.5…−2.9%, PartialSums −7.6…−9.4%
+  (CPU time). Full record: [nbody-180.md](nbody-180.md).
