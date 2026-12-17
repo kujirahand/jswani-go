@@ -229,6 +229,11 @@ type Runtime struct {
 	// is built once by getStringPrototype.
 	strMethodTable map[*Object]strMethodKind
 
+	// mathMethodTable maps this Runtime's standard Math method
+	// objects to their direct-evaluation kinds (Issue #180). It is
+	// filled lazily, one method at a time, by captureMathMethod.
+	mathMethodTable map[*Object]mathFuncKind
+
 	shapes shapeTable
 
 	// jsonStringifyBuf caches the output buffer of the outermost
