@@ -144,3 +144,53 @@ class remains impossible in the current UTF-16 pipeline (it
 predates this stage and affects the `u` flag too), and fold
 closure over very large sets (e.g. `[\D&&...]` with the `i` flag)
 costs compile time proportional to the set size.
+
+## Stage 4: string literals (\q{...})
+
+The class value in the stage-3 engine becomes a pair: a code point
+range set plus a set of strings. `\q{s1|s2|...}` contributes its
+alternatives — a length-1 alternative counts as a character,
+longer alternatives and the empty string stay strings. Union,
+intersection and subtraction apply to both components (strings
+compare by equality, case-fold canonicalized under the `i` flag);
+a negated class may not contain strings anywhere inside it,
+which the validator rejects syntactically (the check propagates
+through nested levels). A class with strings is emitted as a
+non-capturing alternation group: the character class (when
+non-empty) followed by one literal alternative per string.
+
+Inside `\q`, only single-character escapes are allowed (class
+escapes such as `\d` and `\p` are SyntaxErrors), an unescaped `-`
+or a `&&` / `--` sequence is an error, and a `\uXXXX` surrogate
+pair counts as one code point. `\q` is exactly one operand for
+the operator-side rule and cannot be a range endpoint.
+
+Result: the v-flag totals move from 67 to 89 passing (90
+executed, 97 skipped, 1 failing — the remaining failure needs
+the `d` flag's `indices` support, a separate feature). The 97
+skipped files are blocked on other blacklisted features, mainly
+`regexp-unicode-property-escapes` (including the string
+properties such as `\p{RGI_Emoji}`), which are outside this
+issue's scope.
+
+The may-contain-strings analysis behind the negation rule folds
+each level's operator sides (`&&`: all sides must be able to
+contain strings, `--`: only the first side counts), so patterns
+like `[^a--\q{ab}]` and `[^\q{ab}&&a]` are accepted, matching
+the spec. Review also tightened `\q` contents (reserved double
+punctuators and non-punctuator escapes are rejected) and made
+ClassSetReservedPunctuator escapes (`\&`, `\!`, ...) valid in
+v-mode classes generally.
+
+Known limitation: a class that combines `\p{...}` with `\q` or
+with the set operators is routed to the set engine, which does
+not support property escapes yet, so such classes are rejected
+with a SyntaxError. Property escapes in v-mode classes without
+operators or `\q` keep working through the general rewrite.
+
+Regression tests: `TestRegexpVFlagStringLiterals`. Mutation
+checks: folding length>1 alternatives into the character set, or
+making string intersection keep the left side, each fail the
+tests. (Dropping the validator's negated-strings check is masked
+by the engine's defensive complement error, which rejects the
+same patterns one layer down.)

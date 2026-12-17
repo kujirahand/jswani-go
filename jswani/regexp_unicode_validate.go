@@ -156,6 +156,15 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 	sideOperands := 0
 	sideHasRange := false
 	opKind := 0
+	// negated: the current level's '^' was consumed. sideStrings: the current
+	// operator side may contain strings (a \q alternative whose length is not
+	// one code point, or a nested class that may contain strings). sideVals
+	// holds the completed sides' values. levelStrings is the folded
+	// may-contain-strings value of the class checkLevelEnd last verified.
+	negated := false
+	sideStrings := false
+	var sideVals []bool
+	levelStrings := false
 	errSetOp := fmt.Errorf("invalid set operation in character class")
 	// savedLevels holds the enclosing class levels' state while a nested
 	// class (v mode) is being validated.
@@ -167,6 +176,9 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 		sideOperands    int
 		sideHasRange    bool
 		opKind          int
+		negated         bool
+		sideStrings     bool
+		sideVals        []bool
 	}
 	var savedLevels []classLevel
 	setElem := func(kind int) {
@@ -188,6 +200,20 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 	}
 	// checkLevelEnd verifies the final operator side of a closing class.
 	checkLevelEnd := func() error {
+		switch opKind {
+		case 1:
+			levelStrings = sideStrings
+			for _, v := range sideVals {
+				levelStrings = levelStrings && v
+			}
+		case 2:
+			levelStrings = len(sideVals) > 0 && sideVals[0]
+		default:
+			levelStrings = sideStrings
+		}
+		if negated && levelStrings {
+			return fmt.Errorf("negated character class may contain strings")
+		}
 		if opKind != 0 && (sideOperands != 1 || sideHasRange) {
 			return errSetOp
 		}
@@ -199,6 +225,8 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 			return errSetOp
 		}
 		opKind = kind
+		sideVals = append(sideVals, sideStrings)
+		sideStrings = false
 		sideOperands = 0
 		sideHasRange = false
 		elemKind = elemNone
@@ -237,7 +265,11 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 				}
 			case isRegexpASCIILetter(e):
 				valid := false
-				for _, l := range "bBcdDfnrsStuvwWxkpP" {
+				letters := "bBcdDfnrsStuvwWxkpP"
+				if inClass && unicodeSets {
+					letters += "q"
+				}
+				for _, l := range letters {
 					if e == l && !(inClass && e == 'B') {
 						valid = true
 						break
@@ -295,6 +327,20 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 						return fmt.Errorf("invalid named capture referenced")
 					}
 					i = j
+				case 'q':
+					if at(i+1) != '{' {
+						return fmt.Errorf("invalid class string disjunction")
+					}
+					alts, end, err := scanVStringDisjunction(p, i+1)
+					if err != nil {
+						return err
+					}
+					for _, alt := range alts {
+						if len(alt) != 1 {
+							sideStrings = true
+						}
+					}
+					i = end - 1
 				case 'p', 'P':
 					if at(i+1) != '{' {
 						return fmt.Errorf("invalid property name")
@@ -319,12 +365,15 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 				if inClass && e == '-' {
 					ok = true
 				}
+				if inClass && unicodeSets && strings.ContainsRune("&!#%,:;<=>@`~", e) {
+					ok = true
+				}
 				if !ok {
 					return fmt.Errorf("invalid escape")
 				}
 			}
 			if inClass && unicodeSets {
-				if strings.ContainsRune("dDsSwWpP", e) {
+				if strings.ContainsRune("dDsSwWpPq", e) {
 					recordElem(elemClassEscape)
 				} else {
 					recordElem(elemSingle)
@@ -348,6 +397,7 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 				savedLevels = savedLevels[:len(savedLevels)-1]
 				elemKind, rangeEndPending, prevChar, classStart = top.elemKind, top.rangeEndPending, top.prevChar, top.classStart
 				sideOperands, sideHasRange, opKind = top.sideOperands, top.sideHasRange, top.opKind
+				negated, sideStrings, sideVals = top.negated, top.sideStrings || levelStrings, top.sideVals
 				recordElem(elemClassEscape)
 				prevChar = noPrevChar
 				classStart = false
@@ -366,7 +416,7 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 			} else if unicodeSets {
 				switch c {
 				case '[':
-					savedLevels = append(savedLevels, classLevel{elemKind, rangeEndPending, prevChar, classStart, sideOperands, sideHasRange, opKind})
+					savedLevels = append(savedLevels, classLevel{elemKind, rangeEndPending, prevChar, classStart, sideOperands, sideHasRange, opKind, negated, sideStrings, sideVals})
 					elemKind = elemNone
 					rangeEndPending = false
 					prevChar = noPrevChar
@@ -374,6 +424,9 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 					sideOperands = 0
 					sideHasRange = false
 					opKind = 0
+					negated = false
+					sideStrings = false
+					sideVals = nil
 					continue
 				case '(', ')', '{', '}', '/', '|':
 					return fmt.Errorf("unescaped syntax character in class set")
@@ -399,7 +452,7 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 					}
 					next := at(i + 1)
 					if elemKind != elemSingle || next == -1 || next == ']' ||
-						next == '[' || (next == '\\' && strings.ContainsRune("dDsSwWpP", at(i+2))) {
+						next == '[' || (next == '\\' && strings.ContainsRune("dDsSwWpPq", at(i+2))) {
 						return fmt.Errorf("invalid character class range")
 					}
 					rangeEndPending = true
@@ -415,6 +468,7 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 					// The negation caret is not a class atom and must not
 					// count as the first half of a doubled punctuator.
 					classStart = false
+					negated = true
 					continue
 				}
 				prevChar = c
@@ -435,6 +489,9 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 			sideOperands = 0
 			sideHasRange = false
 			opKind = 0
+			negated = false
+			sideStrings = false
+			sideVals = nil
 		case ']':
 			return fmt.Errorf("lone quantifier brackets")
 		case '{':
@@ -523,4 +580,125 @@ func validateUnicodeRegexpMode(pattern string, unicodeSets bool) error {
 		return fmt.Errorf("unterminated group")
 	}
 	return nil
+}
+
+// scanVStringDisjunction scans the body of a v-mode \q{...} class string
+// disjunction. open is the index of '{'; end is the index just past the
+// closing '}'. Each alternative is returned as its decoded code points.
+func scanVStringDisjunction(p []rune, open int) (alts [][]rune, end int, err error) {
+	errBad := fmt.Errorf("invalid class string disjunction")
+	n := len(p)
+	at := func(i int) rune {
+		if i < n {
+			return p[i]
+		}
+		return -1
+	}
+	hexRun := func(from, count int) (rune, bool) {
+		var v rune
+		for k := 0; k < count; k++ {
+			d := at(from + k)
+			if !isRegexpHexDigit(d) {
+				return 0, false
+			}
+			x, _ := strconv.ParseUint(string(d), 16, 8)
+			v = v<<4 | rune(x)
+		}
+		return v, true
+	}
+	var cur []rune
+	// prevPlain is the previous unescaped plain character, or -1 after an
+	// escape or '|'.
+	prevPlain := rune(-1)
+	i := open + 1
+	for {
+		if i >= n {
+			return nil, n, fmt.Errorf("unterminated class string disjunction")
+		}
+		c := p[i]
+		prev := prevPlain
+		prevPlain = -1
+		switch {
+		case c == '}':
+			alts = append(alts, cur)
+			return alts, i + 1, nil
+		case c == '|':
+			alts = append(alts, cur)
+			cur = nil
+			i++
+		case c == '\\':
+			e := at(i + 1)
+			switch {
+			case e == -1:
+				return nil, n, errBad
+			case strings.ContainsRune("nrtfvb", e):
+				cur = append(cur, map[rune]rune{'n': '\n', 'r': '\r', 't': '\t', 'f': '\f', 'v': 0x0B, 'b': 8}[e])
+				i += 2
+			case e == '0':
+				if isRegexpDecDigit(at(i + 2)) {
+					return nil, n, errBad
+				}
+				cur = append(cur, 0)
+				i += 2
+			case e == 'x':
+				v, ok := hexRun(i+2, 2)
+				if !ok {
+					return nil, n, errBad
+				}
+				cur = append(cur, v)
+				i += 4
+			case e == 'u' && at(i+2) == '{':
+				j := i + 3
+				for j < n && isRegexpHexDigit(p[j]) {
+					j++
+				}
+				if j == i+3 || at(j) != '}' {
+					return nil, n, errBad
+				}
+				v, perr := strconv.ParseUint(string(p[i+3:j]), 16, 64)
+				if perr != nil || v > 0x10FFFF {
+					return nil, n, errBad
+				}
+				cur = append(cur, rune(v))
+				i = j + 1
+			case e == 'u':
+				v, ok := hexRun(i+2, 4)
+				if !ok {
+					return nil, n, errBad
+				}
+				i += 6
+				if v >= 0xD800 && v <= 0xDBFF && at(i) == '\\' && at(i+1) == 'u' {
+					if lo, ok := hexRun(i+2, 4); ok && lo >= 0xDC00 && lo <= 0xDFFF {
+						v = 0x10000 + (v-0xD800)<<10 + (lo - 0xDC00)
+						i += 6
+					}
+				}
+				cur = append(cur, v)
+			case e == 'c':
+				if !isRegexpASCIILetter(at(i + 2)) {
+					return nil, n, errBad
+				}
+				cur = append(cur, at(i+2)&0x1F)
+				i += 3
+			case isRegexpASCIILetter(e) || isRegexpDecDigit(e):
+				return nil, n, errBad
+			case strings.ContainsRune("^$\\.*+?()[]{}|/&-!#%,:;<=>@`~", e):
+				cur = append(cur, e)
+				i += 2
+			default:
+				return nil, n, errBad
+			}
+		case c == '-':
+			return nil, n, fmt.Errorf("unescaped '-' is not allowed in \\q")
+		case strings.ContainsRune("()[]{}/", c), c == '&' && at(i+1) == '&':
+			return nil, n, errBad
+		default:
+			if prev == c && strings.ContainsRune("!#$%&*+,.:;<=>?@^`~", c) {
+				return nil, n, fmt.Errorf("reserved double punctuator in class string")
+			}
+			prevPlain = c
+			cur = append(cur, c)
+			i++
+		}
+	}
 }

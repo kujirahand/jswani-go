@@ -369,6 +369,107 @@ func TestRegexpVFlagSetOpsSurrogates(t *testing.T) {
 	}
 }
 
+// TestRegexpVFlagStringLiterals covers issue #195 stage 4: \q{...}
+// string disjunctions in v-mode classes. A class value is a set of
+// characters plus a set of strings; a class with strings is emitted
+// as an alternation group.
+func TestRegexpVFlagStringLiterals(t *testing.T) {
+	matching := []struct {
+		pat, s string
+		want   bool
+	}{
+		{`^[\q{ab}]$`, "ab", true},
+		{`^[\q{ab}]$`, "a", false},
+		{`^[\q{|a}]$`, "", true},
+		{`^[\q{|a}]$`, "a", true},
+		{`^[\q{|a}]$`, "b", false},
+		{`^[\q{0|2|4|9\uFE0F\u20E3}]+$`, "0", true},
+		{`^[\q{0|2|4|9\uFE0F\u20E3}]+$`, "9\uFE0F\u20E3", true},
+		{`^[\q{0|2|4|9\uFE0F\u20E3}]+$`, "5", false},
+		{`^[\q{a|ab}--\q{ab}]$`, "a", true},
+		{`^[\q{a|ab}--\q{ab}]$`, "ab", false},
+		{`^[\q{ab}&&b]$`, "b", false},
+		{`^[\q{ab}&&b]$`, "ab", false},
+		{`^[b\q{xy}]$`, "xy", true},
+		{`^[b\q{xy}]$`, "b", true},
+		{`^[b\q{xy}]$`, "x", false},
+		{`^[[0-9]\q{ab}]$`, "ab", true},
+		{`^[[0-9]\q{ab}]$`, "5", true},
+		{`^[^\q{a}]$`, "a", false},
+		{`^[^\q{a}]$`, "b", true},
+		{`^[\q{a&b}]$`, "a&b", true},
+		// Strings that cannot survive the class's own set operations
+		// do not bar negation: the may-contain-strings analysis folds
+		// the sides (&&: all sides, --: the first side only).
+		{`^[^\q{ab}&&a]$`, "a", true},
+		{`^[^\q{ab}&&a]$`, "b", true},
+		{`^[^a--\q{ab}]$`, "a", false},
+		{`^[^a--\q{ab}]$`, "b", true},
+		{`^[^[a--\q{ab}]]$`, "a", false},
+		{`^[^[a--\q{ab}]]$`, "b", true},
+		// ClassSetReservedPunctuator escapes are valid in v classes.
+		{`^[\&]$`, "&", true},
+		{`^[\!]$`, "!", true},
+	}
+	for _, tc := range matching {
+		// The table writes patterns with single backslashes; double
+		// them so the JS string literal delivers one backslash each.
+		pat := strings.ReplaceAll(tc.pat, `\`, `\\`)
+		v, err := jswani.New().RunString(`new RegExp("` + pat + `", "v").test("` + tc.s + `")`)
+		if err != nil {
+			t.Errorf("pattern %s: unexpected error %v", tc.pat, err)
+			continue
+		}
+		if v.ToBoolean() != tc.want {
+			t.Errorf("pattern %s test(%q): got %v, want %v", tc.pat, tc.s, v.ToBoolean(), tc.want)
+		}
+	}
+	// With the i flag the emitted string alternatives fold.
+	v, err := jswani.New().RunString(`new RegExp("[\\q{ab}]", "vi").test("AB")`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !v.ToBoolean() {
+		t.Error(`[\q{ab}] with vi flags: test("AB") = false, want true`)
+	}
+	// Fold orbits whose canonical representative differs from the
+	// source string still match both spellings.
+	for _, tc := range []struct{ pat, s string }{
+		{`[\\q{ſt}]`, "ſt"},
+		{`[\\q{ſt}]`, "st"},
+		{`[\\q{ςa}]`, "ςa"},
+		{`[\\q{ςa}]`, "σa"},
+	} {
+		v, err := jswani.New().RunString(`new RegExp("` + tc.pat + `", "vi").test("` + tc.s + `")`)
+		if err != nil {
+			t.Errorf("pattern %s: unexpected error %v", tc.pat, err)
+			continue
+		}
+		if !v.ToBoolean() {
+			t.Errorf("pattern %s with vi flags: test(%q) = false, want true", tc.pat, tc.s)
+		}
+	}
+	// Invalid: strings in negated classes, class escapes inside \q,
+	// unescaped syntax characters or '-' inside \q, \q as a range end.
+	for _, pat := range []string{
+		`[^\q{ab}]`, `[^\q{}]`, `[^[\q{ab}]]`, `[\q{\d}]`, `[\q{]}`,
+		`[a-\q{b}]`, `[\q{a&&b}]`, `[\q{a--b}]`, `[\q{a-b}]`, `[\q{\p{L}}]`,
+		// Strings that survive the inner set operations still bar
+		// negation, and \q contents reject reserved double
+		// punctuators and non-punctuator escapes.
+		`[^[\q{ab}--a]]`, `[^[\q{ab}&&\q{cd}]]`,
+		`[\q{a!!b}]`, `[\q{a..b}]`, `[\q{\_}]`, `[\q{\ }]`,
+	} {
+		jsPat := strings.ReplaceAll(pat, `\`, `\\`)
+		_, err := jswani.New().RunString(`new RegExp("` + jsPat + `", "v")`)
+		if err == nil {
+			t.Errorf("pattern %s with v flag: expected SyntaxError, got none", pat)
+		} else if !strings.Contains(err.Error(), "SyntaxError") {
+			t.Errorf("pattern %s with v flag: error %q does not contain SyntaxError", pat, err)
+		}
+	}
+}
+
 // TestRegexpVFlagInvalid checks that invalid v flag combinations throw.
 func TestRegexpVFlagInvalid(t *testing.T) {
 	for name, src := range map[string]string{
