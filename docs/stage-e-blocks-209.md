@@ -24,7 +24,9 @@ operation:
   (declined if undefined);
 - the immediate becomes a constant input, ordered by `immFirst`;
 - with an absorbed store (`store >= 0`) the instruction terminates
-  the block at `pc + skip` as a slot store, keeping `push`;
+  the block at `pc + skip` as a slot store; a store carrying `push`
+  is declined as a block, so the original instruction sequence
+  performs the `push` (wording corrected on review);
 - otherwise its result defines the destination register and the
   scan advances by `skip`, past the absorbed load slot.
 
