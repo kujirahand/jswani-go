@@ -328,6 +328,13 @@ func compileRegexp(patternStr, flags string) (p *regexpPattern, err error) {
 		unicode:        unicode,
 		unicodeSets:    unicodeSets,
 	}
+	// The simple matcher is case-sensitive and code-unit based, and its
+	// anchors only match at the ends of the input (Issue #217).
+	if !ignoreCase && !unicode && !unicodeSets {
+		if s := parseSimplePattern(origPatternStr); s != nil && !(multiline && (s.anchorStart || s.anchorEnd)) {
+			p.simple = s
+		}
+	}
 	return
 }
 
