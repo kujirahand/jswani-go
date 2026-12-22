@@ -3105,7 +3105,9 @@ func emitNumericRec(c *compiler, e compiledExpr, idx uint32) {
 		}
 	}
 
-	e.emitGetter(true)
+	if !tryEmitLeafCall(c, e) {
+		e.emitGetter(true)
+	}
 	c.emit(_toNum{idx: idx})
 }
 

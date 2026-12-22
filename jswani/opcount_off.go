@@ -24,6 +24,14 @@ func countJoinPrealloc() {}
 
 func countMathCall() {}
 
+func countLeafCall() {}
+
+// LeafCallCount returns the Issue #206 inline leaf call counter;
+// without the jswani_opcount build tag it is always zero.
+func LeafCallCount() uint64 {
+	return 0
+}
+
 // MathCallCount returns the Issue #180 fused Math call counter;
 // without the jswani_opcount build tag it is always zero.
 func MathCallCount() uint64 {

@@ -159,6 +159,9 @@ type binding struct {
 	// numeric slots - whose generic reads re-box the value - lose
 	// money on them (Issue #21 follow-up: NSieve regressed 24%).
 	usedAsIndex bool
+	// leaf describes the pure numeric leaf function declared under
+	// this name, if any (Issue #206); see compiler_leafcall.go.
+	leaf *leafFuncInfo
 }
 
 func (b *binding) getAccessPointsForScope(s *scope) *[]int {
@@ -1585,6 +1588,11 @@ func (c *compiler) createFunctionBindings(funcs []*ast.FunctionDeclaration) {
 }
 
 func (c *compiler) compileFunctions(list []*ast.FunctionDeclaration) {
+	// Register leaf functions first so that callers compiled before
+	// the callee can still reference the shared leaf description.
+	for _, decl := range list {
+		c.registerLeafFunction(decl)
+	}
 	for _, decl := range list {
 		c.compileFunction(decl)
 	}
@@ -1786,6 +1794,7 @@ func (c *compiler) compileLexicalDeclarationsFuncBody(list []ast.Statement, call
 func (c *compiler) compileFunction(v *ast.FunctionDeclaration) {
 	name := v.Function.Name.Name
 	b := c.scope.boundNames[name]
+	start := len(c.p.code)
 	if b == nil || b.isVar {
 		e := &compiledIdentifierExpr{
 			name: v.Function.Name.Name,
@@ -1795,6 +1804,9 @@ func (c *compiler) compileFunction(v *ast.FunctionDeclaration) {
 	} else {
 		c.compileFunctionLiteral(v.Function, false).emitGetter(true)
 		b.emitInitP()
+	}
+	if b != nil && b.leaf != nil && b.leaf.fn == v.Function {
+		b.leaf.prg = firstNewFuncPrg(c.p.code[start:])
 	}
 }
 
