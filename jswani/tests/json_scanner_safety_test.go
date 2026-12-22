@@ -89,6 +89,12 @@ func reject(name, input string, cat errCategory) jsonCase {
 // The harness returns "OK|<typeof>|<JSON.stringify(result)>" for
 // accepted inputs, which is compared exactly, and
 // "ERR|<error name>|<error message>" for rejected ones.
+//
+// One deliberate divergence from the legacy decoder: lone surrogates in
+// strings are preserved (and re-escaped by JSON.stringify) instead of
+// being replaced with U+FFFD the way encoding/json does. That is the
+// ECMAScript behaviour and is required by issue #201; see the
+// strLone*/strHigh*/strLow* entries below.
 func TestJSONScannerSafetyNet(t *testing.T) {
 	tests := []jsonCase{
 		// --- accepted scalars and containers ---
@@ -122,13 +128,13 @@ func TestJSONScannerSafetyNet(t *testing.T) {
 		accept("strLineSepRaw", "\"\u2028\"", "OK|string|\"\u2028\""),
 		accept("strSurrogatePair", `"\ud83d\ude00"`, "OK|string|\"😀\""),
 		accept("strSurrogatePairUpper", `"\uD83D\uDE00"`, "OK|string|\"😀\""),
-		accept("strLoneHigh", `"a\ud800"`, "OK|string|\"a\ufffd\""),
-		accept("strLoneLow", `"a\udc00"`, "OK|string|\"a\ufffd\""),
-		accept("strHighHigh", `"\ud800\ud800"`, "OK|string|\"\ufffd\ufffd\""),
-		accept("strLowHigh", `"\udc00\ud800"`, "OK|string|\"\ufffd\ufffd\""),
-		accept("strHighThenA", `"\ud800\u0041"`, "OK|string|\"\ufffdA\""),
-		accept("strHighThenEscapeN", `"\ud800\n"`, "OK|string|\"\ufffd\\n\""),
-		accept("strHighThenText", `"\ud83d x"`, "OK|string|\"\ufffd x\""),
+		accept("strLoneHigh", `"a\ud800"`, "OK|string|\"a\\ud800\""),
+		accept("strLoneLow", `"a\udc00"`, "OK|string|\"a\\udc00\""),
+		accept("strHighHigh", `"\ud800\ud800"`, "OK|string|\"\\ud800\\ud800\""),
+		accept("strLowHigh", `"\udc00\ud800"`, "OK|string|\"\\udc00\\ud800\""),
+		accept("strHighThenA", `"\ud800\u0041"`, "OK|string|\"\\ud800A\""),
+		accept("strHighThenEscapeN", `"\ud800\n"`, "OK|string|\"\\ud800\\n\""),
+		accept("strHighThenText", `"\ud83d x"`, "OK|string|\"\\ud83d x\""),
 		accept("strPairThenText", `"\uD83D\uDE00x"`, "OK|string|\"😀x\""),
 		accept("strPairThenEscape", `"\uD83D\uDE00\n"`, "OK|string|\"😀\\n\""),
 		accept("strPairMid", `"a\uD800\uDC00b"`, "OK|string|\"a𐀀b\""),

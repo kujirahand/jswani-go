@@ -217,6 +217,13 @@ func (s *stringUtf16Reader) readChar() (c uint16, err error) {
 		return
 	}
 	if s.pos < len(s.s) {
+		// A WTF-8 sequence stands for a lone surrogate code unit
+		// (issue #201); it must not collapse into U+FFFD.
+		if u, ok := unistring.WTF8SurrogateAt(s.s, s.pos); ok {
+			s.pos += 3
+			c = u
+			return
+		}
 		r1, size1 := utf8.DecodeRuneInString(s.s[s.pos:])
 		s.pos += size1
 		if r1 <= 0xFFFF {
