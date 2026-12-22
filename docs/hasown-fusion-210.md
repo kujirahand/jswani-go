@@ -110,7 +110,10 @@ interleaved rounds:
 unchanged (51,7xx allocs/op and ≈104.5 MB/op on both sides; the other
 18 benchmarks also match within run noise). An opcount run of the
 benchmark counts exactly **360,000** `stackHasOwnCall` executions —
-every hasOwnProperty call in the program takes the fused path.
+every hasOwnProperty call in the program takes the fused path (on a
+warmed run; on a fresh Runtime's first run the count is 359,999,
+because the very first call materialises the template and takes the
+generic path — wording added on review).
 
 The dictionary-mode add/delete slice (S6) was profiled but not
 changed: after this fusion it is the larger remaining slice, and it
