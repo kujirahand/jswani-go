@@ -69,7 +69,9 @@ func (vm *vm) numericBinary(idx uint32, op byte) {
 }
 
 // numericBinaryVals computes a binary arithmetic operation on slot-form
-// operands. It is shared by numericBinary and the fused _nOp3.
+// operands. It is shared by numericBinary and the fused _nOp3. op is
+// '+', '-', '*', '/', '%' or '^' (exponentiation; '^' rather than 'p',
+// which _nOp3 uses for unary plus).
 func (vm *vm) numericBinaryVals(left, right Value, op byte) Value {
 	lf, lok := asFloat(left)
 	rf, rok := asFloat(right)
@@ -84,6 +86,26 @@ func (vm *vm) numericBinaryVals(left, right Value, op byte) Value {
 			f = lf * rf
 		case '/':
 			f = lf / rf
+		case '%':
+			// Integral operands take the integer path, like _mod:
+			// math.Mod on floats is much slower than an int64 %.
+			// Otherwise math.Mod gives the result the sign of lf (so
+			// -4 % 2 is -0) and NaN for a zero divisor, matching _mod.
+			if rf != 0 && lf == math.Trunc(lf) && rf == math.Trunc(rf) &&
+				lf > -9.223372036854776e18 && lf < 9.223372036854776e18 &&
+				rf > -9.223372036854776e18 && rf < 9.223372036854776e18 {
+				r := int64(lf) % int64(rf)
+				f = float64(r)
+				if f == 0 && math.Signbit(lf) {
+					f = math.Copysign(0, lf)
+				}
+			} else {
+				f = math.Mod(lf, rf)
+			}
+		case '^':
+			// pow handles the cases where JS differs from math.Pow
+			// (1 ** NaN, (+-1) ** Infinity) and the integer fast path.
+			return numericTmp(pow(floatToValue(lf), floatToValue(rf)))
 		}
 		return valFloatRaw(f)
 	}
@@ -98,6 +120,10 @@ func (vm *vm) numericBinaryVals(left, right Value, op byte) Value {
 		v = mulValues(tmpValue(left), tmpValue(right))
 	case '/':
 		v = vm.divValues(tmpValue(left), tmpValue(right))
+	case '%':
+		v = vm.modValues(tmpValue(left), tmpValue(right))
+	case '^':
+		v = vm.expValues(tmpValue(left), tmpValue(right))
 	}
 	return numericTmp(v)
 }
@@ -206,6 +232,24 @@ type _nDiv struct {
 
 func (t _nDiv) exec(vm *vm) {
 	vm.numericBinary(t.idx, '/')
+}
+
+// _nMod and _nPow are emitted only by tryEmitNumericCompoundAssign
+// (%= and **=); numeric trees do not use them.
+type _nMod struct {
+	idx uint32
+}
+
+func (t _nMod) exec(vm *vm) {
+	vm.numericBinary(t.idx, '%')
+}
+
+type _nPow struct {
+	idx uint32
+}
+
+func (t _nPow) exec(vm *vm) {
+	vm.numericBinary(t.idx, '^')
 }
 
 type _nNeg struct {

@@ -1262,9 +1262,9 @@ func isNumericArithOp(op token.Token) bool {
 }
 
 // tryEmitNumericCompoundAssign compiles a compound assignment
-// (+=, -=, *=, /=) to an identifier through the numeric access
-// points (Issue #21 PR-3): the target's current value is loaded
-// into tmp[idx], the right-hand side is evaluated into tmp[idx+1]
+// (+=, -=, *=, /=, %=, **=) to an identifier through the numeric
+// access points (Issue #21 PR-3, Issue #217): the target's current
+// value is loaded into tmp[idx], the right-hand side is evaluated into tmp[idx+1]
 // (as a numeric tree when it is one), the numeric operator combines
 // them in place, and the result is stored back through the numeric
 // access point. Evaluation and conversion order match the generic
@@ -1272,7 +1272,7 @@ func isNumericArithOp(op token.Token) bool {
 // and both operands are converted by the operator itself.
 func (e *compiledIdentifierExpr) tryEmitNumericCompoundAssign(operator token.Token, right compiledExpr, putOnStack bool) bool {
 	switch operator {
-	case token.PLUS, token.MINUS, token.MULTIPLY, token.SLASH:
+	case token.PLUS, token.MINUS, token.MULTIPLY, token.SLASH, token.REMAINDER, token.EXPONENT:
 	default:
 		return false
 	}
@@ -1336,6 +1336,10 @@ func (e *compiledIdentifierExpr) tryEmitNumericCompoundAssign(operator token.Tok
 		c.emit(_nMul{idx: idx})
 	case token.SLASH:
 		c.emit(_nDiv{idx: idx})
+	case token.REMAINDER:
+		c.emit(_nMod{idx: idx})
+	case token.EXPONENT:
+		c.emit(_nPow{idx: idx})
 	}
 	b.emitSetNum(idx, putOnStack)
 	return true
