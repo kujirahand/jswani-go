@@ -64,6 +64,7 @@ func ResetOpCounts() {
 	atomic.StoreUint64(&joinPreallocCount, 0)
 	atomic.StoreUint64(&mathCallCount, 0)
 	atomic.StoreUint64(&leafCallCount, 0)
+	atomic.StoreUint64(&hasOwnCallCount, 0)
 }
 
 // Call-path counters for Issue #35: how many `new` expressions took the
@@ -125,6 +126,19 @@ func countLeafCall() {
 // inline by the leafCall fusion (Issue #206).
 func LeafCallCount() uint64 {
 	return atomic.LoadUint64(&leafCallCount)
+}
+
+var hasOwnCallCount uint64
+
+func countHasOwnCall() {
+	atomic.AddUint64(&hasOwnCallCount, 1)
+}
+
+// HasOwnCallCount returns how many hasOwnProperty calls were evaluated
+// directly by the stackHasOwnCall fusion (Issue #210). It is a separate
+// function so the CallPathCounts signature stays unchanged.
+func HasOwnCallCount() uint64 {
+	return atomic.LoadUint64(&hasOwnCallCount)
 }
 
 // JoinPreallocCount returns how many Array.prototype.join calls on the
