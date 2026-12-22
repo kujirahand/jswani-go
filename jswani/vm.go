@@ -45,9 +45,29 @@ type stash struct {
 	outer *stash
 	vm    *vm
 
+	// fwd tracks deferred stash materialisation (Issue #216, see newPendingStash):
+	//   - nil: an ordinary heap stash whose outer chain has not been checked for pending stashes;
+	//   - stashClean: an ordinary heap stash whose outer chain is known to hold no pending stash;
+	//   - the stash itself: a pending stash (a vm.pendHdrs slot) that has not been materialised;
+	//   - any other stash: the heap copy of a materialised pending stash. The pending stash's
+	//     values then alias the copy's values, so both observe the same bindings.
+	fwd *stash
+
 	// If this is a top-level function stash, sets the type of the function. If set, dynamic var declarations
 	// created by direct eval go here.
 	funcType funcType
+
+	// slot is the vm.pendHdrs index of a pending stash.
+	slot int32
+}
+
+// stashClean is the fwd marker of ordinary stashes whose outer chain holds no pending stash.
+var stashClean = &stash{}
+
+// isPending reports whether s lives in vm.pendHdrs (materialised or not).
+func (s *stash) isPending() bool {
+	f := s.fwd
+	return f != nil && f != stashClean
 }
 
 // fusedTmp slots hold plain Values. The product computed by _mulToTmp is kept
@@ -78,6 +98,10 @@ type context struct {
 	// 0 = none, otherwise the fusedTmp index + 1 that the return value
 	// of a callNum call must be captured into by _ret.
 	numCapture int32
+	// pendMark is vm.pendH + 1 when the frame was pushed (set by
+	// newCtx); popCtx releases the pending stashes above it. 0 means
+	// unknown (a frame appended as a literal) and releases nothing.
+	pendMark int32
 }
 
 type tryFrame struct {
@@ -85,6 +109,10 @@ type tryFrame struct {
 	exception *Exception
 
 	callStackLen, iterLen, refLen uint32
+
+	// pendMark is vm.pendH + 1 when the frame was pushed; handleThrow
+	// releases the pending stashes above it. 0 releases nothing.
+	pendMark uint32
 
 	sp      int32
 	stash   *stash
@@ -139,6 +167,19 @@ func (vm *vm) suspend(ectx *execCtx, tryStackLen, iterStackLen, refStackLen uint
 	} else {
 		ectx.refStack = ectx.refStack[:0]
 	}
+	if vm.pendH > 0 {
+		// The suspended activation outlives its pending stashes (they are
+		// released when the generator's frame is popped): everything it
+		// keeps must refer to heap stashes.
+		ectx.stash = vm.heapStash(ectx.stash, nil)
+		for i := range ectx.tryStack {
+			tf := &ectx.tryStack[i]
+			tf.stash = vm.heapStash(tf.stash, nil)
+		}
+		for _, r := range ectx.refStack {
+			vm.pendFixRef(r)
+		}
+	}
 }
 
 func (vm *vm) resume(ctx *execCtx) {
@@ -151,6 +192,10 @@ func (vm *vm) resume(ctx *execCtx) {
 	for i := range ctx.tryStack {
 		tf := &ctx.tryStack[i]
 		tf.callStackLen = uint32(len(vm.callStack))
+		// The resumed activation owns no pending stash yet (suspend
+		// materialised them), so its frames must not release below the
+		// current top: the marks saved at suspend time may be stale.
+		tf.pendMark = uint32(vm.pendH) + 1
 		tf.iterLen += uint32(len(vm.iterStack))
 		tf.refLen += uint32(len(vm.refStack))
 		tf.sp += int32(sp)
@@ -505,6 +550,23 @@ type vm struct {
 
 	stashAllocs int
 
+	// Pending stashes (Issue #216): a stash created by enterFunc or
+	// enterBlock first lives in pendHdrs/pendVals (no allocation) and is
+	// copied to the heap only when something that can outlive its
+	// activation stores it (see heapStash). Slots are used as a stack:
+	// pendH/pendV are the tops, pendStart[i] is the pendVals offset of
+	// slot i. The buffers are allocated once and never move, so pointers
+	// to a slot stay valid until the slot is released.
+	pendHdrs  []stash
+	pendVals  []Value
+	pendStart []int32
+	pendH     int32
+	pendV     int32
+	// stashPending counts stashes created pending; stashCoAllocs counts
+	// materialisations that shared the allocation of a function object.
+	stashPending  int
+	stashCoAllocs int
+
 	interrupted   uint32
 	interruptVal  interface{}
 	interruptLock sync.Mutex
@@ -746,6 +808,15 @@ func (s *stash) createBinding(name unistring.String, deletable bool) {
 		}
 		s.names[name] = idx
 		s.values = append(s.values, _undefined)
+		s.syncFwd()
+	}
+}
+
+// syncFwd propagates a grown binding set of a materialised pending stash to its heap copy. Pending
+// stashes are only created for scopes without names, so this is purely defensive.
+func (s *stash) syncFwd() {
+	if f := s.fwd; f != nil && f != s && f != stashClean {
+		f.values, f.names = s.values, s.names
 	}
 }
 
@@ -760,6 +831,7 @@ func (s *stash) createLexBinding(name unistring.String, isConst bool) {
 		}
 		s.names[name] = idx
 		s.values = append(s.values, Value{})
+		s.syncFwd()
 	}
 }
 
@@ -783,6 +855,131 @@ func (vm *vm) newStashValues(n uint32) {
 	s.vm = vm
 	vm.stash = s
 	vm.stashAllocs++
+}
+
+const (
+	pendMaxHdrs = 128
+	pendMaxVals = 1024
+)
+
+// newPendingStash is newStashValues for a scope without names (Issue #216): the stash is created in the
+// next vm.pendHdrs slot with its values in vm.pendVals, without allocating. It behaves like an ordinary
+// stash while its activation runs. Whatever may outlive the activation (function objects, suspended
+// generators, mapped arguments) must store heapStash(s) instead of s; the slot is released by leaveBlock,
+// by popCtx (context.pendMark) or by handleThrow (tryFrame.pendMark). It reports false, creating nothing,
+// when the buffers are exhausted or the code belongs to a module (whose export getters keep the
+// module scope).
+func (vm *vm) newPendingStash(n uint32) bool {
+	h, v := vm.pendH, vm.pendV
+	if h >= pendMaxHdrs || int(v)+int(n) > pendMaxVals {
+		return false
+	}
+	if _, isModule := vm.prg.scriptOrModule.(*SourceTextModuleRecord); isModule {
+		return false
+	}
+	if vm.pendHdrs == nil {
+		vm.pendHdrs = make([]stash, pendMaxHdrs)
+		vm.pendVals = make([]Value, pendMaxVals)
+		vm.pendStart = make([]int32, pendMaxHdrs)
+	}
+	end := v + int32(n)
+	vals := vm.pendVals[v:end:end]
+	for i := range vals {
+		vals[i] = Value{}
+	}
+	s := &vm.pendHdrs[h]
+	*s = stash{
+		values: vals,
+		outer:  vm.stash,
+		vm:     vm,
+		slot:   h,
+	}
+	s.fwd = s
+	vm.pendStart[h] = v
+	vm.pendH, vm.pendV = h+1, end
+	vm.stash = s
+	vm.stashPending++
+	return true
+}
+
+// pendRelease releases the pending stash slots from h up. All stashes in them must be dead.
+func (vm *vm) pendRelease(h int32) {
+	if h < vm.pendH {
+		vm.pendV = vm.pendStart[h]
+		vm.pendH = h
+	}
+}
+
+// captureStash returns vm.stash in a form that may be stored in an object outliving the activation.
+func (vm *vm) captureStash() *stash {
+	if vm.pendH == 0 {
+		return vm.stash
+	}
+	return vm.heapStash(vm.stash, nil)
+}
+
+// heapStash returns a stash equivalent to s that neither is nor reaches (through outer) a pending stash,
+// materialising pending stashes on the way. A pending stash is copied into into (which must have
+// len(s.values) values) or into a new allocation; from then on the pending stash's values alias the
+// copy's, so the running activation, which keeps using the pending stash, and the holders of the copy
+// share every binding. A materialised pending stash always returns the same copy.
+func (vm *vm) heapStash(s, into *stash) *stash {
+	if s == nil {
+		return nil
+	}
+	switch f := s.fwd; f {
+	case stashClean:
+		return s
+	case nil:
+		if o := s.outer; o != nil {
+			if no := vm.heapStash(o, nil); no != o {
+				s.outer = no
+			}
+		}
+		s.fwd = stashClean
+		return s
+	case s:
+		n := into
+		if n == nil {
+			n = allocStash(uint32(len(s.values)))
+			vm.stashAllocs++
+		} else {
+			vm.stashCoAllocs++
+		}
+		copy(n.values, s.values)
+		n.extraArgs, n.names, n.obj, n.funcType, n.vm = s.extraArgs, s.names, s.obj, s.funcType, s.vm
+		n.outer = vm.heapStash(s.outer, nil)
+		n.fwd = stashClean
+		s.values = n.values
+		s.fwd = n
+		return n
+	default:
+		return f
+	}
+}
+
+// pendFixRef re-points a reference to the values of a pending stash at the materialised copy.
+func (vm *vm) pendFixRef(r ref) {
+	var p **[]Value
+	switch r := r.(type) {
+	case *stashRef:
+		p = &r.v
+	case *stashRefLex:
+		p = &r.v
+	case *stashRefConst:
+		p = &r.v
+	case *thisRef:
+		p = &r.v
+	default:
+		return
+	}
+	for i := int32(0); i < vm.pendH; i++ {
+		h := &vm.pendHdrs[i]
+		if *p == &h.values {
+			*p = &vm.heapStash(h, nil).values
+			return
+		}
+	}
 }
 
 // stashInlN holds a stash together with the storage for its values. The values slice is capped at its
@@ -1115,6 +1312,7 @@ func (vm *vm) pushTryFrame(catchPos, finallyPos int32) {
 		callStackLen: uint32(len(vm.callStack)),
 		iterLen:      uint32(len(vm.iterStack)),
 		refLen:       uint32(len(vm.refStack)),
+		pendMark:     uint32(vm.pendH) + 1,
 		sp:           int32(vm.sp),
 		stash:        vm.stash,
 		privEnv:      vm.privEnv,
@@ -1199,6 +1397,9 @@ func (vm *vm) handleThrow(arg interface{}) *Exception {
 		}
 		vm.sp = int(tf.sp)
 		vm.stash = tf.stash
+		if m := tf.pendMark; m != 0 {
+			vm.pendRelease(int32(m - 1))
+		}
 		vm.privEnv = tf.privEnv
 		_ = vm.restoreStacks(tf.iterLen, tf.refLen)
 
@@ -1484,7 +1685,9 @@ func (vm *vm) newCtx() *context {
 	} else {
 		vm.callStack = append(vm.callStack, context{})
 	}
-	return &vm.callStack[n]
+	ctx := &vm.callStack[n]
+	ctx.pendMark = vm.pendH + 1
+	return ctx
 }
 
 func (vm *vm) restoreCtx(ctx *context) {
@@ -1497,6 +1700,11 @@ func (vm *vm) restoreCtx(ctx *context) {
 func (vm *vm) popCtx() {
 	l := len(vm.callStack) - 1
 	ctx := &vm.callStack[l]
+	if m := ctx.pendMark; m != 0 {
+		// The finished activation's pending stashes are dead (anything
+		// that kept one received its heap copy).
+		vm.pendRelease(m - 1)
+	}
 	if ctx.micro {
 		// Micro frame (pushCtxMicro): restore only the saved fields.
 		// The fused state was never swapped, and numCapture returns the
@@ -5418,9 +5626,11 @@ type enterBlock struct {
 
 func (e *enterBlock) exec(vm *vm) {
 	if e.stashSize > 0 {
-		vm.newStashValues(e.stashSize)
 		if len(e.names) > 0 {
+			vm.newStashValues(e.stashSize)
 			vm.stash.names = e.names
+		} else if !vm.newPendingStash(e.stashSize) {
+			vm.newStashValues(e.stashSize)
 		}
 	}
 	ss := int(e.stackSize)
@@ -5463,7 +5673,11 @@ type leaveBlock struct {
 
 func (l *leaveBlock) exec(vm *vm) {
 	if l.popStash {
-		vm.stash = vm.stash.outer
+		s := vm.stash
+		vm.stash = s.outer
+		if s.isPending() {
+			vm.pendRelease(s.slot)
+		}
 	}
 	if ss := l.stackSize; ss > 0 {
 		vm.sp -= int(ss)
@@ -5507,7 +5721,12 @@ func (e *enterFunc) exec(vm *vm) {
 func (e *enterFunc) enter(vm *vm) {
 	sp := vm.sp
 	vm.sb = sp - vm.args - 1
-	vm.newStashValues(e.stashSize)
+	// Scopes that may be looked up or extended by name, and activations
+	// with extra arguments kept in the stash, keep the immediate
+	// allocation (Issue #216).
+	if len(e.names) > 0 || e.extensible || e.argsToStash && vm.args > int(e.numArgs) || !vm.newPendingStash(e.stashSize) {
+		vm.newStashValues(e.stashSize)
+	}
 	stash := vm.stash
 	stash.funcType = e.funcType
 	if len(e.names) > 0 {
@@ -5768,9 +5987,18 @@ type newFunc struct {
 }
 
 func (n *newFunc) exec(vm *vm) {
-	obj := vm.r.newFunc(n.name, n.length, n.strict)
+	var obj *funcObject
+	if s := vm.stash; s != nil && s.fwd == s && len(s.values) > 0 && len(s.values) <= funcStashMaxValues {
+		// First capture of a pending stash (Issue #216): materialise it
+		// in the function object's own allocation.
+		var into *stash
+		obj, into = vm.r.newFuncStash(n.name, n.length, n.strict, len(s.values))
+		obj.stash = vm.heapStash(s, into)
+	} else {
+		obj = vm.r.newFunc(n.name, n.length, n.strict)
+		obj.stash = vm.captureStash()
+	}
 	obj.prg = n.prg
-	obj.stash = vm.stash
 	obj.privEnv = vm.privEnv
 	obj.src = n.source
 	vm.push(valObj(obj.val))
@@ -5788,7 +6016,7 @@ type newAsyncFunc struct {
 func (n *newAsyncFunc) exec(vm *vm) {
 	obj := vm.r.newAsyncFunc(n.name, n.length, n.strict)
 	obj.prg = n.prg
-	obj.stash = vm.stash
+	obj.stash = vm.captureStash()
 	obj.privEnv = vm.privEnv
 	obj.src = n.source
 	vm.push(valObj(obj.val))
@@ -5813,7 +6041,7 @@ type newModule struct {
 func (n *newModule) exec(vm *vm) {
 	obj := vm.r.newAsyncFunc(n.name, n.length, n.strict)
 	obj.prg = n.prg
-	obj.stash = vm.stash
+	obj.stash = vm.captureStash()
 	obj.privEnv = vm.privEnv
 	obj.src = n.source
 	vm.push(valObj(obj.val))
@@ -5837,7 +6065,7 @@ type newGeneratorFunc struct {
 func (n *newGeneratorFunc) exec(vm *vm) {
 	obj := vm.r.newGeneratorFunc(n.name, n.length, n.strict)
 	obj.prg = n.prg
-	obj.stash = vm.stash
+	obj.stash = vm.captureStash()
 	obj.privEnv = vm.privEnv
 	obj.src = n.source
 	vm.push(valObj(obj.val))
@@ -5851,7 +6079,7 @@ type newAsyncGeneratorFunc struct {
 func (n *newAsyncGeneratorFunc) exec(vm *vm) {
 	obj := vm.r.newAsyncGeneratorFunc(n.name, n.length, n.strict)
 	obj.prg = n.prg
-	obj.stash = vm.stash
+	obj.stash = vm.captureStash()
 	obj.privEnv = vm.privEnv
 	obj.src = n.source
 	vm.push(valObj(obj.val))
@@ -5865,7 +6093,7 @@ type newMethod struct {
 
 func (n *newMethod) _exec(vm *vm, obj *methodFuncObject) {
 	obj.prg = n.prg
-	obj.stash = vm.stash
+	obj.stash = vm.captureStash()
 	obj.privEnv = vm.privEnv
 	obj.src = n.source
 	if n.homeObjOffset > 0 {
@@ -5951,7 +6179,7 @@ func getHomeObject(v Value) *Object {
 
 func (n *newArrowFunc) _exec(vm *vm, obj *arrowFuncObject) {
 	obj.prg = n.prg
-	obj.stash = vm.stash
+	obj.stash = vm.captureStash()
 	obj.privEnv = vm.privEnv
 	obj.src = n.source
 	if vm.sb > 0 {
@@ -7002,6 +7230,11 @@ func (formalArgs createArgsMapped) exec(vm *vm) {
 	args.val = v
 	args.length = vm.args
 	args.init()
+	if vm.pendH > 0 {
+		// The mapped properties keep pointers to the stash values, which
+		// must not live in a pending slot (Issue #216).
+		vm.heapStash(vm.stash, nil)
+	}
 	i := 0
 	c := int(formalArgs)
 	if vm.args < c {
@@ -7293,6 +7526,12 @@ func (copyStash) exec(vm *vm) {
 	vm.stashAllocs++
 	newStash.names = oldStash.names
 	vm.stash = newStash
+	if oldStash.isPending() && oldStash.slot == vm.pendH-1 {
+		// The per-iteration copy replaces the pending stash of the loop
+		// scope, which nothing else refers to (closures hold its heap
+		// copy), so its slot can be reused right away.
+		vm.pendRelease(oldStash.slot)
+	}
 	vm.pc++
 }
 
@@ -7551,7 +7790,7 @@ func (c *newClass) create(protoParent, ctorParent *Object, vm *vm, derived bool)
 	f._putProp("prototype", valObj(proto.val), false, false, false)
 	proto._putProp("constructor", valObj(f.val), true, false, true)
 	f.prg = c.ctor
-	f.stash = vm.stash
+	f.stash = vm.captureStash()
 	f.src = c.source
 	f.initFields = c.initFields
 	if c.hasPrivateEnv {
@@ -7618,7 +7857,7 @@ func (c *newStaticFieldInit) exec(vm *vm) {
 		vm.createPrivateType(f, c.numPrivateFields, c.numPrivateMethods)
 	}
 	f.initFields = c.initFields
-	f.stash = vm.stash
+	f.stash = vm.captureStash()
 	vm.push(valObj(f.val))
 	vm.pc++
 }

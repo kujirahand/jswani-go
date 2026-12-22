@@ -687,6 +687,69 @@ func (r *Runtime) newFunc(name unistring.String, length int, strict bool) (f *fu
 	return
 }
 
+// funcStashAllocN hold a function object together with a stash of N values (Issue #216): the first
+// closure that captures a pending stash carries the materialised stash in its own allocation.
+type funcStashAlloc1 struct {
+	obj Object
+	f   funcObject
+	s   stash
+	v   [1]Value
+}
+
+type funcStashAlloc2 struct {
+	obj Object
+	f   funcObject
+	s   stash
+	v   [2]Value
+}
+
+type funcStashAlloc3 struct {
+	obj Object
+	f   funcObject
+	s   stash
+	v   [3]Value
+}
+
+type funcStashAlloc4 struct {
+	obj Object
+	f   funcObject
+	s   stash
+	v   [4]Value
+}
+
+// funcStashMaxValues is the largest stash newFuncStash can co-allocate.
+const funcStashMaxValues = 4
+
+// newFuncStash is newFunc that also returns an empty stash with n zeroed values (1 <= n <=
+// funcStashMaxValues) sharing the function's allocation. The values slice is capped at its length.
+func (r *Runtime) newFuncStash(name unistring.String, length int, strict bool, n int) (f *funcObject, s *stash) {
+	var obj *Object
+	switch n {
+	case 1:
+		p := new(funcStashAlloc1)
+		obj, f, s = &p.obj, &p.f, &p.s
+		s.values = p.v[:]
+	case 2:
+		p := new(funcStashAlloc2)
+		obj, f, s = &p.obj, &p.f, &p.s
+		s.values = p.v[:]
+	case 3:
+		p := new(funcStashAlloc3)
+		obj, f, s = &p.obj, &p.f, &p.s
+		s.values = p.v[:]
+	case 4:
+		p := new(funcStashAlloc4)
+		obj, f, s = &p.obj, &p.f, &p.s
+		s.values = p.v[:]
+	default:
+		panic("newFuncStash: unsupported stash size")
+	}
+	r.initBaseJsFunctionObj(&f.baseJsFuncObject, obj, strict)
+	f.val.self = f
+	f.init(name, intToValue(int64(length)))
+	return
+}
+
 func (r *Runtime) newAsyncFunc(name unistring.String, length int, strict bool) (f *asyncFuncObject) {
 	f = &asyncFuncObject{}
 	r.initBaseJsFunction(&f.baseJsFuncObject, strict)
