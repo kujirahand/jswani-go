@@ -619,7 +619,10 @@ func (s unicodeString) Substring(start, end int) String {
 }
 
 func (s unicodeString) String() string {
-	return string(utf16.Decode(s[1:]))
+	// Lone surrogates are encoded as WTF-8 instead of being replaced
+	// with U+FFFD, so the string survives a round trip through Go
+	// (issue #201). See unistring.DecodeWTF8.
+	return unistring.DecodeWTF8(s[1:])
 }
 
 func (s unicodeString) compareToAscii(s2 asciiString) int {

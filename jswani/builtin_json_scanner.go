@@ -505,9 +505,14 @@ func (sc *jsonScanner) str() (string, error) {
 							}
 						}
 					}
-					rr = utf8.RuneError
+					// Lone surrogate: carry it as WTF-8 instead of
+					// replacing it with U+FFFD, so unistring.Scan
+					// reconstructs the original code unit when this
+					// buffer becomes a String (issue #201).
+					buf = unistring.AppendWTF8(buf, uint16(rr))
+				} else {
+					buf = utf8.AppendRune(buf, rr)
 				}
-				buf = utf8.AppendRune(buf, rr)
 			default:
 				return "", errJSONScan
 			}

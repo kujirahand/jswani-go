@@ -20,6 +20,19 @@ func jsonScannerStringify(r *Runtime, v Value) string {
 	return r.builtinJSON_stringify(FunctionCall{Arguments: []Value{v}}).String()
 }
 
+// jsonDocHasSurrogateEscape reports whether doc contains a \uXXXX escape
+// in the surrogate range U+D800..U+DFFF.
+func jsonDocHasSurrogateEscape(doc string) bool {
+	for i := 0; i+5 < len(doc); i++ {
+		if doc[i] == '\\' && doc[i+1] == 'u' {
+			if rr, ok := jsonHex4(doc, i+2); ok && rr >= 0xD800 && rr <= 0xDFFF {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func checkJSONScannerAgreement(t *testing.T, r *Runtime, doc string) {
 	t.Helper()
 	legacyVal, msg := r.builtinJSON_parseLegacy(doc)
@@ -32,6 +45,12 @@ func checkJSONScannerAgreement(t *testing.T, r *Runtime, doc string) {
 	}
 	if err != nil {
 		t.Fatalf("scanner rejected %q but legacy accepted it", doc)
+	}
+	if jsonDocHasSurrogateEscape(doc) {
+		// Deliberate divergence (issue #201): the scanner preserves
+		// lone surrogates, encoding/json replaces them with U+FFFD.
+		// Only acceptance must agree for such documents.
+		return
 	}
 	if a, b := jsonScannerStringify(r, scanVal), jsonScannerStringify(r, legacyVal); a != b {
 		t.Fatalf("value mismatch for %q: scanner %s, legacy %s", doc, a, b)
