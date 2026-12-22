@@ -79,9 +79,15 @@ func TestOpCounts(t *testing.T) {
 				t.Errorf("%s: enterFuncStashless dispatched %d times, want <= 10", file, got)
 			}
 		case "spectral-norm.js":
-			// Issue #78: A(i, j) alone is called 400,000 times.
-			if callDirect < 400000 {
-				t.Errorf("%s: callDirect = %d, want >= 400000", file, callDirect)
+			// Issue #206: A(i, j) is a pure numeric leaf function, so
+			// its 2,704,000 calls in numeric context are evaluated by
+			// the leafCall inlining instead of entering the callee;
+			// only the multiply* calls (62) still take callDirect.
+			if got := counts["jswani.leafCall"]; got < 2700000 {
+				t.Errorf("%s: leafCall = %d, want >= 2700000", file, got)
+			}
+			if callDirect > 1000 {
+				t.Errorf("%s: callDirect = %d, want <= 1000 (A calls inlined)", file, callDirect)
 			}
 		}
 
