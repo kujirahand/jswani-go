@@ -89,7 +89,8 @@ numericBlock. Splitting a block can increase the number of block executions.
 | TOTAL | 26,903,871 | 7,103,608 | 9,359,716 | 833,135,730 | 805,428,499 | 744,634,216 | 777,273,964 |
 
 [Stage E](../jswani/compiler_stagee.go) emits stageEImmediate, which the
-[numeric block builder](../jswani/compiler_numeric_block.go) does not consume.
+[numeric block builder](../jswani/compiler_numeric_block.go) did not consume
+at the time of these measurements (see [Follow-up](#follow-up-209)).
 Inspection of the compiled instructions showed the following differences.
 PCs are local to the function.
 
@@ -108,6 +109,35 @@ PCs are local to the function.
 With JSWANI_STAGE_E=1, TestNumericBlockChain failed because constants became
 immediate operations and expressions such as `a = a * a + 1` were not fused.
 The test targets numeric blocks, so it now pins Stage E off.
+
+## Follow-up (#209)
+
+`buildNumericBlock` now consumes stageEImmediate as one block operation, so
+immediates no longer split assignment chains. The figures above predate this
+change; the remeasurement is recorded in
+[stage-e-blocks-209.md](stage-e-blocks-209.md): config 11 now matches
+config 01's block counts, executes fewer instructions overall, and no
+longer regresses Mandelbrot or PartialSums. The default remains 01.
+
+- The immediate becomes a constant input; `immFirst` selects the operand
+  order. A slot source (`srcSlot`) becomes a slot input; a register source
+  must already be defined inside the block, otherwise the block is declined.
+- With an absorbed store (`store >= 0`) the instruction ends the block at
+  `pc + skip`. Otherwise its result defines the destination register and the
+  scan skips the absorbed load.
+- fuseNumericOps leaves the same `*stageEImmediate` in both the absorbed
+  load position and the operator position. Only the first one owns the skip
+  count, so a slot-source immediate is consumed only when the next code
+  entry is the same instruction.
+- Guards are unchanged: on a non-number input the original stream replays
+  from the block's first instruction, which for a block starting at an
+  immediate is the immediate itself with its generic coercion path.
+
+TestNumericBlockStageEChain checks that the assignment chain, an
+immediate-first chain and the Mandelbrot inner loop form merged blocks with
+Stage E on. TestNumericBlockStageEDifferential compares results with both
+features on and both off, covering strings, valueOf, BigInt, -0, NaN and
+Infinity.
 
 ## Focused repeat
 
