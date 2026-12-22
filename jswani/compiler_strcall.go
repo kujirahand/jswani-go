@@ -44,6 +44,7 @@ type strCallArg struct {
 	bin   *regBin
 	elem  *getElemLocal
 	glob  *loadGlobalCached
+	sub   bool // strArgSlotBinConst: true for _sub, false for _add
 }
 
 const (
@@ -54,6 +55,7 @@ const (
 	strArgRegBin
 	strArgElem
 	strArgGlobal
+	strArgSlotBinConst // loadSlotBoxed(idx); loadVal(v); _sub or _add
 )
 
 // Read outcomes for strCallArg.read.
@@ -122,8 +124,69 @@ func (a *strCallArg) read(vm *vm) (Value, int) {
 			return v, strReadOK
 		}
 		return Value{}, strReadFallback
+	case strArgSlotBinConst:
+		return a.readSlotBinConst(vm)
 	}
 	return Value{}, strReadFallback
+}
+
+// maxExactInt bounds the int operands of strArgSlotBinConst so that
+// both operands and their sum or difference (at most 2^53 in
+// magnitude) are exactly representable in float64.
+const maxExactInt = 1 << 52
+
+// readSlotBinConst evaluates `slot - c` or `slot + c` without the
+// stack. Only the cases where float64 arithmetic produces exactly what
+// _sub/_add would are handled: a float slot with a numeric constant,
+// or an int slot with an int constant, both within ±2^52. Everything
+// else (strings, BigInts, objects, undefined, large ints) falls back
+// so the original instructions perform the coercion or the throw.
+func (a *strCallArg) readSlotBinConst(vm *vm) (Value, int) {
+	x := tmpValue(vm.numSlot(uint32(a.idx)))
+	var xf, cf float64
+	if f, ok := asFloat(x); ok {
+		c, ok := numericFloat(a.v)
+		if !ok {
+			return Value{}, strReadFallback
+		}
+		xf, cf = f, c
+	} else if i, ok := asInt(x); ok {
+		c, ok := asInt(a.v)
+		if !ok || i > maxExactInt || i < -maxExactInt || c > maxExactInt || c < -maxExactInt {
+			return Value{}, strReadFallback
+		}
+		xf, cf = float64(i), float64(c)
+	} else {
+		return Value{}, strReadFallback
+	}
+	if a.sub {
+		return floatToValue(xf - cf), strReadOK
+	}
+	return floatToValue(xf + cf), strReadOK
+}
+
+// absorbSlotBinConst matches `loadSlotBoxed; loadVal; _sub|_add` at
+// code[j] and reduces it to one strArgSlotBinConst argument spanning
+// three code slots.
+func absorbSlotBinConst(code []instruction, j int) (strCallArg, bool) {
+	if j+2 >= len(code) {
+		return strCallArg{}, false
+	}
+	slot, ok := code[j].(loadSlotBoxed)
+	if !ok {
+		return strCallArg{}, false
+	}
+	c, ok := code[j+1].(loadVal)
+	if !ok {
+		return strCallArg{}, false
+	}
+	var isSub bool
+	if _, ok := code[j+2].(_sub); ok {
+		isSub = true
+	} else if _, ok := code[j+2].(_add); !ok {
+		return strCallArg{}, false
+	}
+	return strCallArg{kind: strArgSlotBinConst, idx: int32(slot.abs), v: c.v, sub: isSub}, true
 }
 
 type stackStrCall struct {

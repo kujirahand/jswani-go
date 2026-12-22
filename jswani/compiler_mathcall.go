@@ -122,6 +122,14 @@ func fuseStackMathCallAt(code []instruction, i int) {
 	j := i + 2
 	var args []strCallArg
 	for j < len(code) && len(args) < 4 {
+		// `slot - c` / `slot + c` (e.g. Math.pow(x, k - 1)) is one
+		// argument over three slots; try it before the single
+		// loadSlotBoxed absorption claims its first slot.
+		if arg, ok := absorbSlotBinConst(code, j); ok {
+			args = append(args, arg)
+			j += 3
+			continue
+		}
 		arg, slots, ok := absorbStrCallArg(code[j])
 		if !ok || len(args)+len(arg) > 4 {
 			break
