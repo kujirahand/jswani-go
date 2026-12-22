@@ -610,6 +610,15 @@ func (s *scope) lookupName(name unistring.String) (binding *binding, noDynamics 
 			}
 			curScope.argsNeeded = true
 			binding, _ = curScope.bindName(name)
+			if toStash && !binding.inStash {
+				// The binding is created lazily here, unlike ordinary
+				// variables which already exist in boundNames and are
+				// moved to the stash by the lookup above. A reference
+				// from a nested function (e.g. an arrow) must go
+				// through the stash as well, otherwise it is compiled
+				// as a stack access into the wrong frame (issue #203).
+				binding.moveToStash()
+			}
 			return
 		}
 		if curScope.isFunction() {
