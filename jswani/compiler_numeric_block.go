@@ -90,7 +90,7 @@ func (p *Program) fuseNumericBlocks() {
 
 func buildNumericBlock(code []instruction, start int) *numericBlock {
 	switch code[start].(type) {
-	case loadNumSlot, loadNumStack, loadNumStack1, captureNum, loadVal, _nOp3:
+	case loadNumSlot, loadNumStack, loadNumStack1, captureNum, loadVal, _nOp3, *stageEImmediate:
 	default:
 		return nil
 	}
@@ -212,6 +212,42 @@ func buildNumericBlock(code []instruction, start int) *numericBlock {
 			if t.store >= 0 {
 				return finish(pc, r, blockStoreSlot, int(t.store), t.push, t.dst)
 			}
+			tmp, ok = t.dst, true
+		case *stageEImmediate:
+			var src uint8
+			var yes bool
+			if t.srcSlot {
+				// fuseNumericOps leaves the same instruction in the absorbed
+				// operator position; only the entry that owns the skip count
+				// may be consumed.
+				if pc+1 >= len(code) || code[pc+1] != code[pc] {
+					return nil
+				}
+				src, yes = source(nSrcSlot, t.src)
+			} else {
+				src, yes = regs[t.src]
+			}
+			if !yes {
+				return nil
+			}
+			imm, yes := input(blockConstant, 0, t.imm)
+			if !yes {
+				return nil
+			}
+			l, right := src, imm
+			if t.immFirst {
+				l, right = imm, src
+			}
+			if next >= numericBlockRegisters {
+				return nil
+			}
+			r = uint8(next)
+			next++
+			b.ops = append(b.ops, numericBlockOp{op: t.op, dst: r, left: l, right: right})
+			if t.store >= 0 {
+				return finish(pc+t.skip, r, blockStoreSlot, int(t.store), t.push, t.dst)
+			}
+			pc += t.skip
 			tmp, ok = t.dst, true
 		case _nAdd, _nSub, _nMul, _nDiv, _nNeg, _nPlus:
 			op, idx, yes := binOpOf(t)

@@ -82,8 +82,8 @@ E は stageEImmediate（10 と11で同数）、B は numericBlock の実行回�
 | TOTAL | 26,903,871 | 7,103,608 | 9,359,716 | 833,135,730 | 805,428,499 | 744,634,216 | 777,273,964 |
 
 [段階E](../jswani/compiler_stagee.go)が出力する stageEImmediate は、
-[数値ブロック生成処理](../jswani/compiler_numeric_block.go)の対象外である。
-コンパイル後の命令列で次の差を確認した。PCは関数内の命令位置。
+[数値ブロック生成処理](../jswani/compiler_numeric_block.go)の対象外だった
+（計測時点。[追補](#追補209)を参照）。コンパイル後の命令列で次の差を確認した。PCは関数内の命令位置。
 
 - [Mandelbrot](../benchmarks/mandelbrot.js#L29-L33) の tr、ti、zr、zi の代入と
   比較は01でPC 57〜88の1ブロック（10演算）になる。11では ti の `2.0 * zr` が
@@ -99,6 +99,30 @@ E は stageEImmediate（10 と11で同数）、B は numericBlock の実行回�
 JSWANI_STAGE_E=1 では、定数が即値演算になり `a = a * a + 1` などが融合されないため、
 TestNumericBlockChain が失敗していた。このテストは数値ブロックを対象とするので、
 段階Eをオフに固定した。
+
+## 追補（#209）
+
+`buildNumericBlock` が stageEImmediate を1つのブロック演算として取り込むようになり、
+即値演算で連続代入が分断されなくなった。上の数値はこの変更前のもので、再計測は
+[stage-e-blocks-209-ja.md](stage-e-blocks-209-ja.md) に記録した。設定11は
+設定01のブロック回数と一致し、総命令数は減り、Mandelbrot と PartialSums の
+退行は解消した。既定は01のままである。
+
+- 即値は定数入力になり、`immFirst` でオペランドの順序を決める。スロット由来
+  （`srcSlot`）はスロット入力になる。レジスタ由来はブロック内で定義済みである必要があり、
+  未定義ならブロック化しない。
+- ストアを吸収している場合（`store >= 0`）は `pc + skip` でブロックを終える。
+  それ以外は結果を宛先レジスタの値とし、吸収済みのロード位置を読み飛ばす。
+- fuseNumericOps は吸収したロード位置と演算子位置の両方に同じ `*stageEImmediate`
+  を残す。skip を持つのは先頭側だけなので、スロット由来の即値は次の命令が同じ命令の
+  ときだけ取り込む。
+- ガードは変えていない。入力が数値でなければブロック先頭の元の命令から再実行する。
+  即値で始まるブロックでは、その即値命令自身の汎用変換経路が使われる。
+
+TestNumericBlockStageEChain は、段階Eオンで連続代入・即値が左側の連鎖・
+Mandelbrot の内側ループが結合ブロックになることを確認する。
+TestNumericBlockStageEDifferential は両機能オンと両方オフの結果を比較し、
+文字列、valueOf、BigInt、-0、NaN、Infinity を扱う。
 
 ## 追試
 
