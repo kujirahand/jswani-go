@@ -111,10 +111,22 @@ five paired rounds (median ≈945.6M → ≈909.4M ns/op).
 - Mutation testing (before review): flipping `_sub` to `_add` —
   killed; miscounting the absorbed slots (`j += 2`) — killed by the
   opcount test; also absorbing `_mul` as subtraction — killed.
-  Removing the ±2^52 integer guard **survived**: analysis shows the
-  guarded state is unreachable, because every slot store normalises
-  integers through `numericTmp` (raw float) and `tmpValue` only
-  re-derives int-kind values from doubles, for which the float64
-  round-trip is exact. The guard is kept as defence in depth.
+  Removing the ±2^52 integer guard **survived**. The original
+  analysis (the guarded state is unreachable) turned out to be
+  inaccurate on review: `floatToInt` integerises up to 2^53, so an
+  int-kind slot value above 2^52 is reachable and the guard can
+  fire (harmlessly, as a fallback). The correct reason it survives
+  is that int-kind operands stay within ±2^53, and rounding the
+  int64 sum or difference (at most 2^54, no overflow) to float64
+  matches the rounding of the float64 addition or subtraction, so
+  the result never changes. The guard is kept as defence in depth.
+- A test gap found on review is now closed: in a small function
+  `k - 1` takes another shape and never reaches the new reader, so
+  an internal differential test
+  (`jswani/math_pow_fusion_internal_test.go`) compares fusion
+  on/off on the full-body shape, including variants that store a
+  string, a `valueOf` object, a BigInt, `undefined`, or a large
+  integer into the induction variable's slot. A mutant returning 0
+  for non-numeric slots is killed by it.
 - Full test suite including Test262: PASS. `-race -short`: PASS.
   `go vet ./...`: clean.
