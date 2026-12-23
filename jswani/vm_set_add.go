@@ -50,14 +50,16 @@ func (ic *setIC) addStore(b *baseObject, val Value) bool {
 	if p != nil {
 		return false
 	}
-	// Only inline slots are cached. No allocation or user code is needed.
-	b.inl[e.after.n-1] = val
-	b.shape = e.after
-	return true
+	// addSlot repeats the cached transition and stores into an inline or
+	// overflow slot. Growing the overflow storage may allocate, but no user
+	// code runs.
+	// The root guard ensures the same transition table, so the resulting
+	// shape is e.after.
+	return b.addSlot(ic.name, val)
 }
 
 func (ic *setIC) recordAdd(b *baseObject, before *shape) {
-	if b.dictionary || !b.extensible || b.shape == nil || b.shape == before || b.shape.n > len(b.inl) || ic.misses.Load() >= icMaxMisses {
+	if b.dictionary || !b.extensible || b.shape == nil || b.shape == before || b.shape.n > shapeMaxProps || ic.misses.Load() >= icMaxMisses {
 		return
 	}
 	n := 0
@@ -75,7 +77,7 @@ func (ic *setIC) recordAdd(b *baseObject, before *shape) {
 	if after.parent != parent {
 		return
 	}
-	v := b.inl[n]
+	v := *b.shapeSlot(n)
 	if isEmptyValue(v) {
 		return
 	}
