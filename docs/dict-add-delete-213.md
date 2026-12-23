@@ -133,5 +133,10 @@ full tests green) is met on the Mac figures.
 ## Verification
 
 - Full test suite (including Test262): passed.
-- `go test -race -short`: passed.
+- `go test -race -short ./...`: the engine packages (`jswani`,
+  `jswani/tests`, `parser`, …) passed with no data race reported. The
+  `benchmarks` package hit the 10-minute test timeout in
+  `TestBenchmarkProgramsRun` under shared-VM load (a rerun with a
+  longer timeout was interrupted by a runtime restart); the
+  object-access program itself passed a focused `-race -short` run.
 - `go vet ./...` (also with `-tags jswani_opcount`): clean.

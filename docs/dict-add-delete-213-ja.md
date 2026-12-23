@@ -96,5 +96,10 @@ VM（参考値。以前のセッション、9 ラウンド、ガードなしの�
 ## 検証
 
 - フルテスト（Test262 含む）: 合格。
-- `go test -race -short`: 合格。
+- `go test -race -short ./...`: エンジン側パッケージ（`jswani`、
+  `jswani/tests`、`parser` など）は合格し、データ競合の報告はなかった。
+  `benchmarks` パッケージは共有VMの負荷下で `TestBenchmarkProgramsRun` が
+  10分のテストタイムアウトに達した（長めのタイムアウトでの再実行は
+  ランタイム再起動で中断）。object-access プログラム単体では
+  `-race -short` の対象を絞った実行で合格した。
 - `go vet ./...`（`-tags jswani_opcount` でも）: クリーン。
