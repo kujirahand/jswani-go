@@ -890,6 +890,9 @@ func (o *baseObject) _delete(name unistring.String) {
 			o.shape = s.parent
 			return
 		}
+		if i == s.n-2 && o.deleteSecondToLast(s, i) {
+			return
+		}
 		o.toDict()
 	}
 	x := o.extra()
@@ -916,6 +919,47 @@ func (o *baseObject) _delete(name unistring.String) {
 			break
 		}
 	}
+}
+
+// deleteSecondToLast removes the property at slot i == s.n-2 while staying in shape mode: the last property
+// moves into the freed slot and the object takes the shape prefix(i) + [last name]. Only the last property
+// moves, so the enumeration order of the remaining properties is preserved. The raw slot value (including a
+// *valueProperty) moves unchanged. It returns false (without modifying the object) if the object has to be
+// demoted to dictionary mode instead.
+func (o *baseObject) deleteSecondToLast(s *shape, i int) bool {
+	if o.val == nil {
+		return false
+	}
+	// After a sparse-array migration an iterator may still refer to a pre-migration copy that keeps the
+	// old shape while sharing the slot storage, so moving a slot value would corrupt what it reads.
+	if o.class == classArray {
+		return false
+	}
+	// Objects with auxiliary state (symbol properties, private elements or dictionary-era name lists)
+	// stay on the established demotion path.
+	if o.extra() != nil {
+		return false
+	}
+	last := s.n - 1
+	lastVal := *o.shapeSlot(last)
+	if isEmptyValue(lastVal) {
+		return false
+	}
+	prefix := s.parent
+	for prefix != nil && prefix.n > i {
+		prefix = prefix.parent
+	}
+	if prefix == nil {
+		return false
+	}
+	next := o.val.runtime.shapes.child(prefix, s.name)
+	if next == nil {
+		return false
+	}
+	*o.shapeSlot(i) = lastVal
+	*o.shapeSlot(last) = Value{}
+	o.shape = next
+	return true
 }
 
 func (o *baseObject) deleteIdx(idx valueInt, throw bool) bool {
