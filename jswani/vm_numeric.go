@@ -467,6 +467,75 @@ func (s storeNumStack1) exec(vm *vm) {
 	}
 }
 
+// Lexical stack forms (Issue #217): the same addressing as the forms
+// above, plus the TDZ check of loadStackLex/storeStackLex.
+
+type loadNumStackLex struct {
+	tmp uint32
+	idx int
+}
+
+func (l loadNumStackLex) exec(vm *vm) {
+	v := vm.stack[vm.sb+vm.args+l.idx]
+	if isEmptyValue(v) {
+		vm.throw(errAccessBeforeInit)
+		return
+	}
+	vm.setFusedTmp(l.tmp, numericTmp(v))
+}
+
+type loadNumStack1Lex struct {
+	tmp uint32
+	idx int
+}
+
+func (l loadNumStack1Lex) exec(vm *vm) {
+	v := vm.stack[vm.sb+l.idx]
+	if isEmptyValue(v) {
+		vm.throw(errAccessBeforeInit)
+		return
+	}
+	vm.setFusedTmp(l.tmp, numericTmp(v))
+}
+
+type storeNumStackLex struct {
+	tmp uint32
+	idx int
+	pop bool
+}
+
+func (s storeNumStackLex) exec(vm *vm) {
+	p := &vm.stack[vm.sb+vm.args+s.idx]
+	if isEmptyValue(*p) {
+		panic(errAccessBeforeInit)
+	}
+	v := tmpValue(vm.fusedTmp[s.tmp])
+	*p = v
+	vm.pc++
+	if !s.pop {
+		vm.push(v)
+	}
+}
+
+type storeNumStack1Lex struct {
+	tmp uint32
+	idx int
+	pop bool
+}
+
+func (s storeNumStack1Lex) exec(vm *vm) {
+	p := &vm.stack[vm.sb+s.idx]
+	if isEmptyValue(*p) {
+		panic(errAccessBeforeInit)
+	}
+	v := tmpValue(vm.fusedTmp[s.tmp])
+	*p = v
+	vm.pc++
+	if !s.pop {
+		vm.push(v)
+	}
+}
+
 // Stash forms: idx packs the stash level in the top byte, as in
 // loadStash/storeStash.
 
@@ -497,6 +566,53 @@ func (s storeNumStash) exec(vm *vm) {
 	stash := vm.stash
 	for i := 0; i < level; i++ {
 		stash = stash.outer
+	}
+	v := tmpValue(vm.fusedTmp[s.tmp])
+	stash.initByIdx(idx, v)
+	vm.pc++
+	if !s.pop {
+		vm.push(v)
+	}
+}
+
+// loadNumStashLex and storeNumStashLex are the stash forms for lexical
+// bindings (Issue #217), with the TDZ check of loadStashLex/storeStashLex.
+
+type loadNumStashLex struct {
+	tmp uint32
+	idx uint32
+}
+
+func (l loadNumStashLex) exec(vm *vm) {
+	level := int(l.idx >> 24)
+	idx := uint32(l.idx & 0x00FFFFFF)
+	stash := vm.stash
+	for i := 0; i < level; i++ {
+		stash = stash.outer
+	}
+	v := stash.getByIdx(idx)
+	if isEmptyValue(v) {
+		vm.throw(errAccessBeforeInit)
+		return
+	}
+	vm.setFusedTmp(l.tmp, numericTmp(v))
+}
+
+type storeNumStashLex struct {
+	tmp uint32
+	idx uint32
+	pop bool
+}
+
+func (s storeNumStashLex) exec(vm *vm) {
+	level := int(s.idx >> 24)
+	idx := uint32(s.idx & 0x00FFFFFF)
+	stash := vm.stash
+	for i := 0; i < level; i++ {
+		stash = stash.outer
+	}
+	if isEmptyValue(stash.getByIdx(idx)) {
+		panic(errAccessBeforeInit)
 	}
 	v := tmpValue(vm.fusedTmp[s.tmp])
 	stash.initByIdx(idx, v)
