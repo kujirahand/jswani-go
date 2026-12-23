@@ -141,6 +141,7 @@ func (c *compiler) compileTryStatement(v *ast.TryStatement, needResult bool) {
 				outer: c.block,
 			}
 			c.newBlockScope()
+			c.scope.catchBody = true
 			list := v.Catch.Body.List
 			funcs := c.extractFunctions(list)
 			if _, ok := v.Catch.Parameter.(ast.Pattern); ok {
@@ -1277,6 +1278,8 @@ func (c *compiler) compileSwitchStatement(v *ast.SwitchStatement, needResult boo
 	var enter *enterBlock
 	var db *binding
 	if scopeDeclared {
+		// case labels jump past the lexical declarations of the body
+		c.scope.switchBody = true
 		c.block = &block{
 			typ:        blockScope,
 			outer:      c.block,

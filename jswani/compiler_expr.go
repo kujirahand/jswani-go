@@ -1219,7 +1219,9 @@ func (e *compiledBracketExpr) emitDelete(putOnStack bool) {
 // over the assignment.
 func (e *compiledIdentifierExpr) tryEmitNumericAssign(right compiledExpr, putOnStack bool) bool {
 	b, noDynamics := e.c.scope.lookupName(e.name)
-	if !noDynamics || b == nil || !b.isVar || b.isArg || b.getIndirect != nil {
+	// const targets take the generic path, which handles the
+	// assignment-to-const semantics
+	if !noDynamics || b == nil || !b.numEligibleTarget() || b.isConst {
 		return false
 	}
 	switch r := right.(type) {
@@ -1238,7 +1240,7 @@ func (e *compiledIdentifierExpr) tryEmitNumericAssign(right compiledExpr, putOnS
 			return true
 		}
 	case *compiledIdentifierExpr:
-		if rb, noDyn2 := e.c.scope.lookupName(r.name); noDyn2 && rb != nil && rb.isVar && !rb.isArg && rb.getIndirect == nil {
+		if rb, noDyn2 := e.c.scope.lookupName(r.name); noDyn2 && rb != nil && rb.numEligibleTarget() {
 			idx := uint32(e.c.fusedDepth)
 			// The copy uses one tmp slot; account for it in
 			// fusedDepthMax so numeric local slots are based above it.
@@ -1277,7 +1279,7 @@ func (e *compiledIdentifierExpr) tryEmitNumericCompoundAssign(operator token.Tok
 		return false
 	}
 	b, noDynamics := e.c.scope.lookupName(e.name)
-	if !noDynamics || b == nil || !b.isVar || b.isArg || b.getIndirect != nil {
+	if !noDynamics || b == nil || !b.numEligibleTarget() || b.isConst {
 		return false
 	}
 	if lit, ok := right.(*compiledLiteral); ok {
@@ -1317,7 +1319,7 @@ func (e *compiledIdentifierExpr) tryEmitNumericCompoundAssign(operator token.Tok
 			c.emit(_toNum{idx: idx + 1})
 		}
 	case *compiledIdentifierExpr:
-		if rb, noDyn2 := c.scope.lookupName(r.name); noDyn2 && rb != nil && rb.isVar && !rb.isArg && rb.getIndirect == nil {
+		if rb, noDyn2 := c.scope.lookupName(r.name); noDyn2 && rb != nil && rb.numEligibleTarget() {
 			rb.emitGetNum(idx + 1)
 		} else {
 			r.emitGetter(true)
@@ -1865,7 +1867,7 @@ func (e *compiledFunctionLiteral) compile() (prg *Program, name unistring.String
 		}
 	}
 
-	stashSize, stackSize := s.finaliseVarAlloc(0)
+	stashSize, stackSize := s.finaliseVarAlloc(0, new(int))
 	e.c.p.numTmpDepth = e.c.fusedDepthMax
 	e.c.p.noNumSlots = e.c.fusedDepthMax == 0 && !s.isDynamic()
 	e.c.p.fuseNumericOps()
@@ -2472,7 +2474,7 @@ func (e *compiledClassLiteral) compileFieldsAndStaticBlocks(elements []clsElemen
 	} else {
 		s.deleteBinding(thisBinding)
 	}
-	stashSize, stackSize := s.finaliseVarAlloc(0)
+	stashSize, stackSize := s.finaliseVarAlloc(0, new(int))
 	e.c.p.fuseNumericOps()
 	e.c.assert(stackSize == 0, e.offset, "stackSize != 0 in initFields")
 	if stashSize > 0 {
@@ -3096,10 +3098,11 @@ func emitNumericRec(c *compiler, e compiledExpr, idx uint32) {
 		}
 	}
 
-	// A var binding read goes through the numeric access point, so a
-	// slotted binding (PR-2) is copied slot to slot without boxing.
+	// A var or lexical binding read goes through the numeric access
+	// point, so a slotted binding (PR-2, Issue #217) is copied slot to
+	// slot without boxing.
 	if id, ok := e.(*compiledIdentifierExpr); ok {
-		if b, noDynamics := c.scope.lookupName(id.name); noDynamics && b != nil && b.isVar && !b.isArg && b.getIndirect == nil {
+		if b, noDynamics := c.scope.lookupName(id.name); noDynamics && b != nil && b.numEligibleTarget() {
 			b.emitGetNum(idx)
 			return
 		}

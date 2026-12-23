@@ -244,6 +244,18 @@ func (b *binding) emitSet() {
 	}
 }
 
+// numEligibleTarget reports whether numeric access points (loadNumVar
+// and storeNumVar) may be emitted for this binding: a var, or a
+// lexical binding of a function or block scope (lexical bindings of
+// the top-level script scope are globals), but never an argument or
+// an indirect binding (Issue #217).
+func (b *binding) numEligibleTarget() bool {
+	if b.getIndirect != nil || b.isArg {
+		return false
+	}
+	return b.isVar || (b.scope != nil && (b.scope.isFunction() || b.scope.outer != nil))
+}
+
 // emitGetNum emits a numeric-mode read of this binding into
 // fusedTmp[idx] (a loadNumVar access point, rewritten by
 // finaliseVarAlloc).
@@ -411,6 +423,12 @@ type scope struct {
 	argsNeeded bool
 	// async generator function (functions only)
 	asyncGenerator bool
+	// switchBody marks the block scope of a switch statement body, whose
+	// case labels jump past lexical declarations (Issue #217).
+	switchBody bool
+	// catchBody marks the block scope of a catch clause with a parameter
+	// (Issue #217).
+	catchBody bool
 }
 
 // inAsyncGenerator returns true if the code being compiled is directly in the body of an async generator
@@ -733,8 +751,11 @@ func (s *scope) nearestThis() *scope {
 	return nil
 }
 
-func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
-	slotCount := 0
+// finaliseVarAlloc allocates the bindings of s and its nested scopes.
+// slotCount counts the numeric local slots allocated so far in the
+// program; nested block scopes of the same program share it, so their
+// slotted lexical bindings never collide with the function's slots.
+func (s *scope) finaliseVarAlloc(stackOffset int, slotCount *int) (stashSize, stackSize int) {
 	argsInStash := false
 	if f := s.nearestFunction(); f != nil {
 		argsInStash = f.argsInStash
@@ -805,9 +826,17 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 						case loadStack:
 							*ap = loadStash(idx)
 						case loadNumVar:
-							*ap = loadNumStash{tmp: i.tmp, idx: idx}
+							if b.isVar {
+								*ap = loadNumStash{tmp: i.tmp, idx: idx}
+							} else {
+								*ap = loadNumStashLex{tmp: i.tmp, idx: idx}
+							}
 						case storeNumVar:
-							*ap = storeNumStash{tmp: i.tmp, idx: idx, pop: i.pop}
+							if b.isVar {
+								*ap = storeNumStash{tmp: i.tmp, idx: idx, pop: i.pop}
+							} else {
+								*ap = storeNumStashLex{tmp: i.tmp, idx: idx, pop: i.pop}
+							}
 						case initIndirect:
 							*ap = initIndirect{idx: idx, getter: i.getter}
 						case export:
@@ -878,37 +907,78 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 			// all simple stack forms (plus the numeric access points)
 			// can live in a numeric slot instead of the Value stack
 			// (Issue #21 PR-2). Anything else (mixed/dynamic lookups,
-			// delete, exports, indirect loads, lexical forms) keeps
-			// the binding on the stack; the numeric access points then
-			// fall back to the boxing stack forms.
+			// delete, exports, indirect loads) keeps the binding on the
+			// stack; the numeric access points then fall back to the
+			// boxing stack forms. Lexical bindings qualify under the
+			// extra conditions below (Issue #217).
 			slotEligible := false
 			var slotAbs uint32
-			if s.isFunction() && !argsInStash && !this && b.isVar && !b.isArg && len(b.accessPoints) > 0 {
+			varCase := s.isFunction() && b.isVar
+			// A lexical binding (Issue #217) qualifies when it lives in
+			// the frame of a real function (not script or eval code,
+			// whose activation may share slot state with others) and its
+			// scope cannot be entered past the declaration (switch
+			// bodies) nor holds a catch parameter.
+			lexCase := false
+			if !b.isVar && b.getIndirect == nil && !s.isDynamic() && !s.switchBody && !s.catchBody {
+				if f := s.nearestFunction(); f != nil && f.prg == s.prg && !f.isDynamic() {
+					lexCase = true
+				}
+			}
+			if (varCase || lexCase) && !argsInStash && !this && !b.isArg && len(b.accessPoints) > 0 {
 				eligible := true
 				genericLoads, numericOps := 0, 0
+				// TDZ by program order (lexical bindings only): the
+				// binding must have exactly one initialisation, and every
+				// other access point of the same program must follow it,
+				// so no read or write can run before the declaration.
+				initAbs, inits := -1, 0
 			scan:
 				for sc2, aps2 := range b.accessPoints {
 					code2 := sc2.prg.code
 					base2 := sc2.base
+					if lexCase && sc2.prg != s.prg {
+						eligible = false
+						break scan
+					}
 					for _, pc2 := range *aps2 {
-						switch code2[base2+pc2].(type) {
-							case captureNum:
-								// Only a plain stack load can be rewritten to a boxed
-								// slot load by the slotted pass below; any other inner
-								// load (lexical, stash, slot) keeps the binding off
-								// numeric slots.
-								if _, ok := code2[base2+pc2].(captureNum).inner.(loadStack); ok {
-									numericOps++
-								} else {
-									eligible = false
-									break scan
-								}
+						switch ins := code2[base2+pc2].(type) {
+						case captureNum:
+							// Only a plain stack load (or, for a lexical
+							// binding, a lexical stack load) can be rewritten
+							// to a boxed slot load by the slotted pass below;
+							// any other inner load (stash, slot) keeps the
+							// binding off numeric slots.
+							if _, ok := ins.inner.(loadStack); ok {
+							numericOps++
+						} else if _, ok := ins.inner.(loadStackLex); ok && lexCase {
+							numericOps++
+						} else {
+							eligible = false
+							break scan
+						}
 						case loadStack:
 							genericLoads++
-						case storeStack, storeStackP, initStack, initStackP:
+						case loadStackLex:
+							if !lexCase {
+								eligible = false
+								break scan
+							}
+							genericLoads++
+						case storeStack, storeStackP:
+						case storeStackLex, storeStackLexP:
+							if !lexCase {
+								eligible = false
+								break scan
+							}
+						case initStack, initStackP:
+							if lexCase {
+								inits++
+								initAbs = base2 + pc2
+							}
 						case loadNumVar, storeNumVar:
 							numericOps++
-						case *getElemLocal, *setElemLocal:
+						case *getElemLocal, *setElemLocal, *getElemLocalNum:
 							// fused element accesses read the binding through a
 							// localSlotRef, which cannot address a numeric slot
 							eligible = false
@@ -916,6 +986,21 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 						default:
 							eligible = false
 							break scan
+						}
+					}
+				}
+				if eligible && lexCase {
+					if inits != 1 {
+						eligible = false
+					} else {
+					order:
+						for sc2, aps2 := range b.accessPoints {
+							for _, pc2 := range *aps2 {
+								if abs := sc2.base + pc2; abs < initAbs {
+									eligible = false
+									break order
+								}
+							}
 						}
 					}
 				}
@@ -931,8 +1016,8 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 				}
 				if eligible {
 					slotEligible = true
-					slotAbs = uint32(s.c.fusedDepthMax + slotCount)
-					slotCount++
+					slotAbs = uint32(s.c.fusedDepthMax + *slotCount)
+					*slotCount++
 				}
 			}
 			for scope, aps := range b.accessPoints {
@@ -976,9 +1061,17 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 						case loadStack:
 							*ap = loadStack1(idx)
 						case loadNumVar:
-							*ap = loadNumStack1{tmp: i.tmp, idx: idx}
+							if b.isVar {
+								*ap = loadNumStack1{tmp: i.tmp, idx: idx}
+							} else {
+								*ap = loadNumStack1Lex{tmp: i.tmp, idx: idx}
+							}
 						case storeNumVar:
-							*ap = storeNumStack1{tmp: i.tmp, idx: idx, pop: i.pop}
+							if b.isVar {
+								*ap = storeNumStack1{tmp: i.tmp, idx: idx, pop: i.pop}
+							} else {
+								*ap = storeNumStack1Lex{tmp: i.tmp, idx: idx, pop: i.pop}
+							}
 						case storeStack:
 							*ap = storeStack1(idx)
 						case storeStackP:
@@ -1022,11 +1115,13 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 					for _, pc := range *aps {
 						ap := &code[base+pc]
 						switch i := (*ap).(type) {
-						case loadStack:
+						case loadStack, loadStackLex:
+							// lexical forms: the eligibility scan proved by
+							// program order that no TDZ check can fail
 							*ap = loadSlotBoxed{abs: slotAbs}
-						case storeStack:
+						case storeStack, storeStackLex:
 							*ap = storeSlot{abs: slotAbs}
-						case storeStackP:
+						case storeStackP, storeStackLexP:
 							*ap = storeSlotP{abs: slotAbs}
 						case initStack:
 							*ap = storeSlot{abs: slotAbs}
@@ -1044,6 +1139,9 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 							if _, ok := i.inner.(loadStack); ok {
 								i.inner = loadSlotBoxed{abs: slotAbs}
 								*ap = i
+							} else if _, ok := i.inner.(loadStackLex); ok {
+								i.inner = loadSlotBoxed{abs: slotAbs}
+								*ap = i
 							} else {
 								s.c.assert(false, s.c.p.sourceOffset(pc), "Unsupported instruction for slotted binding: %T", i)
 							}
@@ -1058,9 +1156,17 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 						case loadStack:
 							*ap = loadStack(idx)
 						case loadNumVar:
-							*ap = loadNumStack{tmp: i.tmp, idx: idx}
+							if b.isVar {
+								*ap = loadNumStack{tmp: i.tmp, idx: idx}
+							} else {
+								*ap = loadNumStackLex{tmp: i.tmp, idx: idx}
+							}
 						case storeNumVar:
-							*ap = storeNumStack{tmp: i.tmp, idx: idx, pop: i.pop}
+							if b.isVar {
+								*ap = storeNumStack{tmp: i.tmp, idx: idx, pop: i.pop}
+							} else {
+								*ap = storeNumStackLex{tmp: i.tmp, idx: idx, pop: i.pop}
+							}
 						case storeStack:
 							*ap = storeStack(idx)
 						case storeStackP:
@@ -1105,7 +1211,12 @@ func (s *scope) finaliseVarAlloc(stackOffset int) (stashSize, stackSize int) {
 		}
 	}
 	for _, nested := range s.nested {
-		nested.finaliseVarAlloc(stackIdx + stackOffset)
+		if nested.prg != s.prg {
+			// a different program has its own slot frame
+			nested.finaliseVarAlloc(stackIdx+stackOffset, new(int))
+		} else {
+			nested.finaliseVarAlloc(stackIdx+stackOffset, slotCount)
+		}
 	}
 	return stashIdx, stackIdx
 }
@@ -1317,7 +1428,7 @@ func (c *compiler) compileModule(module *SourceTextModuleRecord) {
 		c.popScope()
 	}
 
-	scope.finaliseVarAlloc(0)
+	scope.finaliseVarAlloc(0, new(int))
 	c.p.fuseNumericOps()
 	c.p.fuseRegOpsTree()
 	m := &newModule{
@@ -1499,7 +1610,7 @@ func (c *compiler) compile(in *ast.Program, strict, inGlobal bool, evalVm *vm) {
 		c.popScope()
 	}
 
-	scope.finaliseVarAlloc(0)
+	scope.finaliseVarAlloc(0, new(int))
 	c.p.fuseNumericOps()
 	c.p.fuseRegOpsTree()
 	c.stringCache = nil
