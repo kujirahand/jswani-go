@@ -6,9 +6,10 @@ import (
 	"github.com/kujirahand/jswani-go/jswani"
 )
 
-// TestNumericCompoundModPow checks %= and **= compiled through the
-// numeric access points (Issue #217). Results, conversion order and
-// exceptions must match the generic _mod/_exp path.
+// TestNumericCompoundModPow checks %= compiled through the numeric
+// access points (Issue #217) and **=, which stays on the generic path.
+// Results, conversion order and exceptions must match the generic
+// _mod/_exp semantics.
 func TestNumericCompoundModPow(t *testing.T) {
 	tests := []struct {
 		name, body, want string
@@ -44,7 +45,7 @@ func TestNumericCompoundModPow(t *testing.T) {
 		{"modTreeRHS", "var a = 17; a %= 2 * 3 + 1; return String(a)", "3"},
 		{"modAsValue", "var a = 10; var b = (a %= 4) + 1; return String(a) + '/' + String(b)", "2/3"},
 		{"modAccumulator", "var s = 1; for (var i = 0; i < 10; i++) { s *= 3; s %= 7 } return String(s)", "4"},
-		// **=
+		// **= (generic path)
 		{"powInt", "var a = 2; a **= 10; return String(a)", "1024"},
 		{"powSqrt", "var a = 9; a **= 0.5; return String(a)", "3"},
 		{"powNegExp", "var a = 2; a **= -1; return String(a)", "0.5"},
@@ -82,8 +83,9 @@ func TestNumericCompoundModPow(t *testing.T) {
 }
 
 // TestNumericCompoundModPowDifferential compares %= and **= on local
-// vars (numeric path) with the same operation on an object property
-// (generic path) for a grid of operand values.
+// vars with the same operation on an object property (generic path)
+// for a grid of operand values. Local %= takes the numeric path; local
+// **= takes the generic identifier path.
 func TestNumericCompoundModPowDifferential(t *testing.T) {
 	const script = `
 function show(v) {

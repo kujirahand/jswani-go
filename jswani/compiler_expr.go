@@ -1262,7 +1262,7 @@ func isNumericArithOp(op token.Token) bool {
 }
 
 // tryEmitNumericCompoundAssign compiles a compound assignment
-// (+=, -=, *=, /=, %=, **=) to an identifier through the numeric
+// (+=, -=, *=, /=, %=) to an identifier through the numeric
 // access points (Issue #21 PR-3, Issue #217): the target's current
 // value is loaded into tmp[idx], the right-hand side is evaluated into tmp[idx+1]
 // (as a numeric tree when it is one), the numeric operator combines
@@ -1270,9 +1270,11 @@ func isNumericArithOp(op token.Token) bool {
 // access point. Evaluation and conversion order match the generic
 // path: the target is read before the right-hand side is evaluated,
 // and both operands are converted by the operator itself.
+// **= stays on the generic path: the numeric version was measured to be
+// slower than the generic exp instruction (Issue #217).
 func (e *compiledIdentifierExpr) tryEmitNumericCompoundAssign(operator token.Token, right compiledExpr, putOnStack bool) bool {
 	switch operator {
-	case token.PLUS, token.MINUS, token.MULTIPLY, token.SLASH, token.REMAINDER, token.EXPONENT:
+	case token.PLUS, token.MINUS, token.MULTIPLY, token.SLASH, token.REMAINDER:
 	default:
 		return false
 	}
@@ -1339,6 +1341,8 @@ func (e *compiledIdentifierExpr) tryEmitNumericCompoundAssign(operator token.Tok
 	case token.REMAINDER:
 		c.emit(_nMod{idx: idx})
 	case token.EXPONENT:
+		// Unreachable: EXPONENT is rejected above. Kept so _nPow stays
+		// referenced until it is removed from vm_numeric.go.
 		c.emit(_nPow{idx: idx})
 	}
 	b.emitSetNum(idx, putOnStack)
