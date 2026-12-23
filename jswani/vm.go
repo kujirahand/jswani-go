@@ -2349,30 +2349,30 @@ var exp _exp
 
 func (_exp) exec(vm *vm) {
 	vm.sp--
-	x := vm.stack[vm.sp-1]
-	y := vm.stack[vm.sp]
+	vm.stack[vm.sp-1] = vm.expValues(vm.stack[vm.sp-1], vm.stack[vm.sp])
+	vm.pc++
+}
 
+// expValues is the body of the _exp instruction, returning the result
+// instead of writing it to the stack. Both operands are converted with
+// toNumeric (x first).
+func (vm *vm) expValues(x, y Value) Value {
 	x = toNumeric(x)
 	y = toNumeric(y)
 
-	var result Value
 	if x, ok := asBigInt(x); ok {
 		if y, ok := asBigInt(y); ok {
 			if (*big.Int)(y).Cmp(big0) < 0 {
 				panic(vm.r.newError(vm.r.getRangeError(), "exponent must be positive"))
 			}
-			result = valBig((*valueBigInt)(new(big.Int).Exp((*big.Int)(x), (*big.Int)(y), nil)))
-			goto end
+			return valBig((*valueBigInt)(new(big.Int).Exp((*big.Int)(x), (*big.Int)(y), nil)))
 		}
 		panic(errMixBigIntType)
 	} else if _, ok := asBigInt(y); ok {
 		panic(errMixBigIntType)
 	}
 
-	result = pow(x, y)
-end:
-	vm.stack[vm.sp-1] = result
-	vm.pc++
+	return pow(x, y)
 }
 
 type _div struct{}
@@ -2465,24 +2465,29 @@ type _mod struct{}
 var mod _mod
 
 func (_mod) exec(vm *vm) {
-	left := toNumeric(vm.stack[vm.sp-2])
-	right := toNumeric(vm.stack[vm.sp-1])
+	result := vm.modValues(vm.stack[vm.sp-2], vm.stack[vm.sp-1])
+	vm.sp--
+	vm.stack[vm.sp-1] = result
+	vm.pc++
+}
 
-	var result Value
+// modValues is the body of the _mod instruction, returning the result
+// instead of writing it to the stack. Both operands are converted with
+// toNumeric (left first).
+func (vm *vm) modValues(left, right Value) Value {
+	left = toNumeric(left)
+	right = toNumeric(right)
 
 	if li, ok := asInt(left); ok {
 		if ri, ok := asInt(right); ok {
 			if ri == 0 {
-				result = _NaN
-				goto end
+				return _NaN
 			}
 			r := li % ri
 			if r == 0 && li < 0 {
-				result = _negativeZero
-			} else {
-				result = intToValue(li % ri)
+				return _negativeZero
 			}
-			goto end
+			return intToValue(r)
 		}
 		if _, ok := asBigInt(right); ok {
 			panic(errMixBigIntType)
@@ -2499,20 +2504,15 @@ func (_mod) exec(vm *vm) {
 			case (*big.Int)(lb).Cmp(big0) < 0:
 				abs := new(big.Int).Abs((*big.Int)(lb))
 				v := new(big.Int).Mod(abs, (*big.Int)(rb))
-				result = valBig((*valueBigInt)(v.Neg(v)))
+				return valBig((*valueBigInt)(v.Neg(v)))
 			default:
-				result = valBig((*valueBigInt)(new(big.Int).Mod((*big.Int)(lb), (*big.Int)(rb))))
+				return valBig((*valueBigInt)(new(big.Int).Mod((*big.Int)(lb), (*big.Int)(rb))))
 			}
-			goto end
 		}
 		panic(errMixBigIntType)
 	}
 
-	result = floatToValue(math.Mod(left.ToFloat(), right.ToFloat()))
-end:
-	vm.sp--
-	vm.stack[vm.sp-1] = result
-	vm.pc++
+	return floatToValue(math.Mod(left.ToFloat(), right.ToFloat()))
 }
 
 type _neg struct{}
