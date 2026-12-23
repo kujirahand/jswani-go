@@ -44,7 +44,7 @@ TDZ-checked `loadNumStackLex`/`storeNumStackLex` forms.
   switch-body exclusion removal, `loadNumStackLex` TDZ check
   removal).
 
-## (b) Numeric compound assignment for `%=` and `**=` — implemented (PR: perf/issue-217-mod-compound)
+## (b) Numeric compound assignment for `%=` — implemented (`**=` withdrawn after the Mac measurement below) (PR: perf/issue-217-mod-compound)
 
 Pre-measurement (instruction dump): `a %= 7` compiled to
 `loadSlotBoxed` / `loadVal` / `_mod` / `storeSlotP`, while `a += k`
@@ -127,9 +127,19 @@ rule and was corrected: such patterns stay on regexp2.
   checked for PartialSums/StringOps/StringRegexp during
   pre-measurement).
 
-## Still pending
+## Mac confirmation (2026-12-23, kujiramac / Apple M4, interleaved, median of 5 rounds)
 
-- Mac (kujiramac, M4) interleaved A/B confirmation for (a), (b)
-  and (d). The VM figures above are medians under heavy sibling
-  load; if the Mac figures contradict them, the Mac figures win
-  and the affected PR should be re-evaluated before merging.
+- (a) let/const micro shape: 6,733,506 → 4,938,550 ns/op
+  (**−26.5%**, allocs unchanged). Criterion met.
+- (b) mod shape: 6,104,269 → 5,634,508 ns/op (**−7.7%**).
+  But the pow shape **regressed +13.7%** on the Mac
+  (2,500,321 → 2,842,194 ns/op), contradicting the VM figure.
+  Per the Mac-wins rule, `**=` was withdrawn from the numeric
+  path (commit `9ee4194`); `%=` alone remains. Re-measurement
+  after the withdrawal: mod 6,048,423 → 5,649,760 ns/op
+  (**−6.6%**, criterion met); the pow shape is generic on both
+  sides and back within layout noise.
+- (d) StringRegexp: 451,976,750 → 373,811,833 ns/op
+  (**−17.3%**, allocs −5.5%, B/op −17.9%). Criterion met.
+- The full 19-benchmark suite (jswani only, 1x spot run) showed
+  no regression beyond noise for any of the three branches.
