@@ -66,6 +66,25 @@ type regexpPattern struct {
 	unicodeSets bool
 
 	regexp2Wrapper *regexp2Wrapper
+
+	// simple is non-nil when the pattern can be matched by the
+	// hand-written matcher in regexp_simple.go (Issue #217). It is
+	// read-only and shared with clones.
+	simple *simplePattern
+}
+
+// simpleTarget returns s as a byte string when the simple matcher can
+// be used for it: the pattern is simple and s is pure ASCII, so byte
+// offsets equal UTF-16 indexes.
+func (p *regexpPattern) simpleTarget(s String) (string, bool) {
+	if p.simple == nil {
+		return "", false
+	}
+	a, u := devirtualizeString(s)
+	if u != nil {
+		return "", false
+	}
+	return string(a), true
 }
 
 // unicodeMode reports whether code-point (u or v flag) semantics apply.
@@ -99,10 +118,56 @@ func compileRegexp2(src string, multiline, dotAll, ignoreCase, unicode bool) (*r
 }
 
 func (p *regexpPattern) findSubmatchIndex(s String, start int) regexpResult {
+	// Bypassing regexp2 leaves its match cache untouched. That cache only
+	// holds the rune conversion of a target, keyed by target identity, so
+	// it stays valid and later regexp2 calls behave the same.
+	if str, ok := p.simpleTarget(s); ok {
+		var ms, me int
+		var found bool
+		if p.sticky {
+			// execRegexp (the only caller) rejects a sticky match that
+			// does not start at start, so only that position is tried.
+			ms = start
+			me, found = p.simple.matchSticky(str, start)
+		} else {
+			ms, me, found = p.simple.find(str, start)
+		}
+		if !found {
+			return regexpResult{}
+		}
+		// Simple patterns have no groups; regexp2 reports nil names then.
+		return regexpResult{indexes: []int{ms, me}}
+	}
 	return p.regexp2Wrapper.findSubmatchIndex(s, start, p.unicodeMode(), true)
 }
 
+// simpleFindAllTarget is simpleTarget for the find-all hooks, which
+// additionally require that the pattern cannot match empty, so the
+// empty-match advancing of the regexp2 loops never comes into play.
+func (p *regexpPattern) simpleFindAllTarget(s String) (string, bool) {
+	if p.simple == nil || p.simple.canMatchEmpty() {
+		return "", false
+	}
+	return p.simpleTarget(s)
+}
+
 func (p *regexpPattern) findAllSubmatchIndex(s String, start int, limit int, sticky bool) []regexpResult {
+	if str, ok := p.simpleFindAllTarget(s); ok {
+		if limit < 0 {
+			limit = len(str) + 1
+		}
+		var flat []int
+		p.simple.forEach(str, start, sticky, func(ms, me int) bool {
+			flat = append(flat, ms, me)
+			limit--
+			return limit > 0
+		})
+		results := make([]regexpResult, len(flat)/2)
+		for i := range results {
+			results[i] = regexpResult{indexes: flat[2*i : 2*i+2 : 2*i+2]}
+		}
+		return results
+	}
 	return p.regexp2Wrapper.findAllSubmatchIndex(s, start, limit, sticky, p.unicodeMode())
 }
 
@@ -113,6 +178,11 @@ func (p *regexpPattern) findAllSubmatchIndex(s String, start int, limit int, sti
 // regexpResult per match. ok is false when a match reports capture
 // groups; the caller must then use findAllSubmatchIndex instead.
 func (p *regexpPattern) findAllMatchPairs(s String, start int, sticky bool) (pairs []int, ok bool) {
+	if str, ok := p.simpleFindAllTarget(s); ok {
+		var c matchPairCollector
+		p.simple.forEach(str, start, sticky, c.add)
+		return c.pairs(), true
+	}
 	return p.regexp2Wrapper.findAllMatchPairs(s, start, sticky, p.unicodeMode())
 }
 
@@ -131,6 +201,10 @@ func (r *regexp2Wrapper) findAllMatchPairs(s String, start int, sticky, fullUnic
 // false only when a match reports capture groups, exactly like
 // findAllMatchPairs.
 func (p *regexpPattern) forEachMatchPair(s String, start int, sticky bool, fn func(mstart, mend int) bool) bool {
+	if str, ok := p.simpleFindAllTarget(s); ok {
+		p.simple.forEach(str, start, sticky, fn)
+		return true
+	}
 	return p.regexp2Wrapper.forEachMatchPair(s, start, sticky, p.unicodeMode(), fn)
 }
 
@@ -280,6 +354,8 @@ func (p *regexpPattern) clone() *regexpPattern {
 		unicode:    p.unicode,
 
 		unicodeSets: p.unicodeSets,
+
+		simple: p.simple,
 	}
 	if p.regexp2Wrapper != nil {
 		p.regexp2Wrapper.cloneInto(&a.w)
