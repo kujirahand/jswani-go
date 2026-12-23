@@ -562,6 +562,9 @@ func (p *Program) fuseRegOps() {
 	p.regFused = true
 	p.fuseNumericBlocks()
 	p.fuseNumStackBin()
+	// Before specialiseNumeric and the register fusions: it matches the
+	// generic numeric forms and the raw `R dup getProp` head.
+	p.fuseRegArithSetProps()
 	code := p.code
 	if enableNumSpecialize {
 		// Before the register fusion, which would otherwise take the

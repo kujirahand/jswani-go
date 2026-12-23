@@ -152,7 +152,7 @@ func TestRegPropEmitted(t *testing.T) {
 		P.prototype.f = function (o) {
 			var a = o.x;          // regGetProp (argument receiver)
 			var b = this.x;       // regGetProp (this)
-			o.x += 1;             // regGetPropDup
+			o.x += 1;             // regArithSetProp (head: regGetPropDup)
 			var c = a * o.x;      // regGetPropNum
 			return a + b + c + o.length; // regGetPropNum
 		};
@@ -161,7 +161,13 @@ func TestRegPropEmitted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var plain, dup, num int
+	// This is an instruction-shape test, not a semantic one. Since Issue
+	// #215, `o.x += 1` as a statement matches `R dup getProp <rhs> add
+	// setPropP` and fuseRegArithSetProps replaces R with regArithSetProp
+	// before the register fusions run, so no regGetPropDup is left in the
+	// code. The regGetPropDup still exists as the fused instruction's
+	// decline head (orig), which is what the statement used to compile to.
+	var plain, dup, num, rmw int
 	p.walkPrograms(func(q *Program) {
 		for _, ins := range q.code {
 			if _, ok := ins.(*regGetProp); ok {
@@ -173,9 +179,15 @@ func TestRegPropEmitted(t *testing.T) {
 			if _, ok := ins.(*regGetPropNum); ok {
 				num++
 			}
+			if f, ok := ins.(*regArithSetProp); ok {
+				rmw++
+				if _, ok := f.orig.(*regGetPropDup); !ok {
+					t.Fatalf("regArithSetProp.orig = %T, want *regGetPropDup", f.orig)
+				}
+			}
 		}
 	})
-	if plain != 3 || dup != 1 || num != 2 {
-		t.Fatalf("regGetProp=%d (want 3), regGetPropDup=%d (want 1), regGetPropNum=%d (want 2)", plain, dup, num)
+	if plain != 3 || dup != 0 || num != 2 || rmw != 1 {
+		t.Fatalf("regGetProp=%d (want 3), regGetPropDup=%d (want 0), regGetPropNum=%d (want 2), regArithSetProp=%d (want 1)", plain, dup, num, rmw)
 	}
 }
