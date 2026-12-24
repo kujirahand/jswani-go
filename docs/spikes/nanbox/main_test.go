@@ -57,63 +57,122 @@ func unbox(f float64) float64 {
 
 const n = 1 << 20
 
-func BenchmarkCurArray(b *testing.B) {
+// Keep the computed result observable outside the timed region.
+var benchSink float64
+
+func mixedValue(i int) float64 {
+	if i%3 == 0 {
+		return float64(i)
+	}
+	return float64(i) * 0.5
+}
+
+func makeCurArray() []Value {
 	vs := make([]Value, n)
 	for i := range vs {
 		if i%3 == 0 {
 			vs[i] = valInt(int64(i))
 		} else {
-			vs[i] = valFloat(float64(i) * 0.5)
+			vs[i] = valFloat(mixedValue(i))
 		}
 	}
-	var sink float64
-	b.ResetTimer()
-	for k := 0; k < b.N; k++ {
-		s := 0.0
-		for i := range vs {
-			s += vs[i].toFloat() * 1.0000001
-		}
-		sink = s
-	}
-	_ = sink
+	return vs
 }
 
-func BenchmarkNanArray(b *testing.B) {
+func makeNanArray() []float64 {
 	vs := make([]float64, n)
 	for i := range vs {
 		if i%3 == 0 {
 			vs[i] = boxInt32(int32(i))
 		} else {
-			vs[i] = boxFloat(float64(i) * 0.5)
+			vs[i] = boxFloat(mixedValue(i))
 		}
 	}
+	return vs
+}
+
+func makeRawArray() []float64 {
+	vs := make([]float64, n)
+	for i := range vs {
+		vs[i] = mixedValue(i)
+	}
+	return vs
+}
+
+func sumCur(vs []Value) float64 {
+	s := 0.0
+	for i := range vs {
+		s += vs[i].toFloat() * 1.0000001
+	}
+	return s
+}
+
+func sumNan(vs []float64) float64 {
+	s := 0.0
+	for i := range vs {
+		s += unbox(vs[i]) * 1.0000001
+	}
+	return s
+}
+
+func sumRaw(vs []float64) float64 {
+	s := 0.0
+	for i := range vs {
+		s += vs[i] * 1.0000001
+	}
+	return s
+}
+
+func BenchmarkCurArray(b *testing.B) {
+	vs := makeCurArray()
 	var sink float64
 	b.ResetTimer()
 	for k := 0; k < b.N; k++ {
-		s := 0.0
-		for i := range vs {
-			s += unbox(vs[i]) * 1.0000001
-		}
-		sink = s
+		sink = sumCur(vs)
 	}
-	_ = sink
+	b.StopTimer()
+	benchSink = sink
+}
+
+func BenchmarkNanArray(b *testing.B) {
+	vs := makeNanArray()
+	var sink float64
+	b.ResetTimer()
+	for k := 0; k < b.N; k++ {
+		sink = sumNan(vs)
+	}
+	b.StopTimer()
+	benchSink = sink
 }
 
 func BenchmarkRawArray(b *testing.B) {
-	vs := make([]float64, n)
-	for i := range vs {
-		vs[i] = float64(i) * 0.5
-	}
+	vs := makeRawArray()
 	var sink float64
 	b.ResetTimer()
 	for k := 0; k < b.N; k++ {
-		s := 0.0
-		for i := range vs {
-			s += vs[i] * 1.0000001
-		}
-		sink = s
+		sink = sumRaw(vs)
 	}
-	_ = sink
+	b.StopTimer()
+	benchSink = sink
+}
+
+func TestMixedArrayParity(t *testing.T) {
+	cur, nan, raw := makeCurArray(), makeNanArray(), makeRawArray()
+	for i := range raw {
+		want := mixedValue(i)
+		if cur[i].toFloat() != want || unbox(nan[i]) != want || raw[i] != want {
+			t.Fatalf("input mismatch at %d", i)
+		}
+	}
+	// Independent closed-form sum: half of sum(0..n-1), plus
+	// half of the sum of multiples of three.
+	m := (n - 1) / 3
+	want := (float64(n)*float64(n-1)/4 + 3*float64(m)*float64(m+1)/4) * 1.0000001
+	gotRaw, gotCur, gotNan := sumRaw(raw), sumCur(cur), sumNan(nan)
+	tol := 1e-10 * want
+	if !(math.Abs(gotRaw-want) <= tol) || !(math.Abs(gotCur-gotRaw) <= tol) || !(math.Abs(gotNan-gotRaw) <= tol) {
+		t.Fatalf("array checksum mismatch: raw=%g cur=%g nan=%g want~%g", gotRaw, gotCur, gotNan, want)
+	}
 }
 
 // ---- NBody-like kernel: bodies with 7 numeric fields ----
@@ -121,8 +180,7 @@ type bodyCur struct{ f [7]Value }
 type bodyNan struct{ f [7]float64 }
 type bodyRaw struct{ x, y, z, vx, vy, vz, m float64 }
 
-func nbodyStepCur(bs []bodyCur) float64 {
-	e := 0.0
+func nbodyStepCur(bs []bodyCur) {
 	for i := range bs {
 		bi := &bs[i]
 		for j := i + 1; j < len(bs); j++ {
@@ -140,11 +198,9 @@ func nbodyStepCur(bs []bodyCur) float64 {
 			bj.f[5] = valFloat(bj.f[5].toFloat() + dz*bi.f[6].toFloat()*mag)
 		}
 	}
-	return e
 }
 
-func nbodyStepNan(bs []bodyNan) float64 {
-	e := 0.0
+func nbodyStepNan(bs []bodyNan) {
 	for i := range bs {
 		bi := &bs[i]
 		for j := i + 1; j < len(bs); j++ {
@@ -162,11 +218,9 @@ func nbodyStepNan(bs []bodyNan) float64 {
 			bj.f[5] = boxFloat(unbox(bj.f[5]) + dz*unbox(bi.f[6])*mag)
 		}
 	}
-	return e
 }
 
-func nbodyStepRaw(bs []bodyRaw) float64 {
-	e := 0.0
+func nbodyStepRaw(bs []bodyRaw) {
 	for i := range bs {
 		bi := &bs[i]
 		for j := i + 1; j < len(bs); j++ {
@@ -184,48 +238,111 @@ func nbodyStepRaw(bs []bodyRaw) float64 {
 			bj.vz += dz * bi.m * mag
 		}
 	}
-	return e
 }
 
 const nbodies = 2000
 
-func BenchmarkNBodyCur(b *testing.B) {
-	bs := make([]bodyCur, nbodies)
+func makeCurBodies(count int) []bodyCur {
+	bs := make([]bodyCur, count)
 	for i := range bs {
 		for k := 0; k < 7; k++ {
 			bs[i].f[k] = valFloat(float64(i + k))
 		}
 	}
-	b.ResetTimer()
-	for k := 0; k < b.N; k++ {
-		nbodyStepCur(bs)
-	}
+	return bs
 }
 
-func BenchmarkNBodyNan(b *testing.B) {
-	bs := make([]bodyNan, nbodies)
+func makeNanBodies(count int) []bodyNan {
+	bs := make([]bodyNan, count)
 	for i := range bs {
 		for k := 0; k < 7; k++ {
 			bs[i].f[k] = boxFloat(float64(i + k))
 		}
 	}
+	return bs
+}
+
+func makeRawBodies(count int) []bodyRaw {
+	bs := make([]bodyRaw, count)
+	for i := range bs {
+		bs[i] = bodyRaw{float64(i), float64(i + 1), float64(i + 2), float64(i + 3), float64(i + 4), float64(i + 5), float64(i + 6)}
+	}
+	return bs
+}
+
+func BenchmarkNBodyCur(b *testing.B) {
+	bs := makeCurBodies(nbodies)
+	b.ResetTimer()
+	for k := 0; k < b.N; k++ {
+		nbodyStepCur(bs)
+	}
+	b.StopTimer()
+	s := 0.0
+	for _, body := range bs {
+		s += body.f[3].toFloat() + body.f[4].toFloat() + body.f[5].toFloat()
+	}
+	benchSink = s
+}
+
+func BenchmarkNBodyNan(b *testing.B) {
+	bs := makeNanBodies(nbodies)
 	b.ResetTimer()
 	for k := 0; k < b.N; k++ {
 		nbodyStepNan(bs)
 	}
+	b.StopTimer()
+	s := 0.0
+	for _, body := range bs {
+		s += unbox(body.f[3]) + unbox(body.f[4]) + unbox(body.f[5])
+	}
+	benchSink = s
 }
 
 func BenchmarkNBodyRaw(b *testing.B) {
-	bs := make([]bodyRaw, nbodies)
-	for i := range bs {
-		bs[i] = bodyRaw{float64(i), float64(i + 1), float64(i + 2), 0, 0, 0, float64(i + 6)}
-	}
+	bs := makeRawBodies(nbodies)
 	b.ResetTimer()
 	for k := 0; k < b.N; k++ {
 		nbodyStepRaw(bs)
 	}
+	b.StopTimer()
+	s := 0.0
+	for _, body := range bs {
+		s += body.vx + body.vy + body.vz
+	}
+	benchSink = s
 }
 
+func TestNBodyParity(t *testing.T) {
+	for _, count := range []int{5, nbodies} {
+		cur, nan, raw := makeCurBodies(count), makeNanBodies(count), makeRawBodies(count)
+		check := func() {
+			t.Helper()
+			for i, r := range raw {
+				fields := [...]float64{r.x, r.y, r.z, r.vx, r.vy, r.vz, r.m}
+				for j, want := range fields {
+					gotCur, gotNan := cur[i].f[j].toFloat(), unbox(nan[i].f[j])
+					// Allow rounding differences, including fused operations on other architectures.
+					tol := 1e-10 * (1 + math.Abs(want))
+					if math.IsNaN(want) || math.IsInf(want, 0) || !(math.Abs(gotCur-want) <= tol) || !(math.Abs(gotNan-want) <= tol) {
+						t.Fatalf("count=%d body=%d field=%d: cur=%g nan=%g raw=%g", count, i, j, gotCur, gotNan, want)
+					}
+				}
+			}
+		}
+		check()
+		for step := 0; step < 3; step++ {
+			nbodyStepCur(cur)
+			nbodyStepNan(nan)
+			nbodyStepRaw(raw)
+			check()
+		}
+		if raw[0].vx == 3 {
+			t.Fatal("NBody step did not update velocity")
+		}
+	}
+}
+
+// Float-only lower bound, separate from the three mixed-input benchmarks.
 func BenchmarkNanFloatArray(b *testing.B) {
 	vs := make([]float64, n)
 	for i := range vs {
@@ -234,11 +351,8 @@ func BenchmarkNanFloatArray(b *testing.B) {
 	var sink float64
 	b.ResetTimer()
 	for k := 0; k < b.N; k++ {
-		s := 0.0
-		for i := range vs {
-			s += vs[i] * 1.0000001
-		}
-		sink = s
+		sink = sumRaw(vs)
 	}
-	_ = sink
+	b.StopTimer()
+	benchSink = sink
 }

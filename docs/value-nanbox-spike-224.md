@@ -13,7 +13,7 @@ The spike therefore compares that struct against a NaN-boxed
 float64, on numeric kernels only.
 
 The spike code is in `docs/spikes/nanbox/` (a standalone module;
-run `go test -bench . -run '^$'` there).
+run `go test ./...` to verify results, then `go test -bench . -run '^$'` there).
 
 ## Kernels
 
@@ -25,32 +25,58 @@ run `go test -bench . -run '^$'` there).
   velocities through the value cells — the pattern the real
   NBody benchmark spends its time in.
 
-## Results
+## Measurement correction (2026-12-24)
 
-Array streaming (ns/op, lower is better):
+The original PR #225 measurements did not compare equivalent work.
 
-| Env | current 16B | NaN-boxed | raw float64 |
+- The array benchmarks discarded their result with `_ = sink`.
+  Disassembly on Go 1.27.3 / Linux amd64 shows that the timed
+  multiply and add were eliminated. The original "~1.0x" and
+  memory-bound conclusions are withdrawn. The old Mac results
+  used the same source and need rerunning; elimination on Mac
+  has not been verified.
+- The raw array used `i*0.5` for every element. All three mixed
+  implementations now use integer-valued `i` every third element
+  and `i*0.5` otherwise. `BenchmarkNanFloatArray` is a separate
+  float-only reference.
+- Only the raw NBody-like bodies started with zero velocities.
+  All three representations now start with the same fields.
+  Both kernels publish their result to a package-level sink
+  outside the timed region.
+- Regression tests compare mixed array inputs and checksums,
+  and every field of 5 and 2,000 bodies at initialization and
+  after each of three steps.
+
+Disassembly of the corrected binary confirms timed `MULSD` and
+`ADDSD` in all four array benchmarks.
+
+Illustrative rerun (Go 1.27.3, Linux amd64, AMD EPYC 9V74,
+CPU 6 pinned, GOMAXPROCS=1, 200ms per case, one fresh process
+per case, all six permutations of the three representations).
+Median (min–max), ms/op:
+
+| Kernel | current 16B | NaN-boxed | raw float64 |
 | --- | --- | --- | --- |
-| Linux VM | 561,931 | 563,257 | 570,001 |
-| Mac (M4) | 426,367 | 443,225 | 585,442 |
+| Array | 30.6 (4.3–175.9) | 6.8 (2.0–16.1) | 11.5 (3.1–19.3) |
+| NBody | 229.9 (75.0–385.9) | 213.7 (46.9–814.9) | 114.5 (27.7–620.4) |
 
-No difference: the loop is memory-bound and the current
-representation's float extraction is already cheap.
+Shared-host variability is too large to establish a speed ratio
+or ranking. The historical Linux and Mac ratios are withdrawn.
+Repeat on a quiet machine. Example reproduction:
 
-NBody-like kernel (ns/op):
+```sh
+cd docs/spikes/nanbox
+go test ./...
+GOMAXPROCS=1 go test -run '^$' -bench '^(Benchmark(Cur|Nan|Raw)Array|BenchmarkNBody(Cur|Nan|Raw))$' -benchtime=1s -count=6 -cpu=1 -benchmem
+go test -c -o /tmp/nanbox-spike.test
+go tool objdump -s 'Benchmark(Cur|Nan|Raw|NanFloat)Array$' /tmp/nanbox-spike.test
+```
 
-| Env | current 16B | NaN-boxed | raw struct fields |
-| --- | --- | --- | --- |
-| Linux VM | 48,376,099 | 27,915,042 | 29,404,808 |
-| Mac (M4) | 14,105,275 | 7,450,675 | 3,986,033 |
-
-**NaN-boxed cells are 1.73x (VM) to 1.89x (Mac) faster than the
-current representation** for read-modify-write numeric property
-cells. The cost being removed is the per-access `kind()` pointer
--anchor arithmetic plus the int/float branch, and the 16-byte
-stride. Raw struct fields are still faster on the Mac (direct
-field access, no unbox check), so the value layer is not the
-only remaining cost even under NaN-boxing.
+The NBody-like kernel updates velocities for 2,000 bodies at
+fixed positions; it is not the actual JS NBody (five bodies
+also updating positions). Whole-VM gains depend on dispatch,
+guards and fallbacks as well as value storage. Measure real
+NBody and SpectralNorm separately before choosing a VM design.
 
 ## The blocker: Go's GC
 
@@ -74,11 +100,11 @@ this is a rewrite on the scale of Issue #37 itself.
 
 ## Conclusion
 
-- The numeric ceiling of NaN-boxing is real but bounded:
-  **~1.7–1.9x on numeric read-modify-write kernels, ~1.0x on
-  streaming reads.**
-- Full adoption is blocked by the GC constraint, not by the
-  numbers.
+- Numeric storage may offer a speedup, but the magnitude is
+  not established until stable corrected measurements and
+  whole-program JS benchmarks are available.
+- Full adoption faces the GC constraint independently of
+  the performance results.
 - The viable form is **numeric-only NaN-boxing**: number-only
   storage (numeric slots / fused temporaries, packed numeric
   arrays) can use plain float64 cells — no pointers are ever
