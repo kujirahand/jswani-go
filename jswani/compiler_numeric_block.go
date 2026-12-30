@@ -88,89 +88,233 @@ func (p *Program) fuseNumericBlocks() {
 	}
 }
 
+// numericBlockWindow bounds how many instructions one candidate may scan.
+const numericBlockWindow = 64
+
+type numericBlockReg struct {
+	tmp uint32
+	reg uint8
+}
+
+// numericBlockScratch holds a candidate's working state. It lives on the
+// stack, so a rejected candidate allocates nothing; only an accepted block is
+// copied to the heap. Every register is either an input or an operator, so
+// inputs and ops are bounded by numericBlockRegisters. Each scanned
+// instruction defines at most one temporary, so regs is bounded by the window.
+type numericBlockScratch struct {
+	inputs   [numericBlockRegisters]numericBlockInput
+	ops      [numericBlockRegisters]numericBlockOp
+	regs     [numericBlockWindow]numericBlockReg
+	nInputs  int
+	nOps     int
+	nRegs    int
+	first    instruction
+	start    int
+	right    uint8
+	compare  nCmpOp
+	haveRoot bool
+}
+
+// alloc returns the next free register without claiming it.
+func (s *numericBlockScratch) alloc() (uint8, bool) {
+	next := s.nInputs + s.nOps
+	if next >= numericBlockRegisters {
+		return 0, false
+	}
+	return uint8(next), true
+}
+
+func (s *numericBlockScratch) input(kind byte, index int, constant float64) (uint8, bool) {
+	if kind != blockConstant {
+		for i := range s.inputs[:s.nInputs] {
+			if in := &s.inputs[i]; in.kind == kind && in.index == index {
+				return in.reg, true
+			}
+		}
+	}
+	r, ok := s.alloc()
+	if !ok {
+		return 0, false
+	}
+	s.inputs[s.nInputs] = numericBlockInput{kind: kind, index: index, constant: constant, reg: r}
+	s.nInputs++
+	return r, true
+}
+
+func (s *numericBlockScratch) op(op byte, left, right uint8) (uint8, bool) {
+	r, ok := s.alloc()
+	if !ok {
+		return 0, false
+	}
+	s.ops[s.nOps] = numericBlockOp{op: op, dst: r, left: left, right: right}
+	s.nOps++
+	return r, true
+}
+
+// reg returns the register currently bound to a numeric temporary.
+func (s *numericBlockScratch) reg(tmp uint32) (uint8, bool) {
+	for _, e := range s.regs[:s.nRegs] {
+		if e.tmp == tmp {
+			return e.reg, true
+		}
+	}
+	return 0, false
+}
+
+// setReg rebinds a temporary, replacing any earlier binding. The capacity
+// check cannot fail within the scan window; it only guards the bound.
+func (s *numericBlockScratch) setReg(tmp uint32, r uint8) bool {
+	for i := range s.regs[:s.nRegs] {
+		if s.regs[i].tmp == tmp {
+			s.regs[i].reg = r
+			return true
+		}
+	}
+	if s.nRegs == len(s.regs) {
+		return false
+	}
+	s.regs[s.nRegs] = numericBlockReg{tmp: tmp, reg: r}
+	s.nRegs++
+	return true
+}
+
+func (s *numericBlockScratch) source(kind byte, index uint32) (uint8, bool) {
+	if kind == nSrcSlot {
+		return s.input(blockSlot, int(index), 0)
+	}
+	return s.reg(index)
+}
+
+func (s *numericBlockScratch) finish(pc int, result uint8, kind byte, index int, push bool, tmp uint32) *numericBlock {
+	// Boxing-only exits are not profitable for small, frequently called
+	// arithmetic functions; retain the specialised original instructions.
+	// Only whole expressions in window zero are eligible. A nested
+	// assignment may need to preserve an outer expression's parked Values.
+	if s.nOps < 2 || kind == blockBox || !s.haveRoot || tmp != 0 || (push && kind != blockCompare) {
+		return nil
+	}
+	return &numericBlock{
+		inputs:  append([]numericBlockInput(nil), s.inputs[:s.nInputs]...),
+		ops:     append([]numericBlockOp(nil), s.ops[:s.nOps]...),
+		first:   s.first,
+		index:   index,
+		skip:    pc - s.start,
+		result:  result,
+		right:   s.right,
+		finish:  kind,
+		compare: s.compare,
+		push:    push,
+	}
+}
+
+// numericBlockViable is a type-only pre-scan that runs before any scratch
+// state is set up. It follows the builder's reading rules exactly (captureNum
+// and loadVal absorb the following entry, fused operators advance by their
+// skip count), so both visit the same instructions. It reports false only
+// where buildNumericBlock would also return nil: an unsupported instruction
+// before any exit, a loadVal without its _toNum, a boxing exit, an exit the
+// finish conditions reject (a pushed non-compare result or a non-root
+// temporary), or fewer than two operators at the exit. Operand checks the
+// pre-scan does not model are left to the builder, so its operator count
+// never undercounts and no accepted candidate is filtered out.
+func numericBlockViable(code []instruction, start int) bool {
+	ops := 0
+	for pc := start; pc < len(code) && pc-start < numericBlockWindow; pc++ {
+		switch t := code[pc].(type) {
+		case loadNumSlot, loadNumStack, loadNumStack1:
+		case captureNum:
+			pc++
+		case loadVal:
+			if pc+1 >= len(code) {
+				return false
+			}
+			if _, ok := code[pc+1].(_toNum); !ok {
+				return false
+			}
+			pc++
+		case _nOp3:
+			ops++
+			pc += t.skip
+			if t.store >= 0 {
+				return ops >= 2 && !t.push && t.dst == 0
+			}
+		case *stageEImmediate:
+			ops++
+			if t.store >= 0 {
+				return ops >= 2 && !t.push && t.dst == 0
+			}
+			pc += t.skip
+		case _nAdd, _nSub, _nMul, _nDiv, _nNeg, _nPlus:
+			ops++
+		case storeNumSlot:
+			return ops >= 2 && t.pop && t.tmp == 0
+		case storeNumStack:
+			return ops >= 2 && t.pop && t.tmp == 0
+		case storeNumStack1:
+			return ops >= 2 && t.pop && t.tmp == 0
+		case _nBox:
+			return false
+		case _nCmp:
+			return ops >= 2 && t.idx == 0
+		case _nCmp3:
+			return ops >= 2
+		default:
+			return false
+		}
+	}
+	return false
+}
+
 func buildNumericBlock(code []instruction, start int) *numericBlock {
 	switch code[start].(type) {
 	case loadNumSlot, loadNumStack, loadNumStack1, captureNum, loadVal, _nOp3, *stageEImmediate:
 	default:
 		return nil
 	}
-	b := &numericBlock{first: code[start]}
-	regs := make(map[uint32]uint8)
-	next := 0
-	haveRoot := false
-	input := func(kind byte, index int, constant float64) (uint8, bool) {
-		if kind != blockConstant {
-			for _, in := range b.inputs {
-				if in.kind == kind && in.index == index {
-					return in.reg, true
-				}
-			}
-		}
-		if next >= numericBlockRegisters {
-			return 0, false
-		}
-		r := uint8(next)
-		next++
-		b.inputs = append(b.inputs, numericBlockInput{kind: kind, index: index, constant: constant, reg: r})
-		return r, true
+	if !numericBlockViable(code, start) {
+		return nil
 	}
-	source := func(kind byte, index uint32) (uint8, bool) {
-		if kind == nSrcSlot {
-			return input(blockSlot, int(index), 0)
-		}
-		r, ok := regs[index]
-		return r, ok
-	}
-	finish := func(pc int, result uint8, kind byte, index int, push bool, tmp uint32) *numericBlock {
-		// Boxing-only exits are not profitable for small, frequently called
-		// arithmetic functions; retain the specialised original instructions.
-		// Only whole expressions in window zero are eligible. A nested
-		// assignment may need to preserve an outer expression's parked Values.
-		if len(b.ops) < 2 || kind == blockBox || !haveRoot || tmp != 0 || (push && kind != blockCompare) {
-			return nil
-		}
-		b.result, b.finish, b.index, b.push, b.skip = result, kind, index, push, pc-start
-		return b
-	}
-	for pc := start; pc < len(code) && pc-start < 64; pc++ {
+	var s numericBlockScratch
+	s.first, s.start = code[start], start
+	for pc := start; pc < len(code) && pc-start < numericBlockWindow; pc++ {
 		var tmp uint32
 		var r uint8
 		var ok bool
 		switch t := code[pc].(type) {
 		case loadNumSlot:
 			tmp = t.tmp
-			r, ok = input(blockSlot, int(t.abs), 0)
+			r, ok = s.input(blockSlot, int(t.abs), 0)
 		case loadNumStack:
 			tmp = t.tmp
-			r, ok = input(blockStack, t.idx, 0)
+			r, ok = s.input(blockStack, t.idx, 0)
 		case loadNumStack1:
 			tmp = t.tmp
-			r, ok = input(blockStack1, t.idx, 0)
+			r, ok = s.input(blockStack1, t.idx, 0)
 		case captureNum:
 			tmp = t.tmp
 			switch l := t.inner.(type) {
 			case loadStack:
 				if l <= 0 {
-					r, ok = input(blockStack1, 0, 0)
+					r, ok = s.input(blockStack1, 0, 0)
 				} else {
-					r, ok = input(blockStack, int(l), 0)
+					r, ok = s.input(blockStack, int(l), 0)
 				}
 			case loadStackLex:
 				if l <= 0 {
-					r, ok = input(blockArgument, -int(l), 0)
+					r, ok = s.input(blockArgument, -int(l), 0)
 				} else {
-					r, ok = input(blockStack, int(l), 0)
+					r, ok = s.input(blockStack, int(l), 0)
 				}
 			case loadStack1:
 				index := int(l)
 				if index < 0 {
 					index = 0
 				}
-				r, ok = input(blockStack1, index, 0)
+				r, ok = s.input(blockStack1, index, 0)
 			case loadStack1Lex:
-				r, ok = input(blockStack1, int(l), 0)
+				r, ok = s.input(blockStack1, int(l), 0)
 			case loadSlotBoxed:
-				r, ok = input(blockSlot, int(l.abs), 0)
+				r, ok = s.input(blockSlot, int(l.abs), 0)
 			default:
 				return nil
 			}
@@ -188,31 +332,28 @@ func buildNumericBlock(code []instruction, start int) *numericBlock {
 				return nil
 			}
 			tmp = n.idx
-			r, ok = input(blockConstant, 0, f)
+			r, ok = s.input(blockConstant, 0, f)
 			pc++
 		case _nOp3:
-			l, yes := source(t.aKind, t.aIdx)
+			l, yes := s.source(t.aKind, t.aIdx)
 			if !yes {
 				return nil
 			}
 			right := l
 			if t.op != 'n' && t.op != 'p' {
-				right, yes = source(t.bKind, t.bIdx)
+				right, yes = s.source(t.bKind, t.bIdx)
 				if !yes {
 					return nil
 				}
 			}
-			if next >= numericBlockRegisters {
+			if r, ok = s.op(t.op, l, right); !ok {
 				return nil
 			}
-			r = uint8(next)
-			next++
-			b.ops = append(b.ops, numericBlockOp{op: t.op, dst: r, left: l, right: right})
 			pc += t.skip
 			if t.store >= 0 {
-				return finish(pc, r, blockStoreSlot, int(t.store), t.push, t.dst)
+				return s.finish(pc, r, blockStoreSlot, int(t.store), t.push, t.dst)
 			}
-			tmp, ok = t.dst, true
+			tmp = t.dst
 		case *stageEImmediate:
 			var src uint8
 			var yes bool
@@ -223,14 +364,14 @@ func buildNumericBlock(code []instruction, start int) *numericBlock {
 				if pc+1 >= len(code) || code[pc+1] != code[pc] {
 					return nil
 				}
-				src, yes = source(nSrcSlot, t.src)
+				src, yes = s.source(nSrcSlot, t.src)
 			} else {
-				src, yes = regs[t.src]
+				src, yes = s.reg(t.src)
 			}
 			if !yes {
 				return nil
 			}
-			imm, yes := input(blockConstant, 0, t.imm)
+			imm, yes := s.input(blockConstant, 0, t.imm)
 			if !yes {
 				return nil
 			}
@@ -238,17 +379,14 @@ func buildNumericBlock(code []instruction, start int) *numericBlock {
 			if t.immFirst {
 				l, right = imm, src
 			}
-			if next >= numericBlockRegisters {
+			if r, ok = s.op(t.op, l, right); !ok {
 				return nil
 			}
-			r = uint8(next)
-			next++
-			b.ops = append(b.ops, numericBlockOp{op: t.op, dst: r, left: l, right: right})
 			if t.store >= 0 {
-				return finish(pc+t.skip, r, blockStoreSlot, int(t.store), t.push, t.dst)
+				return s.finish(pc+t.skip, r, blockStoreSlot, int(t.store), t.push, t.dst)
 			}
 			pc += t.skip
-			tmp, ok = t.dst, true
+			tmp = t.dst
 		case _nAdd, _nSub, _nMul, _nDiv, _nNeg, _nPlus:
 			op, idx, yes := binOpOf(t)
 			if !yes {
@@ -257,86 +395,85 @@ func buildNumericBlock(code []instruction, start int) *numericBlock {
 			if !yes {
 				return nil
 			}
-			l, yes := regs[idx]
+			l, yes := s.reg(idx)
 			if !yes {
 				return nil
 			}
 			right := l
 			if op != 'n' && op != 'p' {
-				right, yes = regs[idx+1]
+				right, yes = s.reg(idx + 1)
 				if !yes {
 					return nil
 				}
 			}
-			if next >= numericBlockRegisters {
+			if r, ok = s.op(op, l, right); !ok {
 				return nil
 			}
-			r = uint8(next)
-			next++
-			b.ops = append(b.ops, numericBlockOp{op: op, dst: r, left: l, right: right})
-			tmp, ok = idx, true
+			tmp = idx
 		case storeNumSlot:
-			r, ok = regs[t.tmp]
+			r, ok = s.reg(t.tmp)
 			if !ok {
 				return nil
 			}
-			return finish(pc, r, blockStoreSlot, int(t.abs), !t.pop, t.tmp)
+			return s.finish(pc, r, blockStoreSlot, int(t.abs), !t.pop, t.tmp)
 		case storeNumStack:
-			r, ok = regs[t.tmp]
+			r, ok = s.reg(t.tmp)
 			if !ok {
 				return nil
 			}
-			return finish(pc, r, blockStoreStack, t.idx, !t.pop, t.tmp)
+			return s.finish(pc, r, blockStoreStack, t.idx, !t.pop, t.tmp)
 		case storeNumStack1:
-			r, ok = regs[t.tmp]
+			r, ok = s.reg(t.tmp)
 			if !ok {
 				return nil
 			}
-			return finish(pc, r, blockStoreStack1, t.idx, !t.pop, t.tmp)
+			return s.finish(pc, r, blockStoreStack1, t.idx, !t.pop, t.tmp)
 		case _nBox:
-			r, ok = regs[t.idx]
+			r, ok = s.reg(t.idx)
 			if !ok {
 				return nil
 			}
-			return finish(pc, r, blockBox, 0, true, t.idx)
+			return s.finish(pc, r, blockBox, 0, true, t.idx)
 		case _nCmp:
-			l, yes := regs[t.idx]
+			l, yes := s.reg(t.idx)
 			if !yes {
 				return nil
 			}
-			right, yes := regs[t.idx+1]
+			right, yes := s.reg(t.idx + 1)
 			if !yes {
 				return nil
 			}
-			b.right, b.compare = right, t.op
-			return finish(pc, l, blockCompare, 0, true, t.idx)
+			s.right, s.compare = right, t.op
+			return s.finish(pc, l, blockCompare, 0, true, t.idx)
 		case _nCmp3:
 			if !((t.aKind == nSrcTmp && t.aIdx == 0) || (t.bKind == nSrcTmp && t.bIdx == 0)) {
 				return nil
 			}
-			l, yes := source(t.aKind, t.aIdx)
+			l, yes := s.source(t.aKind, t.aIdx)
 			if !yes {
 				return nil
 			}
-			right, yes := source(t.bKind, t.bIdx)
+			right, yes := s.source(t.bKind, t.bIdx)
 			if !yes {
 				return nil
 			}
-			b.right, b.compare = right, t.op
-			return finish(pc+t.skip, l, blockCompare, 0, true, 0)
+			s.right, s.compare = right, t.op
+			return s.finish(pc+t.skip, l, blockCompare, 0, true, 0)
 		default:
 			return nil
 		}
 		if !ok {
 			return nil
 		}
-		if !haveRoot {
+		if !s.haveRoot {
 			if tmp != 0 {
 				return nil
 			}
-			haveRoot = true
+			s.haveRoot = true
 		}
-		regs[tmp] = r
+		if !s.setReg(tmp, r) {
+			return nil
+		}
 	}
 	return nil
 }
